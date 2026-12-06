@@ -27,11 +27,6 @@
               {
                 "glob": "**/*",
                 "input": "public"
-              },
-              {
-                "glob": "sqlite3.wasm",
-                "input": "node_modules/@sqlite.org/sqlite-wasm/dist",
-                "output": "/"
               }
             ],
             "styles": ["src/styles.scss"]
@@ -68,9 +63,7 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "prebundle": {
-              "exclude": ["@sqlite.org/sqlite-wasm"]
-            }
+            "proxyConfig": "src/proxy.conf.json"
           },
           "configurations": {
             "production": {

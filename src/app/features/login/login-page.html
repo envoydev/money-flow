@@ -1,0 +1,32 @@
+<section class="login">
+  <h1>Sign in</h1>
+  <form class="login-form" [formRoot]="form">
+    <div class="field">
+      <label for="login-username">Username</label>
+      <input
+        id="login-username"
+        type="text"
+        autocomplete="username"
+        autocapitalize="none"
+        spellcheck="false"
+        [formField]="form.username"
+      />
+    </div>
+
+    <div class="field">
+      <label for="login-password">Password</label>
+      <input
+        id="login-password"
+        type="password"
+        autocomplete="current-password"
+        [formField]="form.password"
+      />
+    </div>
+
+    @if (errorText(); as text) {
+      <p class="form-error" role="alert">{{ text }}</p>
+    }
+
+    <button type="submit" [disabled]="form().submitting()">Sign in</button>
+  </form>
+</section>

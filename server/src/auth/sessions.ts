@@ -1,0 +1,97 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type pg from 'pg';
+
+export const SESSION_SECONDS = 30 * 24 * 60 * 60;
+
+export interface AuthUser {
+  readonly id: number;
+  readonly username: string;
+  readonly name: string;
+}
+
+export interface LoginUser extends AuthUser {
+  readonly passwordHash: string;
+}
+
+export interface ActiveSession {
+  readonly sessionId: number;
+  readonly user: AuthUser;
+  readonly xsrfHash: Buffer;
+}
+
+export interface IssuedSession {
+  readonly token: string;
+  readonly xsrf: string;
+}
+
+export function newToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+export function sha256(value: string): Buffer {
+  return createHash('sha256').update(value).digest();
+}
+
+export async function findLoginUser(pool: pg.Pool, username: string): Promise<LoginUser | null> {
+  const { rows } = await pool.query<{
+    id: number;
+    username: string;
+    name: string;
+    password_hash: string;
+  }>('SELECT id, username, name, password_hash FROM users WHERE username = $1', [username]);
+  const row = rows[0];
+  return row
+    ? { id: row.id, username: row.username, name: row.name, passwordHash: row.password_hash }
+    : null;
+}
+
+export async function deleteExpiredSessions(pool: pg.Pool, userId: number): Promise<void> {
+  await pool.query('DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now()', [userId]);
+}
+
+export async function createSession(pool: pg.Pool, userId: number): Promise<IssuedSession> {
+  const token = newToken();
+  const xsrf = newToken();
+  await pool.query(
+    `INSERT INTO sessions (user_id, token_hash, xsrf_hash, expires_at)
+     VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
+    [userId, sha256(token), sha256(xsrf), SESSION_SECONDS],
+  );
+  return { token, xsrf };
+}
+
+export async function findActiveSession(
+  pool: pg.Pool,
+  token: string,
+): Promise<ActiveSession | null> {
+  const { rows } = await pool.query<{
+    session_id: number;
+    xsrf_hash: Buffer;
+    id: number;
+    username: string;
+    name: string;
+  }>(
+    `SELECT s.id AS session_id, s.xsrf_hash, u.id, u.username, u.name
+       FROM sessions AS s
+       JOIN users AS u ON u.id = s.user_id
+      WHERE s.token_hash = $1 AND s.expires_at > now()`,
+    [sha256(token)],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    sessionId: row.session_id,
+    xsrfHash: row.xsrf_hash,
+    user: { id: row.id, username: row.username, name: row.name },
+  };
+}
+
+export async function replaceXsrf(pool: pg.Pool, sessionId: number): Promise<string> {
+  const xsrf = newToken();
+  await pool.query('UPDATE sessions SET xsrf_hash = $2 WHERE id = $1', [sessionId, sha256(xsrf)]);
+  return xsrf;
+}
+
+export async function deleteSession(pool: pg.Pool, sessionId: number): Promise<void> {
+  await pool.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
+}

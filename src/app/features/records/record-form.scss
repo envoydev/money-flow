@@ -1,0 +1,34 @@
+:host {
+  display: block;
+}
+
+.record-form {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: start;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.field-wide,
+.form-error,
+button {
+  grid-column: 1 / -1;
+}
+
+.field-error,
+.form-error {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.875rem;
+}
+
+.field-error::before,
+.form-error::before {
+  content: 'Error: ';
+  font-weight: 600;
+}

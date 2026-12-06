@@ -1,25 +1,13 @@
 <header class="bar">
-  <h1 class="brand">money-flow</h1>
-  @if (alert(); as message) {
-    <p class="status" role="alert">{{ message }}</p>
-  } @else {
-    <p class="status" role="status">{{ status() }}</p>
-  }
-  @if (!unsupported()) {
-    <div class="actions">
-      @if (reopenName(); as name) {
-        <button type="button" class="primary" (click)="reopen()">Reopen {{ name }}</button>
-      }
-      @if (saveFailed()) {
-        <button type="button" class="primary" (click)="retrySave()">Retry save</button>
-      }
-      <button type="button" [disabled]="!canSwitchFile()" (click)="create()">
-        Create database
-      </button>
-      <button type="button" [disabled]="!canSwitchFile()" (click)="open()">Open database</button>
-    </div>
+  <p class="brand">MoneyFlow</p>
+  @if (user(); as signedIn) {
+    <p class="user">{{ signedIn.name }}</p>
+    <button type="button" (click)="logOut()">Log out</button>
   }
 </header>
+@if (logOutFailed()) {
+  <p class="alert" role="alert">Log out failed - try again</p>
+}
 <main class="content">
   <router-outlet />
 </main>

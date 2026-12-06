@@ -1,0 +1,14 @@
+*
+!package.json
+!package-lock.json
+!angular.json
+!tsconfig.json
+!tsconfig.app.json
+!src/
+!public/
+!server/package.json
+!server/package-lock.json
+!server/src/
+!server/migrations/
+!docker/healthcheck.mjs
+**/*.spec.ts

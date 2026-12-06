@@ -1,0 +1,77 @@
+<form class="record-form" novalidate (submit)="onSubmit($event)">
+  <div class="field">
+    <label for="record-date">Date</label>
+    <input
+      id="record-date"
+      type="date"
+      [formField]="form.occurredOn"
+      [attr.aria-invalid]="dateError() ? 'true' : null"
+      [attr.aria-describedby]="dateError() ? 'record-date-error' : null"
+    />
+    @if (dateError(); as text) {
+      <p class="field-error" id="record-date-error">{{ text }}</p>
+    }
+  </div>
+
+  <div class="field">
+    <label for="record-amount">Amount</label>
+    <input
+      id="record-amount"
+      type="text"
+      inputmode="decimal"
+      autocomplete="off"
+      [formField]="form.amount"
+      [attr.aria-invalid]="amountError() ? 'true' : null"
+      [attr.aria-describedby]="amountError() ? 'record-amount-error' : null"
+    />
+    @if (amountError(); as text) {
+      <p class="field-error" id="record-amount-error">{{ text }}</p>
+    }
+  </div>
+
+  <div class="field field-checkbox">
+    <label for="record-refund">
+      <input id="record-refund" type="checkbox" [formField]="form.refund" />
+      Money back (refund or correction)
+    </label>
+  </div>
+
+  <div class="field">
+    <label for="record-currency">Currency</label>
+    <select id="record-currency" [formField]="form.currency">
+      @for (currency of currencies(); track currency.code) {
+        <option [value]="currency.code">{{ currency.code }}</option>
+      }
+    </select>
+  </div>
+
+  <div class="field">
+    <label for="record-direction">Direction</label>
+    <select id="record-direction" [formField]="form.direction">
+      @for (direction of directions; track direction.value) {
+        <option [value]="direction.value">{{ direction.label }}</option>
+      }
+    </select>
+  </div>
+
+  <div class="field field-wide">
+    <label for="record-label">Label (optional)</label>
+    <input
+      id="record-label"
+      type="text"
+      autocomplete="off"
+      [formField]="form.label"
+      [attr.aria-invalid]="labelError() ? 'true' : null"
+      [attr.aria-describedby]="labelError() ? 'record-label-error' : null"
+    />
+    @if (labelError(); as text) {
+      <p class="field-error" id="record-label-error">{{ text }}</p>
+    }
+  </div>
+
+  @if (formError(); as text) {
+    <p class="form-error" role="alert">{{ text }}</p>
+  }
+
+  <button type="submit" [disabled]="form().submitting()">Add record</button>
+</form>

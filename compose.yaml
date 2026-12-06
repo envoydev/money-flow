@@ -1,0 +1,90 @@
+name: money-flow
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
+    secrets:
+      - postgres_superuser_password
+      - money_flow_db_env
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 1g
+    networks:
+      - db
+    logging: *logging
+
+  money-flow:
+    build: .
+    image: money-flow:local
+    restart: unless-stopped
+    env_file:
+      - secrets/money-flow-db.env
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: money_flow
+      PGUSER: money_flow
+      TLS_CERT_FILE: /run/secrets/tls_cert
+      TLS_KEY_FILE: /run/secrets/tls_key
+    secrets:
+      - tls_cert
+      - tls_key
+    ports:
+      - "8443:8443"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 100
+    mem_limit: 512m
+    networks:
+      - db
+      - edge
+    logging: *logging
+
+secrets:
+  postgres_superuser_password:
+    file: ./secrets/postgres-superuser-password
+  money_flow_db_env:
+    file: ./secrets/money-flow-db.env
+  tls_cert:
+    file: ./secrets/tls/server.crt
+  tls_key:
+    file: ./secrets/tls/server.key
+
+volumes:
+  pgdata:
+    external: true
+    name: home-postgres-data
+
+networks:
+  db:
+    internal: true
+  edge: {}

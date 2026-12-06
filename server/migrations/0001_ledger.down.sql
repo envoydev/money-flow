@@ -1,0 +1,10 @@
+DROP TABLE balances;
+DROP TABLE record_flags;
+DROP TABLE record_tags;
+DROP TABLE records;
+DROP TABLE source_cells;
+DROP TABLE source_files;
+DROP TABLE tags;
+DROP TABLE categories;
+DROP TABLE currencies;
+DROP TABLE users;

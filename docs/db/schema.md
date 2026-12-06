@@ -1,12 +1,14 @@
 # money-flow ledger schema
 
-`docs/db/schema.sql` is the SQLite schema for the multi-user money database that the analysis of `docs/sheets` (99 workbooks, layout groups L01-L14) produced. It is a design: no data is loaded yet. The schema creates no `app_meta` table and sets no `user_version`, so it does not clash with the app's migration 1 (`src/app/core/db/migrations.ts`).
+PostgreSQL is the engine. The live schema is the migrations in `server/migrations/`: 0001 ports the tables of `docs/db/schema.sql` (BIGINT identity keys, TIMESTAMPTZ, DATE, BIGINT money), 0002 adds the login columns and the `sessions` table, 0003 adds the currency rows UAH, USD and EUR. The server applies them at start under a PostgreSQL advisory lock.
+
+`docs/db/schema.sql` stays the SQLite proposal that the analysis of `docs/sheets` (99 workbooks, layout groups L01-L14) produced; the sheet tools test against it. It is a design: no workbook data is loaded yet.
 
 Checked by `tools/sheets/tests/test_schema.py` (synthetic rows only) and `sqlite3 -bail :memory: '.read docs/db/schema.sql'`. Every table is `STRICT`, which needs SQLite 3.37 or later.
 
-## Connection-open sequence
+## Connection-open sequence (SQLite proposal only)
 
-Run these statements on every connection, before any other statement:
+These statements apply to `schema.sql` in SQLite, as the sheet tools use it; the PostgreSQL server needs none of them:
 
 ```sql
 PRAGMA foreign_keys = ON;      -- per connection; SQLite leaves it OFF by default
@@ -14,8 +16,6 @@ PRAGMA busy_timeout = 5000;    -- per connection; a contended writer waits, not 
 PRAGMA journal_mode = WAL;     -- persists on the file; an in-memory database reports 'memory'
 PRAGMA synchronous = NORMAL;   -- per connection; the usual balance with WAL
 ```
-
-The agreed server model, from the shared-server spec, is one Node connection, WAL, a busy timeout, and a `version` column on each user-editable table.
 
 ## Tables
 
@@ -142,11 +142,12 @@ New family, L11-L14. A month sheet plus four side sheets:
 | L13   | 13    | the family table as written; includes the current blank template (no records)                             |
 | L14   | 2     | as L13 with later variants                                                                                |
 
-## Open for the server work
+## Settled by the server work
 
-- Login fields (password hash, sessions, roles) are not in `users`. The server work adds them, per the user's answer 'Leave them to the server work'.
-- Migration numbering: this schema sets no `user_version`. The server work places it after the app's migration 1 (`app_meta`).
-- Concurrency: the `version` column is in place. The server increments it on each update, with `WHERE version = ?`.
+- Login fields: migration 0002 adds `users.username` (lowercase, 3-32 of `a-z 0-9 . _ -`) and `users.password_hash` (scrypt), and the `sessions` table.
+- Migration numbering: the server's own sequence in `server/migrations/`, tracked in `schema_migrations`; the browser app's SQLite migrations are removed.
+- Concurrency: the `version` column is in place; the API has no update route yet, so nothing increments it.
+- Known limit: migration 0002 adds `username` and `password_hash` as `NOT NULL` with no backfill, so it fails on a restored pre-0002 database that already holds users. Revisit if such a dump is ever restored: backfill both columns in a migration before 0002 runs.
 
 ## Open from the data
 

@@ -1,0 +1,33 @@
+export type ParseAmountResult =
+  { ok: true; minor: number } | { ok: false; reason: 'format' | 'zero' | 'range' | 'precision' };
+
+const AMOUNT_PATTERN = /^(\d*)(?:([.,])(\d*))?$/;
+const MAX_SIGNIFICANT_DIGITS = 15;
+
+export function parseAmount(text: string, exponent: number): ParseAmountResult {
+  const match = AMOUNT_PATTERN.exec(text.trim());
+  if (!match) return { ok: false, reason: 'format' };
+
+  const whole = match[1] ?? '';
+  const separator = match[2];
+  const fraction = match[3] ?? '';
+  if (whole === '' && fraction === '') return { ok: false, reason: 'format' };
+  if (fraction.length > exponent || (separator !== undefined && exponent === 0)) {
+    return { ok: false, reason: 'precision' };
+  }
+
+  const digits = (whole + fraction.padEnd(exponent, '0')).replace(/^0+/, '');
+  if (digits === '') return { ok: false, reason: 'zero' };
+  if (digits.length > MAX_SIGNIFICANT_DIGITS) return { ok: false, reason: 'range' };
+  return { ok: true, minor: Number(digits) };
+}
+
+export function formatMinor(minor: number, exponent: number): string {
+  const sign = minor < 0 ? '-' : '';
+  const digits = Math.abs(minor)
+    .toString()
+    .padStart(exponent + 1, '0');
+  if (exponent === 0) return sign + digits;
+  const split = digits.length - exponent;
+  return `${sign}${digits.slice(0, split)}.${digits.slice(split)}`;
+}

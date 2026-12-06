@@ -1,0 +1,116 @@
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
+import type { FastifyRequest } from 'fastify';
+import fp from 'fastify-plugin';
+import type pg from 'pg';
+import { AppError } from '../http/errors.ts';
+import {
+  authOf,
+  clearSessionCookies,
+  createGuard,
+  setSessionCookies,
+  setXsrfCookie,
+  XSRF_COOKIE,
+} from './guard.ts';
+import { hashPassword, verifyPassword } from './password.ts';
+import {
+  createSession,
+  deleteExpiredSessions,
+  deleteSession,
+  findLoginUser,
+  replaceXsrf,
+} from './sessions.ts';
+
+export interface AuthPluginOptions {
+  readonly pool: pg.Pool;
+}
+
+interface LoginBody {
+  readonly username: string;
+  readonly password: string;
+}
+
+const loginSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['username', 'password'],
+    properties: {
+      username: { type: 'string', minLength: 1, maxLength: 64 },
+      password: { type: 'string', minLength: 1, maxLength: 256 },
+    },
+  },
+} as const;
+
+export function normalizeUsername(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function loginRateKey(request: FastifyRequest): string {
+  const body = request.body;
+  const username =
+    typeof body === 'object' &&
+    body !== null &&
+    'username' in body &&
+    typeof body.username === 'string'
+      ? normalizeUsername(body.username)
+      : '';
+  return `${request.ip}|${username}`;
+}
+
+function invalidCredentials(): AppError {
+  return new AppError(401, 'invalid_credentials', 'The username or password is wrong.');
+}
+
+export const authPlugin = fp<AuthPluginOptions>(
+  async (app, { pool }) => {
+    await app.register(cookie);
+    await app.register(rateLimit, { global: false, hook: 'preHandler' });
+    app.decorate('requireAuth', createGuard(pool));
+    app.decorateRequest('auth', null);
+
+    const dummyHash = await hashPassword('timing equaliser for unknown usernames');
+
+    app.post<{ Body: LoginBody }>(
+      '/api/auth/login',
+      {
+        schema: loginSchema,
+        config: { rateLimit: { max: 5, timeWindow: '1 minute', keyGenerator: loginRateKey } },
+      },
+      async (request, reply) => {
+        const user = await findLoginUser(pool, normalizeUsername(request.body.username));
+        if (!user) {
+          await verifyPassword(dummyHash, request.body.password);
+          request.log.warn({ reason: 'unknown_user' }, 'login failed');
+          throw invalidCredentials();
+        }
+        if (!(await verifyPassword(user.passwordHash, request.body.password))) {
+          request.log.warn({ reason: 'bad_password' }, 'login failed');
+          throw invalidCredentials();
+        }
+        await deleteExpiredSessions(pool, user.id);
+        setSessionCookies(reply, await createSession(pool, user.id));
+        request.log.info({ userId: user.id }, 'login succeeded');
+        return { user: { id: user.id, username: user.username, name: user.name } };
+      },
+    );
+
+    app.get('/api/auth/me', { onRequest: app.requireAuth }, async (request, reply) => {
+      const auth = authOf(request);
+      if (!request.cookies[XSRF_COOKIE]) {
+        setXsrfCookie(reply, await replaceXsrf(pool, auth.sessionId));
+        request.log.info({ userId: auth.user.id }, 'xsrf token re-issued');
+      }
+      return { user: auth.user };
+    });
+
+    app.post('/api/auth/logout', { onRequest: app.requireAuth }, async (request, reply) => {
+      const auth = authOf(request);
+      await deleteSession(pool, auth.sessionId);
+      clearSessionCookies(reply);
+      request.log.info({ userId: auth.user.id }, 'logout');
+      return reply.code(204).send();
+    });
+  },
+  { name: 'auth' },
+);

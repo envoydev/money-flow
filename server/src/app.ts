@@ -1,0 +1,55 @@
+import type { FastifyInstance } from 'fastify';
+import type pg from 'pg';
+import { authPlugin } from './auth/routes.ts';
+import { currenciesPlugin } from './currencies/routes.ts';
+import { type BaseAppOptions, createBaseApp } from './http/base.ts';
+import { envelope } from './http/errors.ts';
+import { recordsPlugin } from './records/routes.ts';
+import { notFoundHandler, registerStatic } from './static.ts';
+
+export interface AppDeps {
+  readonly pool: pg.Pool;
+  readonly staticDir: string | null;
+  readonly logger?: BaseAppOptions['logger'];
+  readonly https?: BaseAppOptions['https'];
+}
+
+const HEALTH_TIMEOUT_MS = 2000;
+
+async function databaseAnswers(pool: pg.Pool): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), HEALTH_TIMEOUT_MS);
+  });
+  const probe = pool.query('SELECT 1').then(
+    () => true,
+    () => false,
+  );
+  try {
+    return await Promise.race([probe, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const app = createBaseApp({
+    notFound: notFoundHandler(deps.staticDir),
+    ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    ...(deps.https === undefined ? {} : { https: deps.https }),
+  });
+
+  await app.register(authPlugin, { pool: deps.pool });
+  await app.register(currenciesPlugin, { pool: deps.pool });
+  await app.register(recordsPlugin, { pool: deps.pool });
+
+  app.get('/api/health', async (request, reply) => {
+    if (await databaseAnswers(deps.pool)) return { status: 'ok' };
+    request.log.warn('health check failed');
+    return reply.code(503).send(envelope('internal', 'The database does not answer.'));
+  });
+
+  if (deps.staticDir !== null) await registerStatic(app, deps.staticDir);
+
+  return app;
+}

@@ -1,158 +1,135 @@
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import type { Mock } from 'vitest';
-
-import { testSqliteLoader } from '../testing/sqlite-test-loader';
+import { HttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CURRENCIES } from '../testing/api-fixtures';
 import { App } from './app';
 import { appConfig } from './app.config';
-import { DatabaseService } from './core/db/database';
-import { DbFile, type OpenedFile, type RestoreResult, SaveFailedError } from './core/db/db-file';
-import { DB_LOCK } from './core/db/db-lock';
-import { migrate } from './core/db/migrations';
-import { SQLITE_LOADER } from './core/db/sqlite-loader';
-import { SqliteEngine } from './core/db/sqlite-engine';
-import { MetaRepository } from './core/repositories/meta-repository';
 
-function buttonNamed(host: HTMLElement, name: string): HTMLButtonElement | undefined {
-  return Array.from(host.querySelectorAll('button')).find(
-    (button) => button.textContent.trim() === name,
-  );
-}
+const ME_URL = '/api/auth/me';
+const USER = { id: 1, username: 'ada', name: 'Ada Lovelace' };
 
 describe('App', () => {
-  it('boots from the real appConfig', async () => {
-    TestBed.configureTestingModule({ providers: appConfig.providers, imports: [App] });
+  let fixture: ComponentFixture<App>;
+  let http: HttpTestingController;
 
-    const fixture = TestBed.createComponent(App);
+  const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
+
+  async function settle(): Promise<void> {
     await fixture.whenStable();
+    TestBed.tick();
+  }
 
-    expect(TestBed.inject(SQLITE_LOADER)).toBeTruthy();
-    expect(TestBed.inject(DB_LOCK)).toBeTruthy();
-    expect(TestBed.inject(DatabaseService).state().kind).toBe('unsupported');
+  // The records page is a lazy chunk: wait until both of its loads are in flight, then answer them.
+  async function flushRecordsPageLoads(): Promise<void> {
+    let pending = 2;
+    await vi.waitFor(
+      () => {
+        TestBed.tick();
+        for (const req of http.match((candidate) => candidate.url === '/api/currencies')) {
+          req.flush({ items: CURRENCIES });
+          pending--;
+        }
+        for (const req of http.match((candidate) => candidate.url === '/api/records')) {
+          req.flush({ items: [], nextCursor: null });
+          pending--;
+        }
+        expect(pending).toBe(0);
+      },
+      { timeout: 5000 },
+    );
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [...appConfig.providers, provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(App);
   });
 
-  describe('with a fake file system', () => {
-    let dbFile: {
-      support: Mock<DbFile['support']>;
-      restore: Mock<DbFile['restore']>;
-      pick: Mock<DbFile['pick']>;
-      create: Mock<DbFile['create']>;
-      reopen: Mock<DbFile['reopen']>;
-    };
+  afterEach(() => {
+    document.cookie = 'XSRF-TOKEN=; path=/; max-age=0';
+    http.verify();
+  });
 
-    async function versionOneFile(): Promise<OpenedFile & { write: Mock<OpenedFile['write']> }> {
-      const db = await TestBed.inject(SqliteEngine).open();
-      migrate(db);
-      const bytes = db.export();
-      db.close();
-      return {
-        name: 'money-flow.db',
-        read: async () => bytes,
-        remember: async () => undefined,
-        forget: async () => undefined,
-        write: vi.fn<OpenedFile['write']>(async () => undefined),
-      };
-    }
+  it('boots from the real appConfig and sends a 401 on the first navigation to the login route', async () => {
+    const navigation = TestBed.inject(Router).navigateByUrl('/');
 
-    beforeEach(() => {
-      dbFile = {
-        support: vi.fn<DbFile['support']>(() => 'supported'),
-        restore: vi.fn<DbFile['restore']>(async (): Promise<RestoreResult> => ({ kind: 'none' })),
-        pick: vi.fn<DbFile['pick']>(),
-        create: vi.fn<DbFile['create']>(),
-        reopen: vi.fn<DbFile['reopen']>(),
-      };
-      TestBed.configureTestingModule({
-        imports: [App],
-        providers: [
-          provideRouter([]),
-          { provide: SQLITE_LOADER, useValue: testSqliteLoader },
-          { provide: DbFile, useValue: dbFile },
-          { provide: DB_LOCK, useValue: { acquire: async () => true } },
-        ],
-      });
-    });
+    const me = await vi.waitFor(() => http.expectOne(ME_URL));
+    expect(me.request.method).toBe('GET');
+    me.flush(
+      { error: { code: 'unauthenticated', message: 'No session.' } },
+      { status: 401, statusText: 'Unauthorized' },
+    );
 
-    it('shows Create and Open when no file is open', async () => {
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
-      const host = fixture.nativeElement as HTMLElement;
+    await navigation;
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/login');
+  });
 
-      expect(buttonNamed(host, 'Create database')).toBeDefined();
-      expect(buttonNamed(host, 'Open database')).toBeDefined();
-    });
+  it('sends X-XSRF-TOKEN on a POST through the appConfig HttpClient and none on a GET', () => {
+    document.cookie = 'XSRF-TOKEN=t1; path=/';
+    const client = TestBed.inject(HttpClient);
 
-    it('shows Use Chrome or Edge when the browser has no file access', async () => {
-      dbFile.support.mockReturnValue('unsupported');
-      await TestBed.inject(DatabaseService).init();
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
-      const host = fixture.nativeElement as HTMLElement;
+    client.post('/api/records', {}).subscribe();
+    client.get('/api/records').subscribe();
 
-      expect(host.textContent).toContain('Use Chrome or Edge');
-      expect(buttonNamed(host, 'Open database')).toBeUndefined();
-    });
+    const post = http.expectOne((req) => req.method === 'POST' && req.url === '/api/records');
+    const get = http.expectOne((req) => req.method === 'GET' && req.url === '/api/records');
+    expect(post.request.headers.get('X-XSRF-TOKEN')).toBe('t1');
+    expect(get.request.headers.has('X-XSRF-TOKEN')).toBe(false);
+    post.flush({});
+    get.flush({});
+  });
 
-    it('shows Reopen for a stored file that needs permission', async () => {
-      dbFile.restore.mockResolvedValueOnce({ kind: 'needs-permission', name: 'money-flow.db' });
-      await TestBed.inject(DatabaseService).init();
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
+  it('shows the signed-in name and Log out posts the logout and lands on /login', async () => {
+    const router = TestBed.inject(Router);
+    void router.navigateByUrl('/');
+    (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
+    await flushRecordsPageLoads();
+    await settle();
 
-      expect(
-        buttonNamed(fixture.nativeElement as HTMLElement, 'Reopen money-flow.db'),
-      ).toBeDefined();
-    });
+    expect(root().textContent).toContain('Ada Lovelace');
+    const logOut = Array.from(root().querySelectorAll('button')).find(
+      (button) => button.textContent.trim() === 'Log out',
+    );
+    if (!logOut) throw new Error('no Log out button');
 
-    it('records the open time after the user opens a file', async () => {
-      const file = await versionOneFile();
-      dbFile.pick.mockResolvedValueOnce(file);
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
+    logOut.click();
+    const logout = await vi.waitFor(() => http.expectOne('/api/auth/logout'));
+    expect(logout.request.method).toBe('POST');
+    logout.flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
 
-      buttonNamed(fixture.nativeElement as HTMLElement, 'Open database')?.click();
-      await vi.waitFor(() => {
-        expect(TestBed.inject(MetaRepository).info()?.lastOpenedAt).toBeDefined();
-      });
-      await TestBed.inject(DatabaseService).whenSaved();
+    expect(router.url).toBe('/login');
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
 
-      expect(file.write).toHaveBeenCalledTimes(1);
-    });
+  it('shows a Log out failed alert and stays on the page when the logout answers 500', async () => {
+    const router = TestBed.inject(Router);
+    void router.navigateByUrl('/');
+    (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
+    await flushRecordsPageLoads();
+    await settle();
+    const urlBefore = router.url;
 
-    it('logs a failed open-time record instead of leaving it unhandled', async () => {
-      const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      vi.spyOn(TestBed.inject(MetaRepository), 'recordOpened').mockRejectedValue(
-        new Error('no table'),
-      );
-      dbFile.pick.mockResolvedValueOnce(await versionOneFile());
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
+    const logOut = Array.from(root().querySelectorAll('button')).find(
+      (button) => button.textContent.trim() === 'Log out',
+    );
+    if (!logOut) throw new Error('no Log out button');
+    logOut.click();
+    (await vi.waitFor(() => http.expectOne('/api/auth/logout'))).flush(
+      { error: { code: 'internal', message: 'x' } },
+      { status: 500, statusText: 'Server Error' },
+    );
+    await settle();
 
-      buttonNamed(fixture.nativeElement as HTMLElement, 'Open database')?.click();
-
-      await vi.waitFor(() => {
-        expect(failed).toHaveBeenCalledWith('money-flow: recording the open time failed', 'Error');
-      });
-      failed.mockRestore();
-    });
-
-    it('disables Open and offers Retry save while the last save failed', async () => {
-      const file = await versionOneFile();
-      file.write.mockRejectedValue(new SaveFailedError('disk gone'));
-      dbFile.pick.mockResolvedValueOnce(file);
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
-
-      buttonNamed(fixture.nativeElement as HTMLElement, 'Open database')?.click();
-      await vi.waitFor(() => {
-        expect(TestBed.inject(DatabaseService).state().kind).toBe('save-failed');
-      });
-      await fixture.whenStable();
-      const host = fixture.nativeElement as HTMLElement;
-
-      expect(buttonNamed(host, 'Open database')?.disabled).toBe(true);
-      expect(buttonNamed(host, 'Retry save')).toBeDefined();
-      expect(host.querySelector('[role="alert"]')?.textContent).toContain('changes are not saved');
-    });
+    expect(root().querySelector('[role="alert"]')?.textContent.trim()).toBe(
+      'Log out failed - try again',
+    );
+    expect(router.url).toBe(urlBefore);
+    expect(root().textContent).toContain('Ada Lovelace');
   });
 });

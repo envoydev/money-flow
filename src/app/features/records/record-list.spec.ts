@@ -1,0 +1,119 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { MoneyRecord } from '../../core/api/api-types';
+import { aRecord } from '../../../testing/api-fixtures';
+import { RecordList } from './record-list';
+
+describe('RecordList', () => {
+  let fixture: ComponentFixture<RecordList>;
+  let emitted: number[];
+
+  const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const button = (name: RegExp): HTMLButtonElement => {
+    const found = Array.from(root().querySelectorAll('button')).find((candidate) =>
+      name.test(candidate.getAttribute('aria-label') ?? candidate.textContent),
+    );
+    if (!found) throw new Error(`no button matching ${name}`);
+    return found;
+  };
+
+  async function render(records: MoneyRecord[], exponents = new Map([['USD', 2]])): Promise<void> {
+    fixture.componentRef.setInput('records', records);
+    fixture.componentRef.setInput('exponents', exponents);
+    await fixture.whenStable();
+  }
+
+  beforeEach(() => {
+    fixture = TestBed.createComponent(RecordList);
+    emitted = [];
+    fixture.componentInstance.deleteConfirmed.subscribe((id) => emitted.push(id));
+  });
+
+  it('shows the period when occurredOn is null', async () => {
+    await render([
+      aRecord({ occurredOn: null, periodStart: '2026-11-01', periodEnd: '2026-11-30' }),
+    ]);
+    expect(root().textContent).toContain('2026-11-01 - 2026-11-30');
+  });
+
+  it('shows the stored date, the formatted amount and a muted no-label note', async () => {
+    await render([aRecord({ amountMinor: -5 })]);
+    expect(root().textContent).toContain('2026-12-01');
+    expect(root().textContent).toContain('-0.05');
+    expect(root().querySelector('.muted')?.textContent).toContain('No label');
+  });
+
+  it('shows the raw minor integer and the code for an unknown currency', async () => {
+    await render([aRecord({ amountMinor: 1250, currency: 'XYZ' })]);
+    expect(root().textContent).toContain('1250 XYZ');
+  });
+
+  it('asks for confirmation on the first Delete click and emits nothing', async () => {
+    await render([aRecord({ id: 7 })]);
+    button(/^Delete/).click();
+    await fixture.whenStable();
+    expect(root().textContent).toContain('Delete this record?');
+    expect(emitted).toEqual([]);
+    expect(document.activeElement).toBe(button(/^Confirm delete/));
+  });
+
+  it('emits the id on confirm', async () => {
+    await render([aRecord({ id: 7 })]);
+    button(/^Delete/).click();
+    await fixture.whenStable();
+    button(/^Confirm delete/).click();
+    expect(emitted).toEqual([7]);
+  });
+
+  it('restores the row on Cancel', async () => {
+    await render([aRecord({ id: 7 })]);
+    button(/^Delete/).click();
+    await fixture.whenStable();
+    button(/^Cancel/).click();
+    await fixture.whenStable();
+    expect(root().textContent).not.toContain('Delete this record?');
+    expect(emitted).toEqual([]);
+    expect(button(/^Delete/)).toBeTruthy();
+  });
+
+  it('returns focus to that row Delete button after Cancel', async () => {
+    await render([aRecord({ id: 1 }), aRecord({ id: 2 })]);
+    const secondRow = root().querySelectorAll('li')[1];
+    secondRow?.querySelector('button')?.click();
+    await fixture.whenStable();
+    const cancel = Array.from(secondRow?.querySelectorAll('button') ?? []).find((candidate) =>
+      /^Cancel/.test(candidate.getAttribute('aria-label') ?? ''),
+    );
+    if (!cancel) throw new Error('no Cancel button in the second row');
+    cancel.click();
+    await fixture.whenStable();
+    const restored = secondRow?.querySelector('button');
+    expect(restored?.getAttribute('aria-label')).toMatch(/^Delete/);
+    expect(document.activeElement).toBe(restored);
+  });
+
+  it('marks the list as a list for assistive technology', async () => {
+    await render([aRecord({ id: 1 })]);
+    expect(root().querySelector('ul')?.getAttribute('role')).toBe('list');
+  });
+
+  it('confirms one row at a time', async () => {
+    await render([aRecord({ id: 1 }), aRecord({ id: 2 })]);
+    button(/^Delete/).click();
+    await fixture.whenStable();
+    Array.from(root().querySelectorAll('button'))
+      .filter((candidate) => /^Delete/.test(candidate.getAttribute('aria-label') ?? ''))[1]
+      ?.click();
+    await fixture.whenStable();
+    expect(root().querySelectorAll('.confirm').length).toBe(1);
+  });
+
+  it('disables the buttons of the row being deleted', async () => {
+    await render([aRecord({ id: 1 }), aRecord({ id: 2 })]);
+    fixture.componentRef.setInput('deletingId', 2);
+    await fixture.whenStable();
+    const rows = root().querySelectorAll('li');
+    expect(rows[0]?.querySelector('button')?.disabled).toBe(false);
+    expect(rows[1]?.querySelector('button')?.disabled).toBe(true);
+  });
+});

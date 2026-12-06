@@ -2,52 +2,65 @@
 
 ## What this project is
 
-A personal money tracker for one household. The Angular single-page app keeps its data in a SQLite database file on the user's own disk: SQLite runs in the browser as WASM, and the file is opened and saved through the File System Access API. `tools/sheets` is a separate Python tool set that reads the household's old budget workbooks and proposes the ledger schema in `docs/db/schema.sql`.
+A personal money tracker for one household (at most 2 users). The Angular single-page app talks only to a Node HTTPS API in `server/`; the API keeps the data in one PostgreSQL database, `money_flow`, in a Docker container on the home Mac. The earlier local-file mode (SQLite in the browser) is removed. `tools/sheets` is a separate Python tool set that reads the household's old budget workbooks and proposes the ledger schema in `docs/db/schema.sql`.
 
 ## Stack
 
-- Angular 22.3 (zoneless, OnPush by default), TypeScript 6.0, `@sqlite.org/sqlite-wasm` 3.54.1-build1 (pinned exactly: re-check the app in Chrome after any bump).
-- Tests: Vitest 5.1 through `@angular/build:unit-test`, jsdom 31.
+- Web: Angular 22.3 (zoneless, OnPush, Signal Forms, `httpResource`), TypeScript 6.0. Tests: Vitest 5.1 through `@angular/build:unit-test`, jsdom 31.
+- Server: Node 26 running TypeScript directly (type stripping, no build step), Fastify 5, `pg` 8, Vitest 5.1. All server dependencies are pinned exactly in `server/package.json`.
+- Database: PostgreSQL 18 (image pinned by digest in `compose.yaml`).
 - Tools: Python 3.12 with openpyxl 3.1.5, stdlib `unittest`.
 
 ## Setup
 
-- npm 11.20 (`packageManager` in package.json); `npm install`.
+- npm 11.20 (`packageManager` in package.json): `npm install` at the root and `npm --prefix server install`.
+- Node 26 or later (`engines` in `server/package.json`).
+- Docker Desktop for the home stack and for the server tests.
+- Deployment secrets: `bash docker/make-secrets.sh`, then `bash docker/make-certs.sh` - both write only git-ignored files under `secrets/`.
+- Server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `server/.env.test` with `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE=money_flow_test`.
 - Python: `python3 -m venv tools/sheets/.venv && tools/sheets/.venv/bin/pip install -r tools/sheets/requirements.txt`.
-- The browser app needs Chrome or Edge (the File System Access API).
 
 ## Commands
 
-- Run: `npm start` (http://localhost:4200).
-- Build: `npx ng build`.
-- Tests, full: `npx ng test --watch=false`. Scoped: `npx ng test --watch=false --include src/app/core/db/database.spec.ts`.
-- Types: `npx tsc -p tsconfig.app.json --noEmit` and `npx tsc -p tsconfig.spec.json --noEmit`.
-- Format check: `npx prettier --check src` (Prettier owns formatting; no ESLint is configured).
+- Home stack: `docker volume create home-postgres-data` (once), then `docker compose up -d --build`; health: `curl --cacert secrets/tls/ca.crt https://localhost:8443/api/health`.
+- Create a user: `docker compose exec -it money-flow npm run user:add -- <username>` (prompts for the password).
+- Web dev server: `npm start` (http://localhost:4200; `src/proxy.conf.json` sends `/api` to https://localhost:8443).
+- Web build: `npx ng build`. Web tests, full: `npx ng test --watch=false`. Scoped: `npx ng test --watch=false --include src/app/features/records/records-page.spec.ts`.
+- Web types: `npx tsc -p tsconfig.app.json --noEmit` and `npx tsc -p tsconfig.spec.json --noEmit`.
+- Server tests, full: `npm --prefix server test`. Scoped: `npm --prefix server test -- src/records/routes.spec.ts`. Types: `npm --prefix server run typecheck`.
+- Server migrations alone: `npm --prefix server run migrate` (the server also migrates at start).
+- Format check: `npx prettier --check src server AGENTS.md README.md docs/db/schema.md` (Prettier owns formatting; no ESLint is configured).
 - Sheets tests, full: `tools/sheets/.venv/bin/python -m unittest discover -s tools/sheets/tests -t .`. Scoped: `tools/sheets/.venv/bin/python -m unittest tools.sheets.tests.test_reconcile`.
 - Sheets pipeline: `tools/sheets/.venv/bin/python -m tools.sheets.extract`, then `-m tools.sheets.reconcile`, `-m tools.sheets.money_check`, `-m tools.sheets.privacy_check`.
 
 ## Key files
 
-- `src/app/core/db/database.ts` - `DatabaseService`, the one owner of the open database: its `DbState` union, the lock, open, save-on-change and the save queue.
-- `src/app/core/db/db-file.ts` - the File System Access seam: pickers, permission, the lazy `read()`, the remembered handle.
-- `src/app/core/db/migrations.ts` - `MIGRATIONS`, ordered by `PRAGMA user_version`; version 1 creates `app_meta`, the marker that tells this app's files from foreign ones.
-- `src/testing/sqlite-test-loader.ts` - loads sqlite-wasm in Node for specs.
-- `docs/db/schema.sql` - the proposed multi-user ledger schema; `docs/db/schema.md` maps the sheets onto it.
+- `server/src/main.ts` - the entry point: config, pool, migrate under the advisory lock, then HTTPS listen; SIGTERM stops it.
+- `server/src/app.ts` - `buildApp`: the auth, currencies and records plugins, `/api/health` and the static SPA serving.
+- `server/src/http/base.ts` - `createBaseApp`: the error envelope, JSON-only 16 KiB bodies, no Ajv coercion or stripping, security headers, log redaction.
+- `server/src/auth/` - scrypt password hashes, sessions (only SHA-256 token hashes are stored), the guard decorator and the XSRF check.
+- `server/src/records/` - the records repository (keyset paging, every query scoped to the session's user) and its routes.
+- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies.
+- `src/app/core/api/` - the API types and `toApiProblem`; `src/app/core/auth/` - session state, guards and the 401 interceptor.
+- `compose.yaml`, `Dockerfile`, `docker/` - the home stack: a hardened server container plus PostgreSQL on an internal network.
 
 ## Key patterns
 
-- Open order: take the Web Lock, then read the file bytes, then migrate. Reading before the lock lets a second tab open stale data.
-- Remember a file handle only after the file opened; forget it when its file is gone.
-- A database without `app_meta` at version 1 or later is foreign: refuse it, never migrate into it.
-- Data changes go through `DatabaseService.run`, which saves the whole file after each change.
+- Angular never talks to PostgreSQL; every read and write goes through the API under `/api`.
+- Every records statement carries `user_id` from the session, never from input; another user's record answers 404, the same as a missing one.
+- A schema change is a new numbered migration with a down file; never edit an applied one.
+- Money is an integer count of minor units (`amount_minor`, BIGINT); parse and format it with string math, never floats.
+- XSRF uses Angular's default names, the `XSRF-TOKEN` cookie and the `X-XSRF-TOKEN` header; leave HttpClient's XSRF defaults on.
 
 ## Private data
 
 - `docs/sheets/` (the workbooks) and `docs/analysis/` (everything the tools extract, including `block-labels.json`) are git-ignored personal finance data. Never print their cell values or labels, and never copy them into a tracked file.
+- `secrets/` (database passwords, the home CA key, the server key) and `server/.env*` are git-ignored; check them for presence only, never print a value.
 - Run `-m tools.sheets.privacy_check` before a commit that touches `tools/` or `docs/db/`; it must report 0 private labels.
 
 ## Testing approach
 
-- Specs run in jsdom with the real sqlite-wasm through `SQLITE_LOADER`; `DbFile` and `DB_LOCK` are faked.
-- No E2E runner: the native pickers, the permission prompt after a reload and the two-tab lock are checked by hand in Chrome.
+- Server specs run against a real PostgreSQL: the global setup drops and re-creates `money_flow_test` and refuses any database not named `*_test` on localhost port 55432. Route specs use Fastify `inject`.
+- Web specs run in jsdom with `HttpTestingController`; no Router or service mocks for the guards.
+- No E2E runner: login, add, delete and the layout at 375px and 1280px are checked by hand in Chrome against a running server.
 - `tools/sheets` tests build synthetic workbooks with `ZZ-` labels in `tests/fixtures.py`; they never read `docs/sheets`.

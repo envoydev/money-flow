@@ -51,6 +51,10 @@ Thumbs.db
 /docs/sheets/
 /docs/analysis/
 
+# Deployment secrets - only the templates are tracked
+/secrets/*
+!/secrets/*.example
+
 # Python tooling for tools/sheets
 .venv/
 __pycache__/

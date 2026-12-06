@@ -15,52 +15,15 @@
 
 .brand {
   margin: 0;
+  margin-inline-end: auto;
   font-size: 1.125rem;
   font-weight: 700;
 }
 
-.status {
-  flex: 1 1 16rem;
+.user {
   margin: 0;
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-button {
-  min-block-size: 2.5rem;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-1);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
-
-  &:hover:not(:disabled) {
-    background: var(--color-surface-hover);
-  }
-
-  &:focus-visible {
-    outline: 3px solid var(--color-focus);
-    outline-offset: 2px;
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
-  &.primary {
-    border-color: var(--color-primary);
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-  }
 }
 
 .content {

@@ -1,0 +1,191 @@
+import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createBaseApp } from './base.ts';
+import { AppError } from './errors.ts';
+
+let app: FastifyInstance | undefined;
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+async function build(
+  register?: (instance: FastifyInstance) => void,
+  notFound?: RouteHandlerMethod,
+): Promise<FastifyInstance> {
+  const instance = createBaseApp(notFound ? { notFound } : {});
+  app = instance;
+  register?.(instance);
+  await instance.ready();
+  return instance;
+}
+
+function withEchoRoutes(instance: FastifyInstance): void {
+  instance.post(
+    '/api/strict',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['amount'],
+          properties: { amount: { type: 'integer' } },
+        },
+      },
+    },
+    async (request) => ({ got: request.body }),
+  );
+  instance.get('/api/boom', async () => {
+    throw new Error('secret internals at line 42');
+  });
+  instance.get('/api/limited', async () => {
+    throw Object.assign(new Error('Too Many Requests'), { statusCode: 429 });
+  });
+  instance.get('/api/plain-forbidden', async () => {
+    throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
+  });
+  instance.get('/api/forbidden', async () => {
+    throw new AppError(403, 'csrf_failed', 'The request could not be verified.');
+  });
+}
+
+describe('createBaseApp', () => {
+  it('answers an unknown route with the not_found envelope', async () => {
+    const res = await (await build()).inject({ method: 'GET', url: '/api/nope' });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: { code: 'not_found', message: expect.any(String) } });
+  });
+
+  it('refuses a text/plain body with 415', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({
+      method: 'POST',
+      url: '/api/strict',
+      headers: { 'content-type': 'text/plain' },
+      payload: 'amount=1',
+    });
+    expect(res.statusCode).toBe(415);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('unsupported_media_type');
+  });
+
+  it('refuses a body over 16 KiB with 413', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({
+      method: 'POST',
+      url: '/api/strict',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ amount: 1, pad: 'x'.repeat(20 * 1024) }),
+    });
+    expect(res.statusCode).toBe(413);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('payload_too_large');
+  });
+
+  it('refuses malformed JSON with 400 validation_failed', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({
+      method: 'POST',
+      url: '/api/strict',
+      headers: { 'content-type': 'application/json' },
+      payload: '{',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('validation_failed');
+  });
+
+  it('rejects an extra property instead of stripping it', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({
+      method: 'POST',
+      url: '/api/strict',
+      payload: { amount: 1, extra: true },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('validation_failed');
+  });
+
+  it.each([
+    ['"12"', '12'],
+    ['true', true],
+  ])('does not coerce %s into an integer', async (_label, amount) => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({
+      method: 'POST',
+      url: '/api/strict',
+      payload: { amount },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('accepts a valid body', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({
+      method: 'POST',
+      url: '/api/strict',
+      payload: { amount: 12 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ got: { amount: 12 } });
+  });
+
+  it('uses the given not-found handler', async () => {
+    const instance = await build(undefined, async (_request, reply) =>
+      reply.code(200).send({ spa: true }),
+    );
+    const res = await instance.inject({ method: 'GET', url: '/somewhere' });
+    expect(res.json()).toEqual({ spa: true });
+  });
+
+  it('hides a thrown error behind 500 internal with no stack', async () => {
+    const res = await (await build(withEchoRoutes)).inject({ method: 'GET', url: '/api/boom' });
+    expect(res.statusCode).toBe(500);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('internal');
+    expect(res.body).not.toContain('secret internals');
+    expect(res.body).not.toContain('at ');
+  });
+
+  it('maps a plain 429 to rate_limited', async () => {
+    const res = await (await build(withEchoRoutes)).inject({ method: 'GET', url: '/api/limited' });
+    expect(res.statusCode).toBe(429);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('rate_limited');
+  });
+
+  it('sends an AppError with its own status and code', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({ method: 'GET', url: '/api/forbidden' });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({
+      error: { code: 'csrf_failed', message: 'The request could not be verified.' },
+    });
+  });
+
+  it('hides a plain 403 behind the not_found envelope', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({ method: 'GET', url: '/api/plain-forbidden' });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe('not_found');
+  });
+
+  it('answers a malformed URL with the validation_failed envelope', async () => {
+    const res = await (await build()).inject({ method: 'GET', url: '/api/%ZZ' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: { code: 'validation_failed', message: expect.any(String) },
+    });
+  });
+
+  it('sets the three security headers on every response', async () => {
+    const res = await (await build()).inject({ method: 'GET', url: '/api/nope' });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+  });
+});

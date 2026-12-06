@@ -1,0 +1,39 @@
+:host {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: var(--space-4);
+  box-sizing: border-box;
+}
+
+.add,
+.history {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.problem::before {
+  content: 'Error: ';
+  font-weight: 600;
+}
+
+.more {
+  justify-self: start;
+}

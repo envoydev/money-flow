@@ -1,0 +1,53 @@
+<h1>Records</h1>
+
+<section class="add" aria-labelledby="add-heading">
+  <h2 id="add-heading">Add a record</h2>
+  @if (currencies.hasValue()) {
+    <app-record-form
+      [currencies]="currencyItems()"
+      (created)="onChanged('Record added.')"
+      (reloadRequested)="onReloadRequested()"
+    />
+  } @else if (currenciesError()) {
+    <p role="alert">{{ currenciesError() }}</p>
+    <button type="button" (click)="retry()">Try again</button>
+  } @else {
+    <p>Loading currencies...</p>
+  }
+</section>
+
+<section class="history" aria-labelledby="history-heading">
+  <h2 #historyHeading id="history-heading" tabindex="-1">History</h2>
+  <p role="status" class="notice">{{ notice() }}</p>
+  @if (actionError()) {
+    <p role="alert" class="problem">{{ actionError() }}</p>
+  }
+
+  @if (first.hasValue()) {
+    @if (records().length === 0) {
+      <p>No records yet - add one above.</p>
+    } @else {
+      <app-record-list
+        [records]="records()"
+        [exponents]="exponents()"
+        [deletingId]="deletingId()"
+        (deleteConfirmed)="remove($event)"
+      />
+    }
+    @if (cursor() !== null) {
+      <button
+        type="button"
+        class="more"
+        [disabled]="loadingMore() || first.isLoading()"
+        (click)="loadMore()"
+      >
+        Load more
+      </button>
+    }
+  } @else if (firstError()) {
+    <p role="alert" class="problem">{{ firstError() }}</p>
+    <button type="button" (click)="retry()">Try again</button>
+  } @else {
+    <p>Loading records...</p>
+  }
+</section>
