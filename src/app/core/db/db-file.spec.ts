@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Mock } from 'vitest';
 
-import { DbFile, FilePermissionError, SaveFailedError } from './db-file';
+import { DbFile, FileChangedError, FilePermissionError, SaveFailedError } from './db-file';
 import { HANDLE_STORE, type HandleStore } from './handle-store';
 
 interface FakeHandleOptions {
@@ -16,21 +16,26 @@ function fakeHandle({
   bytes = new Uint8Array([1, 2, 3]),
   permission = 'granted',
 }: FakeHandleOptions = {}) {
+  const disk = { bytes, lastModified: 1000 };
   const writable = {
     write: vi.fn(async (_chunk: unknown) => undefined),
-    close: vi.fn(async () => undefined),
+    close: vi.fn(async () => {
+      disk.lastModified += 1;
+    }),
     abort: vi.fn(async () => undefined),
   };
   const handle = {
     kind: 'file',
     name,
-    getFile: vi.fn(async () => new File([bytes.slice()], name)),
+    getFile: vi.fn(
+      async () => new File([disk.bytes.slice()], name, { lastModified: disk.lastModified }),
+    ),
     createWritable: vi.fn(async () => writable),
     queryPermission: vi.fn(async () => permission),
     requestPermission: vi.fn(async () => permission),
     isSameEntry: vi.fn(async (other: unknown) => other === handle),
   };
-  return { handle: handle as unknown as FileSystemFileHandle, raw: handle, writable };
+  return { handle: handle as unknown as FileSystemFileHandle, raw: handle, writable, disk };
 }
 
 describe('DbFile', () => {
@@ -165,6 +170,29 @@ describe('DbFile', () => {
     await expect(opened?.write(new Uint8Array([1]))).rejects.toThrow(SaveFailedError);
     expect(writable.abort).toHaveBeenCalled();
     expect(writable.close).not.toHaveBeenCalled();
+  });
+
+  it('refuses to save over a file that changed on disk after it was read', async () => {
+    const { handle, raw, disk } = fakeHandle();
+    win.showOpenFilePicker = vi.fn(async () => [handle]);
+    const opened = await TestBed.inject(DbFile).pick();
+    await opened?.read();
+    disk.lastModified = 5000;
+
+    await expect(opened?.write(new Uint8Array([1]))).rejects.toThrow(FileChangedError);
+    expect(raw.createWritable).not.toHaveBeenCalled();
+  });
+
+  it('keeps saving after its own writes change the file time', async () => {
+    const { handle, raw } = fakeHandle();
+    win.showOpenFilePicker = vi.fn(async () => [handle]);
+    const opened = await TestBed.inject(DbFile).pick();
+    await opened?.read();
+
+    await opened?.write(new Uint8Array([1]));
+    await opened?.write(new Uint8Array([2]));
+
+    expect(raw.createWritable).toHaveBeenCalledTimes(2);
   });
 
   it('reports needs-permission for a stored handle that answers prompt', async () => {

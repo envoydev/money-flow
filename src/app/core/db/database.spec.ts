@@ -268,6 +268,46 @@ describe('DatabaseService', () => {
     expect(service.state().kind).toBe('error');
   });
 
+  it('saves a change made to the open file while another file opens', async () => {
+    const first = fakeFile(await versionOneBytes(), 'first.db');
+    dbFile.pick.mockResolvedValueOnce(first);
+    const service = TestBed.inject(DatabaseService);
+    await service.pick();
+    let grant: (granted: boolean) => void = () => undefined;
+    lock.acquire.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        grant = resolve;
+      }),
+    );
+    dbFile.pick.mockResolvedValueOnce(fakeFile(await versionOneBytes(), 'second.db'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const switching = service.pick();
+    await vi.waitFor(() => {
+      expect(lock.acquire).toHaveBeenCalledTimes(2);
+    });
+    let finishWrite: () => void = () => undefined;
+    first.write.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishWrite = resolve;
+      }),
+    );
+    const change = service.run("INSERT INTO app_meta (key, value) VALUES ('note', 'x')");
+    const queued = service.run("INSERT INTO app_meta (key, value) VALUES ('note2', 'y')");
+    const engineOpens = vi.spyOn(TestBed.inject(SqliteEngine), 'open');
+    grant(true);
+    await vi.waitFor(() => {
+      expect(engineOpens.mock.settledResults).toHaveLength(1);
+    });
+    finishWrite();
+    await switching;
+    await Promise.all([change, queued]);
+
+    expect(logged).not.toHaveBeenCalled();
+    expect(first.write).toHaveBeenCalledTimes(2);
+    expect(service.state()).toEqual({ kind: 'open', name: 'second.db' });
+  });
+
   it('reports a failed lock request as an error instead of staying in opening', async () => {
     dbFile.pick.mockResolvedValueOnce(fakeFile(await versionOneBytes()));
     lock.acquire.mockRejectedValueOnce(new Error('locks unavailable'));

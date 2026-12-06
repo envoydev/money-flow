@@ -143,6 +143,7 @@ export class DatabaseService {
       migrated = from !== to;
     } catch (error) {
       db?.close();
+      await this.#settleSaves();
       this.#closeCurrent();
       if (error instanceof DOMException && error.name === 'NotFoundError') {
         await file.forget().catch((forgetError: unknown) => {
@@ -156,6 +157,7 @@ export class DatabaseService {
       this.#fail(error, file.name);
       return;
     }
+    await this.#settleSaves();
     this.#closeCurrent();
     this.#current = { db, file };
     this.#state.set({ kind: 'open', name: file.name });
@@ -200,6 +202,14 @@ export class DatabaseService {
       throw new Error('No database file is open.');
     }
     return this.#current;
+  }
+
+  async #settleSaves(): Promise<void> {
+    let chain: Promise<void>;
+    do {
+      chain = this.#saveChain;
+      await chain;
+    } while (chain !== this.#saveChain);
   }
 
   #closeCurrent(): void {

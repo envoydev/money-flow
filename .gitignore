@@ -54,3 +54,4 @@ Thumbs.db
 # Python tooling for tools/sheets
 .venv/
 __pycache__/
+/.alfred/docs/work/

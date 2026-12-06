@@ -45,6 +45,7 @@ Every foreign key states its `ON DELETE` action, either RESTRICT or CASCADE. Non
 - A record may reference only its own user's category, and a record-tag link may join only one user's record and tag.
 - Composite foreign keys enforce both rules against UNIQUE (`user_id`, `id`).
 - A record with a NULL `category_id` skips the category check, because SQLite does not enforce a composite FK when any of its columns is NULL.
+- `source_files` and `source_cells` carry no `user_id` on purpose: the household keeps one set of workbooks for everyone, so any user's record may cite any workbook cell.
 
 ### Dates
 

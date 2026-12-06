@@ -6,6 +6,10 @@ export class SaveFailedError extends Error {
   override readonly name = 'SaveFailedError';
 }
 
+export class FileChangedError extends Error {
+  override readonly name = 'FileChangedError';
+}
+
 export class FilePermissionError extends Error {
   override readonly name = 'FilePermissionError';
 }
@@ -57,7 +61,7 @@ export class DbFile {
     if (handle === undefined) {
       return undefined;
     }
-    return openedFile(handle, async () => new Uint8Array(0), this.#store);
+    return openedFile(handle, this.#store, { keepsContents: false });
   }
 
   async pick(): Promise<OpenedFile | undefined> {
@@ -71,7 +75,7 @@ export class DbFile {
       return undefined;
     }
     await requestReadWrite(handle);
-    return openedFile(handle, () => readBytes(handle), this.#store);
+    return openedFile(handle, this.#store, { keepsContents: true });
   }
 
   async restore(): Promise<RestoreResult> {
@@ -83,7 +87,7 @@ export class DbFile {
     if (permission !== 'granted') {
       return { kind: 'needs-permission', name: handle.name };
     }
-    return { kind: 'ready', file: openedFile(handle, () => readBytes(handle), this.#store) };
+    return { kind: 'ready', file: openedFile(handle, this.#store, { keepsContents: true }) };
   }
 
   async reopen(): Promise<OpenedFile> {
@@ -92,7 +96,7 @@ export class DbFile {
       throw new FilePermissionError('No database file is remembered.');
     }
     await requestReadWrite(handle);
-    return openedFile(handle, () => readBytes(handle), this.#store);
+    return openedFile(handle, this.#store, { keepsContents: true });
   }
 }
 
@@ -114,19 +118,31 @@ async function requestReadWrite(handle: FileSystemFileHandle): Promise<void> {
   }
 }
 
-async function readBytes(handle: FileSystemFileHandle): Promise<Uint8Array> {
-  const file = await handle.getFile();
-  return new Uint8Array(await file.arrayBuffer());
+interface DiskVersion {
+  readonly lastModified: number;
+  readonly size: number;
+}
+
+function diskVersion(file: File): DiskVersion {
+  return { lastModified: file.lastModified, size: file.size };
 }
 
 function openedFile(
   handle: FileSystemFileHandle,
-  read: () => Promise<Uint8Array>,
   store: HandleStore,
+  { keepsContents }: { readonly keepsContents: boolean },
 ): OpenedFile {
+  let known: DiskVersion | undefined;
   return {
     name: handle.name,
-    read,
+    read: async () => {
+      if (!keepsContents) {
+        return new Uint8Array(0);
+      }
+      const file = await handle.getFile();
+      known = diskVersion(file);
+      return new Uint8Array(await file.arrayBuffer());
+    },
     remember: () => store.save(handle),
     forget: async () => {
       const remembered = await store.load();
@@ -135,6 +151,14 @@ function openedFile(
       }
     },
     write: async (data) => {
+      if (known !== undefined) {
+        const onDisk = diskVersion(await handle.getFile());
+        if (onDisk.lastModified !== known.lastModified || onDisk.size !== known.size) {
+          throw new FileChangedError(
+            `${handle.name} changed on disk after it was opened, for example in another browser. Nothing was saved: reload the page to open the newer copy.`,
+          );
+        }
+      }
       let writable: FileSystemWritableFileStream;
       try {
         writable = await handle.createWritable();
@@ -148,6 +172,7 @@ function openedFile(
         await writable.abort().catch(() => undefined);
         throw new SaveFailedError(`Could not save ${handle.name}.`, { cause: error });
       }
+      known = diskVersion(await handle.getFile());
     },
   };
 }
