@@ -62,6 +62,7 @@ export class DatabaseService {
       this.#state.set({ kind: 'unsupported' });
       return;
     }
+    this.#state.set({ kind: 'opening' });
     try {
       const restored = await this.#dbFile.restore();
       if (restored.kind === 'none') {
@@ -72,7 +73,7 @@ export class DatabaseService {
         await this.#open(restored.file);
       }
     } catch (error) {
-      this.#fail('open', error);
+      this.#fail(error);
     }
   }
 
@@ -120,30 +121,39 @@ export class DatabaseService {
       if (error instanceof FilePermissionError) {
         return;
       }
-      this.#fail('open', error);
+      this.#fail(error);
       return;
     }
-    if (file !== undefined) {
+    if (file !== undefined && this.canSwitchFile()) {
       await this.#open(file);
     }
   }
 
   async #open(file: OpenedFile): Promise<void> {
     this.#state.set({ kind: 'opening' });
-    if (!(await this.#lock.acquire())) {
-      this.#state.set({ kind: 'locked-elsewhere' });
-      return;
-    }
     let db: SqliteDb | undefined;
     let migrated: boolean;
     try {
+      if (!(await this.#lock.acquire())) {
+        this.#state.set({ kind: 'locked-elsewhere' });
+        return;
+      }
       db = await this.#engine.open(await file.read());
       const { from, to } = migrate(db);
       migrated = from !== to;
     } catch (error) {
       db?.close();
       this.#closeCurrent();
-      this.#fail('open', error, file.name);
+      if (error instanceof DOMException && error.name === 'NotFoundError') {
+        await file.forget().catch((forgetError: unknown) => {
+          console.error(
+            'money-flow: forgetting the file failed',
+            file.name,
+            errorName(forgetError),
+          );
+        });
+      }
+      this.#fail(error, file.name);
       return;
     }
     this.#closeCurrent();
@@ -151,6 +161,9 @@ export class DatabaseService {
     this.#state.set({ kind: 'open', name: file.name });
     this.#revision.update((value) => value + 1);
     this.#opens.update((value) => value + 1);
+    file.remember().catch((error: unknown) => {
+      console.error('money-flow: remembering the file failed', file.name, errorName(error));
+    });
     if (migrated) {
       void this.#queueSave();
     }
@@ -194,8 +207,8 @@ export class DatabaseService {
     this.#current = undefined;
   }
 
-  #fail(action: 'open', error: unknown, name?: string): void {
-    console.error(`money-flow: ${action} failed`, name ?? '', errorName(error));
+  #fail(error: unknown, name?: string): void {
+    console.error('money-flow: open failed', name ?? '', errorName(error));
     const message = errorMessage(error);
     this.#state.set({
       kind: 'error',
@@ -205,9 +218,9 @@ export class DatabaseService {
 }
 
 function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error;
+  return error instanceof Error || error instanceof DOMException ? error.name : typeof error;
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown error.';
+  return error instanceof Error || error instanceof DOMException ? error.message : 'Unknown error.';
 }

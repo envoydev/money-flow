@@ -12,6 +12,8 @@ describe('MetaRepository', () => {
     const file: OpenedFile = {
       name: 'money-flow.db',
       read: async () => new Uint8Array(0),
+      remember: async () => undefined,
+      forget: async () => undefined,
       write: async () => undefined,
     };
     TestBed.configureTestingModule({

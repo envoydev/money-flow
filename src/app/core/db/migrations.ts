@@ -35,7 +35,7 @@ export function migrate(
   migrations: readonly Migration[] = MIGRATIONS,
 ): MigrationResult {
   const from = userVersion(db);
-  const latest = migrations.at(-1)?.version ?? 0;
+  const latest = Math.max(0, ...migrations.map((migration) => migration.version));
   if (from > latest) {
     throw new SchemaTooNewError(
       `The file uses schema version ${String(from)}, and this app knows only up to ${String(latest)}.`,
@@ -45,7 +45,9 @@ export function migrate(
     throw new ForeignDatabaseError('The file holds tables from another program.');
   }
 
-  const pending = migrations.filter((migration) => migration.version > from);
+  const pending = migrations
+    .filter((migration) => migration.version > from)
+    .sort((a, b) => a.version - b.version);
   if (pending.length === 0) {
     return { from, to: from };
   }

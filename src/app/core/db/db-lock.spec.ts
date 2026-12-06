@@ -16,8 +16,12 @@ describe('WebDbLock', () => {
     const { locks, results } = fakeLocks(true);
 
     expect(await new WebDbLock(locks).acquire()).toBe(true);
-    const settled = await Promise.race([results[0], Promise.resolve('pending')]);
-    expect(settled).toBe('pending');
+    let settled = false;
+    void Promise.resolve(results[0]).then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
   });
 
   it('resolves false when the callback receives null', async () => {
@@ -45,6 +49,16 @@ describe('WebDbLock', () => {
     await lock.acquire();
 
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after a lock request that failed', async () => {
+    const { locks, request } = fakeLocks(true);
+    request.mockImplementationOnce(() => Promise.reject(new Error('locks unavailable')));
+    const lock = new WebDbLock(locks);
+
+    await expect(lock.acquire()).rejects.toThrow('locks unavailable');
+
+    expect(await lock.acquire()).toBe(true);
   });
 
   it('resolves true in a browser without navigator.locks', async () => {

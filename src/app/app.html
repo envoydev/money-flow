@@ -1,6 +1,10 @@
 <header class="bar">
   <h1 class="brand">money-flow</h1>
-  <p class="status" role="status">{{ status() }}</p>
+  @if (alert(); as message) {
+    <p class="status" role="alert">{{ message }}</p>
+  } @else {
+    <p class="status" role="status">{{ status() }}</p>
+  }
   @if (!unsupported()) {
     <div class="actions">
       @if (reopenName(); as name) {

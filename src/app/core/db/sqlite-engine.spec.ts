@@ -14,6 +14,20 @@ describe('SqliteEngine', () => {
     engine = TestBed.inject(SqliteEngine);
   });
 
+  it('loads the engine again after a failed load', async () => {
+    const loader = vi.fn(testSqliteLoader);
+    loader.mockRejectedValueOnce(new Error('chunk failed'));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: SQLITE_LOADER, useValue: loader }] });
+    const retried = TestBed.inject(SqliteEngine);
+
+    await expect(retried.open()).rejects.toThrow('chunk failed');
+    const db = await retried.open();
+
+    expect(db.select('SELECT 1 AS one')).toEqual([{ one: 1 }]);
+    db.close();
+  });
+
   it('round-trips a row through export and reopen', async () => {
     const db = await engine.open();
     db.run('CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT');

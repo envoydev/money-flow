@@ -44,10 +44,22 @@ export class App {
     }
   });
 
+  protected readonly alert = computed(() => {
+    const kind = this.state().kind;
+    return kind === 'save-failed' || kind === 'error' ? this.status() : undefined;
+  });
+
   constructor() {
     effect(() => {
       if (this.#database.opens() > 0) {
-        untracked(() => void this.#meta.recordOpened(new Date().toISOString()));
+        untracked(() => {
+          this.#meta.recordOpened(new Date().toISOString()).catch((error: unknown) => {
+            console.error(
+              'money-flow: recording the open time failed',
+              error instanceof Error ? error.name : typeof error,
+            );
+          });
+        });
       }
     });
   }

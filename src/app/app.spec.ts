@@ -48,6 +48,8 @@ describe('App', () => {
       return {
         name: 'money-flow.db',
         read: async () => bytes,
+        remember: async () => undefined,
+        forget: async () => undefined,
         write: vi.fn<OpenedFile['write']>(async () => undefined),
       };
     }
@@ -117,6 +119,23 @@ describe('App', () => {
       expect(file.write).toHaveBeenCalledTimes(1);
     });
 
+    it('logs a failed open-time record instead of leaving it unhandled', async () => {
+      const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(TestBed.inject(MetaRepository), 'recordOpened').mockRejectedValue(
+        new Error('no table'),
+      );
+      dbFile.pick.mockResolvedValueOnce(await versionOneFile());
+      const fixture = TestBed.createComponent(App);
+      await fixture.whenStable();
+
+      buttonNamed(fixture.nativeElement as HTMLElement, 'Open database')?.click();
+
+      await vi.waitFor(() => {
+        expect(failed).toHaveBeenCalledWith('money-flow: recording the open time failed', 'Error');
+      });
+      failed.mockRestore();
+    });
+
     it('disables Open and offers Retry save while the last save failed', async () => {
       const file = await versionOneFile();
       file.write.mockRejectedValue(new SaveFailedError('disk gone'));
@@ -133,6 +152,7 @@ describe('App', () => {
 
       expect(buttonNamed(host, 'Open database')?.disabled).toBe(true);
       expect(buttonNamed(host, 'Retry save')).toBeDefined();
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('changes are not saved');
     });
   });
 });

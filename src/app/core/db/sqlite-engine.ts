@@ -23,7 +23,10 @@ export class SqliteEngine {
   #sqlite: Promise<Sqlite3Static> | undefined;
 
   async open(bytes?: Uint8Array): Promise<SqliteDb> {
-    const sqlite3 = await (this.#sqlite ??= this.#loader());
+    const sqlite3 = await (this.#sqlite ??= this.#loader().catch((error: unknown) => {
+      this.#sqlite = undefined;
+      throw error;
+    }));
     const db = new sqlite3.oo1.DB(':memory:', 'c');
     try {
       if (bytes !== undefined && bytes.byteLength > 0) {

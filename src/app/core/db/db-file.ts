@@ -1,6 +1,6 @@
 import { DOCUMENT, inject, Injectable } from '@angular/core';
 
-import { HANDLE_STORE } from './handle-store';
+import { HANDLE_STORE, type HandleStore } from './handle-store';
 
 export class SaveFailedError extends Error {
   override readonly name = 'SaveFailedError';
@@ -14,6 +14,8 @@ export interface OpenedFile {
   readonly name: string;
   read(): Promise<Uint8Array>;
   write(bytes: Uint8Array): Promise<void>;
+  remember(): Promise<void>;
+  forget(): Promise<void>;
 }
 
 export type RestoreResult =
@@ -55,8 +57,7 @@ export class DbFile {
     if (handle === undefined) {
       return undefined;
     }
-    await this.#store.save(handle);
-    return openedFile(handle, async () => new Uint8Array(0));
+    return openedFile(handle, async () => new Uint8Array(0), this.#store);
   }
 
   async pick(): Promise<OpenedFile | undefined> {
@@ -70,8 +71,7 @@ export class DbFile {
       return undefined;
     }
     await requestReadWrite(handle);
-    await this.#store.save(handle);
-    return openedFile(handle, () => readBytes(handle));
+    return openedFile(handle, () => readBytes(handle), this.#store);
   }
 
   async restore(): Promise<RestoreResult> {
@@ -83,7 +83,7 @@ export class DbFile {
     if (permission !== 'granted') {
       return { kind: 'needs-permission', name: handle.name };
     }
-    return { kind: 'ready', file: openedFile(handle, () => readBytes(handle)) };
+    return { kind: 'ready', file: openedFile(handle, () => readBytes(handle), this.#store) };
   }
 
   async reopen(): Promise<OpenedFile> {
@@ -92,7 +92,7 @@ export class DbFile {
       throw new FilePermissionError('No database file is remembered.');
     }
     await requestReadWrite(handle);
-    return openedFile(handle, () => readBytes(handle));
+    return openedFile(handle, () => readBytes(handle), this.#store);
   }
 }
 
@@ -119,10 +119,21 @@ async function readBytes(handle: FileSystemFileHandle): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer());
 }
 
-function openedFile(handle: FileSystemFileHandle, read: () => Promise<Uint8Array>): OpenedFile {
+function openedFile(
+  handle: FileSystemFileHandle,
+  read: () => Promise<Uint8Array>,
+  store: HandleStore,
+): OpenedFile {
   return {
     name: handle.name,
     read,
+    remember: () => store.save(handle),
+    forget: async () => {
+      const remembered = await store.load();
+      if (remembered !== undefined && (await remembered.isSameEntry(handle))) {
+        await store.clear();
+      }
+    },
     write: async (data) => {
       let writable: FileSystemWritableFileStream;
       try {

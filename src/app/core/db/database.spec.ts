@@ -13,6 +13,8 @@ import { SqliteEngine } from './sqlite-engine';
 interface FakeFile extends OpenedFile {
   readonly read: Mock<OpenedFile['read']>;
   readonly write: Mock<OpenedFile['write']>;
+  readonly remember: Mock<OpenedFile['remember']>;
+  readonly forget: Mock<OpenedFile['forget']>;
 }
 
 function fakeFile(bytes: Uint8Array, name = 'money-flow.db'): FakeFile {
@@ -20,6 +22,8 @@ function fakeFile(bytes: Uint8Array, name = 'money-flow.db'): FakeFile {
     name,
     read: vi.fn<OpenedFile['read']>(async () => bytes),
     write: vi.fn<OpenedFile['write']>(async () => undefined),
+    remember: vi.fn<OpenedFile['remember']>(async () => undefined),
+    forget: vi.fn<OpenedFile['forget']>(async () => undefined),
   };
 }
 
@@ -114,9 +118,15 @@ describe('DatabaseService', () => {
     const service = TestBed.inject(DatabaseService);
     await service.pick();
     file.write.mockRejectedValueOnce(new SaveFailedError('disk gone'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await service.run("INSERT INTO app_meta (key, value) VALUES ('note', 'kept')");
 
+    expect(logged).toHaveBeenCalledWith(
+      'money-flow: save failed',
+      'money-flow.db',
+      'SaveFailedError',
+    );
     expect(service.state().kind).toBe('save-failed');
     expect(service.select('SELECT value FROM app_meta WHERE key = ?', ['note'])).toEqual([
       { value: 'kept' },
@@ -206,6 +216,100 @@ describe('DatabaseService', () => {
     expect(after.defaultPrevented).toBe(false);
   });
 
+  it('remembers a file only after it opens', async () => {
+    const opened = fakeFile(await versionOneBytes());
+    const refused = fakeFile(await versionOneBytes());
+    dbFile.pick.mockResolvedValueOnce(refused).mockResolvedValueOnce(opened);
+    lock.acquire.mockResolvedValueOnce(false);
+    const service = TestBed.inject(DatabaseService);
+
+    await service.pick();
+    await service.pick();
+
+    expect(refused.remember).not.toHaveBeenCalled();
+    expect(opened.remember).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a remembered file that no longer exists and names it', async () => {
+    const gone = fakeFile(new Uint8Array(0), 'gone.db');
+    gone.read.mockRejectedValueOnce(
+      new DOMException('A requested file was not found.', 'NotFoundError'),
+    );
+    dbFile.restore.mockResolvedValueOnce({ kind: 'ready', file: gone });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const service = TestBed.inject(DatabaseService);
+
+    await service.init();
+
+    expect(gone.forget).toHaveBeenCalledTimes(1);
+    expect(service.state()).toEqual({
+      kind: 'error',
+      message: 'gone.db: A requested file was not found.',
+    });
+  });
+
+  it('logs a failed forget of a missing file and still names the file', async () => {
+    const gone = fakeFile(new Uint8Array(0), 'gone.db');
+    gone.read.mockRejectedValueOnce(
+      new DOMException('A requested file was not found.', 'NotFoundError'),
+    );
+    gone.forget.mockRejectedValueOnce(new Error('store closed'));
+    dbFile.restore.mockResolvedValueOnce({ kind: 'ready', file: gone });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const service = TestBed.inject(DatabaseService);
+
+    await service.init();
+
+    expect(logged).toHaveBeenCalledWith(
+      'money-flow: forgetting the file failed',
+      'gone.db',
+      'Error',
+    );
+    expect(service.state().kind).toBe('error');
+  });
+
+  it('reports a failed lock request as an error instead of staying in opening', async () => {
+    dbFile.pick.mockResolvedValueOnce(fakeFile(await versionOneBytes()));
+    lock.acquire.mockRejectedValueOnce(new Error('locks unavailable'));
+    const service = TestBed.inject(DatabaseService);
+
+    await service.pick().catch(() => undefined);
+
+    expect(service.state().kind).toBe('error');
+  });
+
+  it('blocks file switching while init restores the remembered file', () => {
+    dbFile.restore.mockReturnValueOnce(new Promise<RestoreResult>(() => undefined));
+    const service = TestBed.inject(DatabaseService);
+
+    void service.init();
+
+    expect(service.canSwitchFile()).toBe(false);
+  });
+
+  it('does not open a picked file when the open file got unsaved changes meanwhile', async () => {
+    const first = fakeFile(await versionOneBytes(), 'first.db');
+    first.write.mockReturnValue(new Promise<void>(() => undefined));
+    dbFile.restore.mockResolvedValueOnce({ kind: 'ready', file: first });
+    const second = fakeFile(await versionOneBytes(), 'second.db');
+    let choose: (file: OpenedFile) => void = () => undefined;
+    dbFile.pick.mockReturnValueOnce(
+      new Promise<OpenedFile>((resolve) => {
+        choose = resolve;
+      }),
+    );
+    const service = TestBed.inject(DatabaseService);
+    await service.init();
+
+    const picking = service.pick();
+    void service.run("INSERT INTO app_meta (key, value) VALUES ('note', 'x')");
+    choose(second);
+    await picking;
+
+    expect(second.read).not.toHaveBeenCalled();
+    expect(service.state()).toEqual({ kind: 'open', name: 'first.db' });
+  });
+
   it('reports locked-elsewhere and reads nothing when the lock is taken', async () => {
     const file = fakeFile(await versionOneBytes());
     dbFile.pick.mockResolvedValueOnce(file);
@@ -236,12 +340,35 @@ describe('DatabaseService', () => {
     const file = fakeFile(db.export(), 'other.sqlite');
     db.close();
     dbFile.pick.mockResolvedValueOnce(file);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const service = TestBed.inject(DatabaseService);
 
     await service.pick();
 
-    expect(service.state().kind).toBe('error');
+    expect(logged).toHaveBeenCalledWith(
+      'money-flow: open failed',
+      'other.sqlite',
+      'ForeignDatabaseError',
+    );
+    expect(service.state()).toEqual({
+      kind: 'error',
+      message: 'other.sqlite: The file holds tables from another program.',
+    });
     expect(file.write).not.toHaveBeenCalled();
+  });
+
+  it('names the file when it is not a SQLite database', async () => {
+    const text = new TextEncoder().encode('plain text, not a database '.repeat(40));
+    dbFile.pick.mockResolvedValueOnce(fakeFile(text, 'notes.txt'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const service = TestBed.inject(DatabaseService);
+
+    await service.pick();
+
+    expect(service.state()).toEqual({
+      kind: 'error',
+      message: 'notes.txt: The file is not a SQLite database.',
+    });
   });
 
   it('keeps the state when the user cancels the picker', async () => {

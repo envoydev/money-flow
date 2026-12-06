@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Mock } from 'vitest';
 
-import { DbFile, SaveFailedError } from './db-file';
+import { DbFile, FilePermissionError, SaveFailedError } from './db-file';
 import { HANDLE_STORE, type HandleStore } from './handle-store';
 
 interface FakeHandleOptions {
@@ -28,6 +28,7 @@ function fakeHandle({
     createWritable: vi.fn(async () => writable),
     queryPermission: vi.fn(async () => permission),
     requestPermission: vi.fn(async () => permission),
+    isSameEntry: vi.fn(async (other: unknown) => other === handle),
   };
   return { handle: handle as unknown as FileSystemFileHandle, raw: handle, writable };
 }
@@ -65,15 +66,56 @@ describe('DbFile', () => {
     expect(TestBed.inject(DbFile).support()).toBe('unsupported');
   });
 
+  it('reports supported when the browser has both file pickers', () => {
+    win.showOpenFilePicker = vi.fn();
+    win.showSaveFilePicker = vi.fn();
+
+    expect(TestBed.inject(DbFile).support()).toBe('supported');
+  });
+
+  it('refuses a picked file whose edit permission is denied', async () => {
+    const { handle } = fakeHandle({ permission: 'denied' });
+    win.showOpenFilePicker = vi.fn(async () => [handle]);
+
+    await expect(TestBed.inject(DbFile).pick()).rejects.toThrow(FilePermissionError);
+  });
+
   it('returns the picked file bytes and stores its handle', async () => {
     const { handle } = fakeHandle({ bytes: new Uint8Array([7, 8]) });
     win.showOpenFilePicker = vi.fn(async () => [handle]);
 
     const opened = await TestBed.inject(DbFile).pick();
 
-    expect(store.save).toHaveBeenCalledWith(handle);
     expect(opened?.name).toBe('money-flow.db');
     expect(Array.from((await opened?.read()) ?? [])).toEqual([7, 8]);
+  });
+
+  it('does not remember a picked or created file before it opens', async () => {
+    const picked = fakeHandle();
+    const created = fakeHandle();
+    win.showOpenFilePicker = vi.fn(async () => [picked.handle]);
+    win.showSaveFilePicker = vi.fn(async () => created.handle);
+
+    await TestBed.inject(DbFile).pick();
+    await TestBed.inject(DbFile).create();
+
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it('remembers the handle on request and forgets it only when it is the remembered one', async () => {
+    const first = fakeHandle();
+    const other = fakeHandle({ name: 'other.db' });
+    win.showOpenFilePicker = vi.fn(async () => [first.handle]);
+    const opened = await TestBed.inject(DbFile).pick();
+
+    await opened?.remember();
+    store.load.mockResolvedValueOnce(other.handle);
+    await opened?.forget();
+    store.load.mockResolvedValueOnce(first.handle);
+    await opened?.forget();
+
+    expect(store.save).toHaveBeenCalledWith(first.handle);
+    expect(store.clear).toHaveBeenCalledTimes(1);
   });
 
   it('does not read the picked file before it is opened', async () => {
@@ -101,7 +143,6 @@ describe('DbFile', () => {
     const opened = await TestBed.inject(DbFile).create();
 
     expect((await opened?.read())?.byteLength).toBe(0);
-    expect(store.save).toHaveBeenCalledWith(handle);
   });
 
   it('writes the bytes through createWritable and closes the stream', async () => {

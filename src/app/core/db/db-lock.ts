@@ -27,6 +27,11 @@ export class WebDbLock implements DbLock {
     }
     const attempt = this.#request();
     this.#attempt = attempt;
+    attempt.catch(() => {
+      if (this.#attempt === attempt) {
+        this.#attempt = undefined;
+      }
+    });
     return attempt;
   }
 

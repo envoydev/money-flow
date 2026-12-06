@@ -88,6 +88,15 @@ describe('migrate', () => {
     expect(() => migrate(db)).toThrow(ForeignDatabaseError);
   });
 
+  it('applies an unsorted migration list in version order', () => {
+    const migrations: Migration[] = [
+      { version: 2, up: (target) => target.run('CREATE TABLE second (id INTEGER PRIMARY KEY)') },
+      { version: 1, up: (target) => target.run('CREATE TABLE app_meta (key TEXT PRIMARY KEY)') },
+    ];
+
+    expect(migrate(db, migrations)).toEqual({ from: 0, to: 2 });
+  });
+
   it('does nothing when the database is already at the latest version', () => {
     migrate(db);
 

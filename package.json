@@ -17,7 +17,7 @@
     "@angular/forms": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
-    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
