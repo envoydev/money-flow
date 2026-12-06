@@ -1,0 +1,21 @@
+<header class="bar">
+  <h1 class="brand">money-flow</h1>
+  <p class="status" role="status">{{ status() }}</p>
+  @if (!unsupported()) {
+    <div class="actions">
+      @if (reopenName(); as name) {
+        <button type="button" class="primary" (click)="reopen()">Reopen {{ name }}</button>
+      }
+      @if (saveFailed()) {
+        <button type="button" class="primary" (click)="retrySave()">Retry save</button>
+      }
+      <button type="button" [disabled]="!canSwitchFile()" (click)="create()">
+        Create database
+      </button>
+      <button type="button" [disabled]="!canSwitchFile()" (click)="open()">Open database</button>
+    </div>
+  }
+</header>
+<main class="content">
+  <router-outlet />
+</main>

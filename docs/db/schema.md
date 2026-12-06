@@ -1,0 +1,155 @@
+# money-flow ledger schema
+
+`docs/db/schema.sql` is the SQLite schema for the multi-user money database that the analysis of `docs/sheets` (99 workbooks, layout groups L01-L14) produced. It is a design: no data is loaded yet. The schema creates no `app_meta` table and sets no `user_version`, so it does not clash with the app's migration 1 (`src/app/core/db/migrations.ts`).
+
+Checked by `tools/sheets/tests/test_schema.py` (synthetic rows only) and `sqlite3 -bail :memory: '.read docs/db/schema.sql'`. Every table is `STRICT`, which needs SQLite 3.37 or later.
+
+## Connection-open sequence
+
+Run these statements on every connection, before any other statement:
+
+```sql
+PRAGMA foreign_keys = ON;      -- per connection; SQLite leaves it OFF by default
+PRAGMA busy_timeout = 5000;    -- per connection; a contended writer waits, not SQLITE_BUSY
+PRAGMA journal_mode = WAL;     -- persists on the file; an in-memory database reports 'memory'
+PRAGMA synchronous = NORMAL;   -- per connection; the usual balance with WAL
+```
+
+The agreed server model, from the shared-server spec, is one Node connection, WAL, a busy timeout, and a `version` column on each user-editable table.
+
+## Tables
+
+| Table          | Holds                                                            | Keys and constraints                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`        | one row per person                                               | `id` PK; `name` UNIQUE, not blank                                                                                                                                                                                                                                                                                                                                                                 |
+| `currencies`   | ISO 4217 code and minor-unit exponent (UAH, USD, EUR: 2)         | `code` PK, 3 upper-case letters; `exponent` 0-4                                                                                                                                                                                                                                                                                                                                                   |
+| `categories`   | each user's own categories                                       | `id` PK; UNIQUE (`user_id`, `name`); UNIQUE (`user_id`, `id`) as the composite FK target; FK `user_id` -> `users` RESTRICT                                                                                                                                                                                                                                                                        |
+| `tags`         | each user's own tags                                             | same keys as `categories`                                                                                                                                                                                                                                                                                                                                                                         |
+| `source_files` | one row per imported workbook                                    | `id` PK; `path` UNIQUE; `sha256`; `layout_group` matches `L[0-9][0-9]`                                                                                                                                                                                                                                                                                                                            |
+| `source_cells` | the provenance of one record or balance: file, sheet, cell range | `id` PK; UNIQUE (`source_file_id`, `sheet`, `cell_range`), so one source cell cannot load twice; `extract_id` UNIQUE (the extraction's id); `kind` is 'record' or 'balance', with UNIQUE (`id`, `kind`); FK -> `source_files` RESTRICT                                                                                                                                                            |
+| `records`      | money movements: income, spend, transfer, carry-over, planned    | `id` PK; UNIQUE (`user_id`, `id`); `source_cell_id` UNIQUE, NULL for a record entered in the app; FK (`source_cell_id`, `source_kind`) -> `source_cells` (`id`, `kind`) RESTRICT, `source_kind` fixed to 'record'; FK (`user_id`, `category_id`) -> `categories` (`user_id`, `id`) RESTRICT; FK `currency` -> `currencies` RESTRICT; `direction` CHECK; date CHECKs; `period_start <= period_end` |
+| `record_tags`  | the many-to-many link between records and tags                   | PK (`record_id`, `tag_id`); FK (`user_id`, `record_id`) -> `records` CASCADE; FK (`user_id`, `tag_id`) -> `tags` CASCADE                                                                                                                                                                                                                                                                          |
+| `record_flags` | the review flags the extraction raised on a kept record          | `id` PK; UNIQUE (`record_id`, `flag`); FK (`user_id`, `record_id`) -> `records` CASCADE; `resolved_at` NULL until the user settles it                                                                                                                                                                                                                                                             |
+| `balances`     | point-in-time snapshots: pot, on hand, debts, holdings, ledger   | `id` PK; `source_cell_id` UNIQUE; FK (`source_cell_id`, `source_kind`) -> `source_cells` (`id`, `kind`) RESTRICT, `source_kind` fixed to 'balance', so a cell feeds a record or a balance, never both; `kind` CHECK; FK `currency` -> `currencies` RESTRICT                                                                                                                                       |
+
+House columns:
+
+- Every table has `created_at` and `updated_at`, as ISO-8601 UTC text with milliseconds.
+- `users`, `categories`, `tags`, `records`, `record_flags` and `balances` also have `version INTEGER NOT NULL DEFAULT 1`.
+- The junction table, the provenance tables and `currencies` do not have `version`, because the app does not edit those rows in place.
+
+Every foreign key states its `ON DELETE` action, either RESTRICT or CASCADE. None uses SET NULL, which on a composite (`user_id`, `id`) key would null the NOT NULL `user_id`. Every foreign key column is the leading column of an index.
+
+### How one user's data stays apart
+
+- A record may reference only its own user's category, and a record-tag link may join only one user's record and tag.
+- Composite foreign keys enforce both rules against UNIQUE (`user_id`, `id`).
+- A record with a NULL `category_id` skips the category check, because SQLite does not enforce a composite FK when any of its columns is NULL.
+
+### Dates
+
+- `occurred_on`, `period_start` and `period_end` are `YYYY-MM-DD` text.
+- A CHECK rejects any other shape, and `date(x) = x` rejects a day that does not exist.
+- `occurred_on` is NULL for a record with no day (see the decisions below).
+
+## Money representation - measured
+
+`amount_minor` is an INTEGER count of the currency's minor units. This choice was measured before it was fixed:
+
+- `tools/sheets/money_check.py` converts each extracted amount to minor units at its currency's ISO 4217 exponent, then back.
+- Result: 9 360 amounts (records and balances), 0 that do not convert exactly. Per currency: UAH 8 938, USD 261, EUR 161.
+- A STRICT INTEGER column rejects 12.5 (tested), and no column holds money as REAL or NUMERIC.
+
+## Decisions the data left open - flagged
+
+| Decision                                                               | Chosen                                                                                                                        | Why                                                                                                 | Alternative                                                                |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| One table with a direction column, or separate income and spend tables | One `records` table with `direction` IN ('income', 'spend', 'transfer', 'carry_over', 'planned')                              | 5 directions share every column. Totals per direction are a `WHERE`.                                | Separate tables would duplicate the columns and every FK                   |
+| Integer minor units or decimal text                                    | INTEGER minor units                                                                                                           | measured: 0 amounts fail to convert (above)                                                         | decimal TEXT, if a later source has more decimals than its currency allows |
+| A record with no day                                                   | `occurred_on` NULL; the period (`period_start`, `period_end`) is always set                                                   | Phase 1 answer: store the period, no day. 3 428 of 7 533 records have no day.                       | inventing a day would alter the record                                     |
+| Transfers                                                              | `direction = 'transfer'`, one row per source cell                                                                             | the sheets record one side of a move (the funding row, or the savings row). No pairing is invented. | a two-leg transfer table, once accounts exist                              |
+| Refunds and corrections                                                | a signed `amount_minor` (a negative spend is money back), flagged when the extraction saw it                                  | the sheets store refunds as negative amounts in signed blocks; no sign is changed                   | a separate refund direction                                                |
+| Balances                                                               | their own `balances` table, never records                                                                                     | Phase 1 answer: snapshots, not records                                                              | -                                                                          |
+| Planned rows                                                           | `direction = 'planned'` (done flag FALSE)                                                                                     | Phase 1 answer: TRUE paid, FALSE planned                                                            | -                                                                          |
+| Categories and tags                                                    | category = the block the record came from; tags = the extraction's tags (for example the source block kind, or `not_counted`) | each user owns and renames their own                                                                | -                                                                          |
+
+## Loading map - extraction to tables
+
+| Extraction field                         | Column                                                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `source.file`                            | `source_files.path` (`sha256` of the file, `layout_group` from `layouts.json`)                           |
+| `source.sheet`, `source.range`           | `source_cells.sheet`, `source_cells.cell_range`; `kind` = 'record' or 'balance' by the file it came from |
+| `id`                                     | `source_cells.extract_id`                                                                                |
+| `date`                                   | `records.occurred_on` (NULL when absent)                                                                 |
+| `period_start`, `period_end`             | the same columns                                                                                         |
+| `amount` + `currency`                    | `amount_minor` = amount x 10^exponent, exactly; `currency`                                               |
+| `direction`                              | `records.direction`                                                                                      |
+| `label`                                  | `records.label`, verbatim, spaces kept (NULL in 2 records)                                               |
+| `category`                               | `categories.name` for the owning user -> `records.category_id`                                           |
+| `tags`                                   | `tags.name` -> `record_tags`                                                                             |
+| `unknowns.jsonl` rows with a `record_id` | `record_flags.flag` (the 'seen' text)                                                                    |
+| `balances.jsonl` `kind`, `label`         | `balances.kind`, `balances.label`                                                                        |
+
+## Layout versions - mapping
+
+This section refers to cells by range only, not by label. Per-variant ranges and the label rules are in `docs/analysis/formats.md`, which is git-ignored because it quotes the sheets.
+
+Old family, L01-L10. One month sheet, plus pot sheets from L02 on:
+
+| Cells                                                                                                  | Goes to                                                                                         |
+| ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| B1 (period start), D1 (period end)                                                                     | `period_start`, `period_end` of every row in the file                                           |
+| income rows A3:B(total row - 1)                                                                        | `records`, income; the carry-over row is carry_over                                             |
+| mandatory rows D3:E(total row - 1)                                                                     | `records`, spend, or transfer when the row funds a pot or block                                 |
+| daily rows G2:I32                                                                                      | `records`, spend; `occurred_on` from G                                                          |
+| personal, subscriptions and apartment blocks in the lower area (A:B, D:E)                              | `records`, spend                                                                                |
+| pot sheets, a block per pot                                                                            | `records`, spend (budget pots) or signed rows (ledger pots); pot balance rows -> `balances` pot |
+| lower-area debt, on-hand, USD and EUR rows; debts at P1:S20 (L08)                                      | `balances`                                                                                      |
+| totals: B12/E12 (L01-L02) or B15/E15 (L03 on), I33, the lower-area total rows, right-block totals in N | not stored; reconciliation checks them                                                          |
+
+| Group | Files | Differs from the family table                                                    |
+| ----- | ----- | -------------------------------------------------------------------------------- |
+| L01   | 34    | income A3:B11, mandatory D3:E11, E11 is a rate (parameter); totals B12, E12, I33 |
+| L02   | 1     | adds the pots sheet; totals B12, E12, I33                                        |
+| L03   | 9     | income and mandatory to row 14; totals B15, E15, I33                             |
+| L04   | 7     | as L03; includes the old blank template (no records)                             |
+| L05   | 9     | as L03, plus the lower-area total rows                                           |
+| L06   | 7     | right block from M1 (spends; totals in N); lower area from A21 / D21             |
+| L07   | 8     | a spends sheet replaces the pots sheet                                           |
+| L08   | 1     | each pot's row 3 is its total; debts P1:S20                                      |
+| L09   | 4     | USD and EUR columns and rows (their own currency)                                |
+| L10   | 1     | as L09                                                                           |
+
+New family, L11-L14. A month sheet plus four side sheets:
+
+| Cells                                                                 | Goes to                                                                                                    |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| month sheet B1, D1                                                    | the period                                                                                                 |
+| month sheet income A3:B14                                             | `records`, income / carry_over                                                                             |
+| month sheet mandatory D3:E14                                          | `records`, spend; transfer when a side sheet's formula funds from it                                       |
+| month sheet savings G3:H5 (UAH / USD / EUR) and on-hand D20:E24       | `balances`                                                                                                 |
+| daily, planned and subscriptions side sheet: A:C, E:H, J:M from row 5 | `records`: daily spend; planned rows spend when done, planned when not; `occurred_on` from the date column |
+| pots side sheet, 3-column blocks from row 5                           | `records`, spend, dated                                                                                    |
+| savings side sheet, UAH A:E, USD G:K, EUR M:Q from row 5              | `records`, transfer (signed), in the block's currency                                                      |
+| debts side sheet A:D, F:I                                             | `balances`, debt, currency per column                                                                      |
+| totals: B15, E15, side-sheet rows 2-4, savings rows 2-3               | not stored; reconciliation checks them                                                                     |
+
+| Group | Files | Differs from the family table                                                                             |
+| ----- | ----- | --------------------------------------------------------------------------------------------------------- |
+| L11   | 2     | first new layout; its side sheet's middle block holds planned mandatory rows; B20:B28 are links (derived) |
+| L12   | 1     | as L13 with an earlier variant                                                                            |
+| L13   | 13    | the family table as written; includes the current blank template (no records)                             |
+| L14   | 2     | as L13 with later variants                                                                                |
+
+## Open for the server work
+
+- Login fields (password hash, sessions, roles) are not in `users`. The server work adds them, per the user's answer 'Leave them to the server work'.
+- Migration numbering: this schema sets no `user_version`. The server work places it after the app's migration 1 (`app_meta`).
+- Concurrency: the `version` column is in place. The server increments it on each update, with `WHERE version = ?`.
+
+## Open from the data
+
+The analysis leaves these items for the user to settle before loading. Details are in `docs/analysis/unknowns.md` and `reconciliation.md`, both git-ignored.
+
+- 4 files (2026 April, July, September, October) have cached totals that do not match the records in their ranges. Each failing range holds only extracted records.
+- 4 189 unknowns. 3 731 of them are on a kept record and become `record_flags`. 458 are cells with no record (text amounts, numbers outside every block, pot-balance mismatches); none of these is loaded until settled.
