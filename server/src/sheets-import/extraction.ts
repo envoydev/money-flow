@@ -1,0 +1,308 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isRealDay, MAX_AMOUNT } from '../http/validation.ts';
+
+// Errors name a file, an extract id (a hash) and a field - never a cell value or label, which are private.
+export class ExtractionError extends Error {
+  override name = 'ExtractionError';
+}
+
+export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
+export type ImportDirection = (typeof DIRECTIONS)[number];
+
+export interface SourceRef {
+  readonly file: string;
+  readonly sheet: string;
+  readonly range: string;
+}
+
+export interface ExtractedRecord {
+  readonly id: string;
+  readonly date: string | null;
+  readonly periodStart: string;
+  readonly periodEnd: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly direction: ImportDirection;
+  readonly label: string | null;
+  readonly category: string;
+  readonly tags: readonly string[];
+  readonly source: SourceRef;
+}
+
+export interface ExtractedBalance {
+  readonly id: string;
+  readonly periodStart: string;
+  readonly periodEnd: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly kind: string;
+  readonly label: string | null;
+  readonly source: SourceRef;
+}
+
+export interface RecordFlag {
+  readonly recordId: string;
+  readonly flag: string;
+}
+
+export interface SkippedCell extends SourceRef {
+  readonly seen: string;
+}
+
+export interface SourceFile {
+  readonly path: string;
+  readonly sha256: string;
+  readonly layoutGroup: string;
+}
+
+export interface TotalMismatch {
+  readonly file: string;
+  readonly failing: readonly string[];
+}
+
+export interface Extraction {
+  readonly records: readonly ExtractedRecord[];
+  readonly balances: readonly ExtractedBalance[];
+  readonly flags: readonly RecordFlag[];
+  readonly skipped: readonly SkippedCell[];
+  readonly files: readonly SourceFile[];
+  readonly mismatches: readonly TotalMismatch[];
+}
+
+const AMOUNT = /^(-?)([0-9]+)(?:\.([0-9]+))?$/;
+const CURRENCY = /^[A-Z]{3}$/;
+const LAYOUT_GROUP = /^L[0-9]{2}$/;
+
+export function toMinor(amount: string, exponent: number): number {
+  const match = AMOUNT.exec(amount);
+  const fraction = match?.[3] ?? '';
+  if (!match || fraction.length > exponent) {
+    throw new RangeError(`not an amount with at most ${exponent} decimals`);
+  }
+  const digits = `${match[2]}${fraction.padEnd(exponent, '0')}`;
+  const magnitude = Number(digits);
+  if (!Number.isSafeInteger(magnitude) || magnitude > MAX_AMOUNT) {
+    throw new RangeError('amount above the largest allowed');
+  }
+  return match[1] === '-' && magnitude !== 0 ? -magnitude : magnitude;
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+
+class Reader {
+  readonly #where: string;
+  readonly #fields: Fields;
+
+  constructor(where: string, value: unknown) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new ExtractionError(`${where}: not an object`);
+    }
+    this.#where = where;
+    this.#fields = value as Fields;
+  }
+
+  #fail(field: string): never {
+    throw new ExtractionError(`${this.#where}: bad ${field}`);
+  }
+
+  text(field: string): string {
+    const value = this.#fields[field];
+    return typeof value === 'string' ? value : this.#fail(field);
+  }
+
+  optionalText(field: string): string | null {
+    const value = this.#fields[field];
+    if (value === undefined || value === null) return null;
+    return typeof value === 'string' ? value : this.#fail(field);
+  }
+
+  day(field: string): string {
+    const value = this.#fields[field];
+    return isRealDay(value) ? value : this.#fail(field);
+  }
+
+  optionalDay(field: string): string | null {
+    const value = this.#fields[field];
+    if (value === null) return null;
+    return isRealDay(value) ? value : this.#fail(field);
+  }
+
+  matching(field: string, pattern: RegExp): string {
+    const value = this.#fields[field];
+    return typeof value === 'string' && pattern.test(value) ? value : this.#fail(field);
+  }
+
+  oneOf<T extends string>(field: string, allowed: readonly T[]): T {
+    const value = this.#fields[field];
+    return allowed.find((candidate) => candidate === value) ?? this.#fail(field);
+  }
+
+  texts(field: string): readonly string[] {
+    const value = this.#fields[field];
+    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+      return this.#fail(field);
+    }
+    return value;
+  }
+
+  list(field: string): readonly unknown[] {
+    const value = this.#fields[field];
+    return Array.isArray(value) ? value : this.#fail(field);
+  }
+
+  child(field: string): Reader {
+    return new Reader(`${this.#where} ${field}`, this.#fields[field]);
+  }
+}
+
+async function readText(dir: string, name: string, missing: string): Promise<string> {
+  try {
+    return await readFile(join(dir, name), 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new ExtractionError(missing, { cause: error });
+    }
+    throw error;
+  }
+}
+
+function parseJson(name: string, text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new ExtractionError(`${name}: not valid JSON`, { cause: error });
+  }
+}
+
+async function readJsonLines(dir: string, name: string): Promise<readonly unknown[]> {
+  const text = await readText(dir, name, `${name} is missing - run -m tools.sheets.extract first`);
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line, index) => parseJson(`${name} line ${index + 1}`, line));
+}
+
+async function readJson(dir: string, name: string, missing: string): Promise<Reader> {
+  return new Reader(name, parseJson(name, await readText(dir, name, missing)));
+}
+
+function source(reader: Reader): SourceRef {
+  const ref = reader.child('source');
+  return { file: ref.text('file'), sheet: ref.text('sheet'), range: ref.text('range') };
+}
+
+function itemWhere(name: string, item: unknown, index: number): string {
+  const id =
+    typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string'
+      ? item.id
+      : `line ${index + 1}`;
+  return `${name} ${id}`;
+}
+
+function toRecord(item: unknown, index: number): ExtractedRecord {
+  const r = new Reader(itemWhere('records.jsonl', item, index), item);
+  return {
+    id: r.text('id'),
+    date: r.optionalDay('date'),
+    periodStart: r.day('period_start'),
+    periodEnd: r.day('period_end'),
+    amount: r.matching('amount', AMOUNT),
+    currency: r.matching('currency', CURRENCY),
+    direction: r.oneOf('direction', DIRECTIONS),
+    label: r.optionalText('label'),
+    category: r.text('category'),
+    tags: r.texts('tags'),
+    source: source(r),
+  };
+}
+
+function toBalance(item: unknown, index: number): ExtractedBalance {
+  const r = new Reader(itemWhere('balances.jsonl', item, index), item);
+  return {
+    id: r.text('id'),
+    periodStart: r.day('period_start'),
+    periodEnd: r.day('period_end'),
+    amount: r.matching('amount', AMOUNT),
+    currency: r.matching('currency', CURRENCY),
+    kind: r.text('kind'),
+    label: r.optionalText('label'),
+    source: source(r),
+  };
+}
+
+export async function readExtraction(dir: string): Promise<Extraction> {
+  const records = (await readJsonLines(dir, 'records.jsonl')).map(toRecord);
+  if (records.length === 0) {
+    throw new ExtractionError('records.jsonl has no rows - run -m tools.sheets.extract first');
+  }
+  const balances = (await readJsonLines(dir, 'balances.jsonl')).map(toBalance);
+
+  const recordIds = new Set(records.map((record) => record.id));
+  const flags: RecordFlag[] = [];
+  const skipped: SkippedCell[] = [];
+  for (const [index, item] of (await readJsonLines(dir, 'unknowns.jsonl')).entries()) {
+    const u = new Reader(`unknowns.jsonl line ${index + 1}`, item);
+    const recordId = u.optionalText('record_id');
+    const seen = u.text('seen');
+    if (recordId === null) {
+      skipped.push({ ...source(u), seen });
+    } else if (recordIds.has(recordId)) {
+      flags.push({ recordId, flag: seen });
+    } else {
+      throw new ExtractionError(
+        `unknowns.jsonl line ${index + 1}: record ${recordId} is not in records.jsonl`,
+      );
+    }
+  }
+
+  const groupOf = new Map<string, string>();
+  const layouts = await readJson(
+    dir,
+    'layouts.json',
+    'layouts.json is missing - run -m tools.sheets.layouts first',
+  );
+  for (const [index, item] of layouts.list('groups').entries()) {
+    const group = new Reader(`layouts.json group ${index + 1}`, item);
+    const id = group.matching('id', LAYOUT_GROUP);
+    for (const file of group.texts('files')) groupOf.set(file, id);
+  }
+  const hashOf = new Map<string, string>();
+  const manifestName = 'inventory/manifest.json';
+  const manifest = await readJson(
+    dir,
+    manifestName,
+    `${manifestName} is missing - run -m tools.sheets.inventory first`,
+  );
+  for (const [index, item] of manifest.list('files').entries()) {
+    const entry = new Reader(`${manifestName} file ${index + 1}`, item);
+    hashOf.set(entry.text('file'), entry.text('sha256'));
+  }
+
+  const paths = [...new Set([...records, ...balances].map((item) => item.source.file))];
+  const files = paths.map((path, index): SourceFile => {
+    const layoutGroup = groupOf.get(path);
+    if (layoutGroup === undefined) {
+      throw new ExtractionError(`source file ${index + 1}: in no layout group of layouts.json`);
+    }
+    const sha256 = hashOf.get(path);
+    if (sha256 === undefined) {
+      throw new ExtractionError(`source file ${index + 1}: not in ${manifestName}`);
+    }
+    return { path, sha256, layoutGroup };
+  });
+
+  const reconciliation = await readJson(
+    dir,
+    'reconciliation.json',
+    'reconciliation.json is missing - run -m tools.sheets.reconcile first',
+  );
+  const mismatches = reconciliation.list('files').flatMap((item, index): TotalMismatch[] => {
+    const entry = new Reader(`reconciliation.json file ${index + 1}`, item);
+    return entry.text('status') === 'fail'
+      ? [{ file: entry.text('file'), failing: entry.texts('failing') }]
+      : [];
+  });
+
+  return { records, balances, flags, skipped, files, mismatches };
+}

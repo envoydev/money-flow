@@ -1,24 +1,59 @@
 #!/usr/bin/env bash
-# Creates the git-ignored deployment secrets in secrets/. An existing file is never overwritten.
+# Creates the git-ignored env files in secrets/ (or $MONEY_FLOW_SECRETS): database.env for
+# compose.db.yaml and app.env for compose.yaml. An existing file is never overwritten.
 set -Eeuo pipefail
 umask 077
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-secrets_dir="$root/secrets"
+secrets_dir="${MONEY_FLOW_SECRETS:-$root/secrets}"
 
 mkdir -p "$secrets_dir/tls"
 chmod 700 "$secrets_dir" "$secrets_dir/tls"
 
-write_once() {
-  local path="$1" prefix="$2"
-  if [[ -e "$path" ]]; then
-    echo "kept $path"
-    return
-  fi
-  printf '%s%s\n' "$prefix" "$(openssl rand -hex 32)" >"$path"
+database_env="$secrets_dir/database.env"
+app_env="$secrets_dir/app.env"
+# The single-stack secret files. An initialised volume keeps the passwords it was created with,
+# so their values carry over into the new files.
+old_superuser="$secrets_dir/postgres-superuser-password"
+old_app_env="$secrets_dir/money-flow-db.env"
+
+value_of() {
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
+}
+
+write_new() {
+  local path="$1" text="$2"
+  printf '%s' "$text" >"$path"
   chmod 600 "$path"
   echo "wrote $path"
 }
 
-write_once "$secrets_dir/postgres-superuser-password" ""
-write_once "$secrets_dir/money-flow-db.env" "PGPASSWORD="
+if [[ -e "$database_env" ]]; then
+  echo "kept $database_env"
+else
+  superuser=""
+  app_password=""
+  [[ -r "$old_superuser" ]] && superuser="$(head -n 1 "$old_superuser")"
+  [[ -r "$old_app_env" ]] && app_password="$(value_of "$old_app_env" PGPASSWORD)"
+  [[ -n "$superuser" ]] || superuser="$(openssl rand -hex 32)"
+  [[ -n "$app_password" ]] || app_password="$(openssl rand -hex 32)"
+  write_new "$database_env" "POSTGRES_PASSWORD=$superuser
+APP_DB_PASSWORD=$app_password
+"
+fi
+
+if [[ -e "$app_env" ]]; then
+  echo "kept $app_env"
+else
+  app_password="$(value_of "$database_env" APP_DB_PASSWORD)"
+  if [[ -z "$app_password" ]]; then
+    echo "no APP_DB_PASSWORD in $database_env - app.env not written" >&2
+    exit 1
+  fi
+  write_new "$app_env" "PGHOST=postgres
+PGPORT=5432
+PGDATABASE=money_flow
+PGUSER=money_flow
+PGPASSWORD=$app_password
+"
+fi

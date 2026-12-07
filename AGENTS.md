@@ -8,7 +8,7 @@ A personal money tracker for one household (at most 2 users). The Angular single
 
 - Web: Angular 22.3 (zoneless, OnPush, Signal Forms, `httpResource`), TypeScript 6.0. Tests: Vitest 5.1 through `@angular/build:unit-test`, jsdom 31.
 - Server: Node 26 running TypeScript directly (type stripping, no build step), Fastify 5, `pg` 8, Vitest 5.1. All server dependencies are pinned exactly in `server/package.json`.
-- Database: PostgreSQL 18 (image pinned by digest in `compose.yaml`).
+- Database: PostgreSQL 18 (image pinned by digest in `compose.db.yaml`).
 - Tools: Python 3.12 with openpyxl 3.1.5, stdlib `unittest`.
 
 ## Setup
@@ -16,13 +16,14 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - npm 11.20 (`packageManager` in package.json): `npm install` at the root and `npm --prefix server install`.
 - Node 26 or later (`engines` in `server/package.json`).
 - Docker Desktop for the home stack and for the server tests.
-- Deployment secrets: `bash docker/make-secrets.sh`, then `bash docker/make-certs.sh` - both write only git-ignored files under `secrets/`.
+- Deployment secrets: `bash docker/make-secrets.sh`, then `bash docker/make-certs.sh` - both write only git-ignored files under `secrets/` (`database.env` for the database project, `app.env` and `tls/` for the app project; `MONEY_FLOW_SECRETS` moves them).
 - Server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `server/.env.test` with `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE=money_flow_test`.
 - Python: `python3 -m venv tools/sheets/.venv && tools/sheets/.venv/bin/pip install -r tools/sheets/requirements.txt`.
 
 ## Commands
 
-- Home stack: `docker volume create home-postgres-data` (once), then `docker compose up -d --build`; health: `curl --cacert secrets/tls/ca.crt https://localhost:8443/api/health`.
+- Home stack, two Compose projects: `docker volume create home-postgres-data` (once), `docker compose -f compose.db.yaml up -d --wait` (the database, kept running), then `docker compose up -d --build` (the app only); health: `curl --cacert secrets/tls/ca.crt https://localhost:8443/api/health`.
+- Import the old sheets for one user (run `-m tools.sheets.reconcile` first): `docker compose run --rm -v "$PWD/docs/analysis:/import" money-flow npm run sheets:import -- <username> /import [--dry-run]`. Against the test database, from the root: `node --env-file=server/.env.test server/src/cli/sheets-import.ts <username> docs/analysis [--dry-run]`.
 - Create a user: `docker compose exec -it money-flow npm run user:add -- <username>` (prompts for the password).
 - Web dev server: `npm start` (http://localhost:4200; `src/proxy.conf.json` sends `/api` to https://localhost:8443).
 - Web build: `npx ng build`. Web tests, full: `npx ng test --watch=false`. Scoped: `npx ng test --watch=false --include src/app/features/records/records-page.spec.ts`.
@@ -41,9 +42,10 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - `server/src/auth/` - scrypt password hashes, sessions (only SHA-256 token hashes are stored), the guard decorator and the XSRF check.
 - `server/src/records/` - the records repository (keyset paging, every query scoped to the session's user) and its routes.
 - `server/src/storages/`, `server/src/moves/`, `server/src/totals/` - storages with balances computed from records (rename, archive, and delete while no record names one), moves (two `transfer` legs in one transaction) and per-month totals per currency; `server/src/http/validation.ts` holds the shared day, amount and PostgreSQL-error helpers.
+- `server/src/sheets-import/` and `server/src/cli/sheets-import.ts` - reads the tools/sheets extraction (`extraction.ts`, amounts by string math) and loads it for one user in one transaction (`repository.ts`), replacing only rows linked to a source cell.
 - `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages, 0005 storage archive.
 - `src/app/core/api/` - the API types and `toApiProblem`; `src/app/core/auth/` - session state, guards and the 401 interceptor.
-- `compose.yaml`, `Dockerfile`, `docker/` - the home stack: a hardened server container plus PostgreSQL on an internal network.
+- `compose.db.yaml` (PostgreSQL only, owns the volume and the internal network `money-flow-db`), `compose.yaml` (the app only, joins that network), `Dockerfile`, `docker/` - the home stack. `docker/postgres/entrypoint.sh` exports the superuser password from the `database_env` secret before the image's entrypoint.
 
 ## Key patterns
 

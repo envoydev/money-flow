@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Creates the home root CA once, then regenerates the server certificate in secrets/tls/.
+# Creates the home root CA once, then regenerates the server certificate in secrets/tls/ (or $MONEY_FLOW_SECRETS/tls/).
 # Usage: docker/make-certs.sh [extra-name-or-ip ...]
 set -Eeuo pipefail
 umask 077
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-tls_dir="$root/secrets/tls"
+secrets_dir="${MONEY_FLOW_SECRETS:-$root/secrets}"
+tls_dir="$secrets_dir/tls"
 
 mkdir -p "$tls_dir"
-chmod 700 "$root/secrets" "$tls_dir"
+chmod 700 "$secrets_dir" "$tls_dir"
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

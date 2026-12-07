@@ -1,3 +1,5 @@
+# The app project. It needs the database project running first:
+#   docker compose -f compose.db.yaml up -d
 name: money-flow
 
 x-logging: &logging
@@ -7,54 +9,20 @@ x-logging: &logging
     max-file: "3"
 
 services:
-  postgres:
-    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-    restart: unless-stopped
-    environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
-    secrets:
-      - postgres_superuser_password
-      - money_flow_db_env
-    volumes:
-      - pgdata:/var/lib/postgresql
-      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 200
-    mem_limit: 1g
-    networks:
-      - db
-    logging: *logging
-
   money-flow:
     build: .
-    image: money-flow:local
+    image: ${MONEY_FLOW_IMAGE:-money-flow:local}
     restart: unless-stopped
     env_file:
-      - secrets/money-flow-db.env
+      - ${MONEY_FLOW_SECRETS:-./secrets}/app.env
     environment:
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGDATABASE: money_flow
-      PGUSER: money_flow
       TLS_CERT_FILE: /run/secrets/tls_cert
       TLS_KEY_FILE: /run/secrets/tls_key
     secrets:
       - tls_cert
       - tls_key
     ports:
-      - "8443:8443"
-    depends_on:
-      postgres:
-        condition: service_healthy
+      - "${MONEY_FLOW_PORT:-8443}:8443"
     init: true
     read_only: true
     tmpfs:
@@ -70,21 +38,13 @@ services:
     logging: *logging
 
 secrets:
-  postgres_superuser_password:
-    file: ./secrets/postgres-superuser-password
-  money_flow_db_env:
-    file: ./secrets/money-flow-db.env
   tls_cert:
-    file: ./secrets/tls/server.crt
+    file: ${MONEY_FLOW_SECRETS:-./secrets}/tls/server.crt
   tls_key:
-    file: ./secrets/tls/server.key
-
-volumes:
-  pgdata:
-    external: true
-    name: home-postgres-data
+    file: ${MONEY_FLOW_SECRETS:-./secrets}/tls/server.key
 
 networks:
   db:
-    internal: true
+    name: ${MONEY_FLOW_DB_NETWORK:-money-flow-db}
+    external: true
   edge: {}

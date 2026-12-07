@@ -232,6 +232,11 @@ def write_reports(result: Reconciliation, out_dir: Path) -> None:
             for t in file.totals if t.status != "pass")
         lines.append(f"| {relative} | {file.status} | {per['pass']} / {per['fail']} / {per['unverifiable']} | {details or '-'} |")
     (out_dir / "reconciliation.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    statuses = {"files": [
+        {"file": relative, "status": file.status, "failing": [f"{t.sheet}!{t.cell}" for t in file.totals if t.status == "fail"]}
+        for relative, file in result.files.items()
+    ]}
+    (out_dir / "reconciliation.json").write_text(json.dumps(statuses, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     unmapped = ["# Unmapped cells", "", "Non-empty cells no documented block covers (kind only, no values). Each also has an unknowns.md row.", "",
                 "| File | Sheet | Cell | Type |", "|---|---|---|---|"]
     unmapped += [f"| {f} | {s} | {c} | {t} |" for f, s, c, t in result.unmapped]

@@ -1,3 +1,4 @@
+import json
 import unittest
 from decimal import Decimal
 
@@ -42,6 +43,21 @@ class ReconcileTests(unittest.TestCase):
         result = self.one([100, 50], None)
 
         self.assertEqual(result.status, "unverifiable")
+
+    def test_writes_each_file_status_and_its_failing_total_cells_to_reconciliation_json(self):
+        result = self.run_reconcile(
+            ("2020/01.xlsx", [100, 50], "150", {}),
+            ("2020/02.xlsx", [100, 50], "150.01", {}),
+        )
+        out_dir = fixtures.temp_dir(self)
+
+        reconcile.write_reports(result, out_dir)
+
+        written = json.loads((out_dir / "reconciliation.json").read_text(encoding="utf-8"))
+        by_file = {entry["file"]: entry for entry in written["files"]}
+        self.assertEqual(by_file["2020/01.xlsx"], {"file": "2020/01.xlsx", "status": "pass", "failing": []})
+        failing = result.files["2020/02.xlsx"].totals[0]
+        self.assertEqual(by_file["2020/02.xlsx"], {"file": "2020/02.xlsx", "status": "fail", "failing": [f"{failing.sheet}!{failing.cell}"]})
 
     def test_fails_a_file_when_one_of_two_totals_fails(self):
         result = self.one([100, 50], "150", second=(30, "31"))

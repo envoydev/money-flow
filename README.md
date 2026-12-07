@@ -8,17 +8,45 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 ## Running it at home
 
-You need Docker Desktop. From the repository root:
+You need Docker Desktop. The home stack is two Compose projects on the same Mac:
+
+- `compose.db.yaml` (project `money-flow-db`) runs only PostgreSQL. Start it once and keep it running. It owns the data volume `home-postgres-data` and the internal network `money-flow-db`, and publishes no host port.
+- `compose.yaml` (project `money-flow`) runs only the app. It joins `money-flow-db` and connects to the database by its service name, `postgres`. Starting, stopping or rebuilding the app never touches the database.
+
+From the repository root, the first time:
 
 ```bash
 bash docker/make-secrets.sh
 bash docker/make-certs.sh
 docker volume create home-postgres-data
+docker compose -f compose.db.yaml up -d --wait
 docker compose up -d --build
 curl --cacert secrets/tls/ca.crt https://localhost:8443/api/health
 ```
 
-The health check answers `{"status":"ok"}`. Both scripts write only git-ignored files under `secrets/` and never overwrite an existing secret. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes, run it again and then `docker compose restart money-flow`.
+The health check answers `{"status":"ok"}`. Both scripts write only git-ignored files under `secrets/` and never overwrite an existing file:
+
+| File                   | Used by           | Holds                                                                        |
+| ---------------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `secrets/database.env` | `compose.db.yaml` | `POSTGRES_PASSWORD` (the superuser) and `APP_DB_PASSWORD` (the app's role)   |
+| `secrets/app.env`      | `compose.yaml`    | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD` (the app's role) |
+| `secrets/tls/`         | `compose.yaml`    | the home CA and the server certificate                                       |
+
+`secrets/database.env.example` and `secrets/app.env.example` show each file's keys with placeholder values. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes, run it again and then `docker compose restart money-flow`.
+
+`APP_DB_PASSWORD` in `database.env` and `PGPASSWORD` in `app.env` must stay equal. To change the app's password, edit both, rerun the init script (below), then `docker compose up -d --force-recreate`.
+
+Both Compose files read these optional variables, for a second copy of the stack next to the real one:
+
+| Variable                | Default              |
+| ----------------------- | -------------------- |
+| `MONEY_FLOW_SECRETS`    | `./secrets`          |
+| `MONEY_FLOW_DB_VOLUME`  | `home-postgres-data` |
+| `MONEY_FLOW_DB_NETWORK` | `money-flow-db`      |
+| `MONEY_FLOW_PORT`       | `8443`               |
+| `MONEY_FLOW_IMAGE`      | `money-flow:local`   |
+
+`make-secrets.sh` and `make-certs.sh` also honour `MONEY_FLOW_SECRETS`.
 
 Create each user (the command asks for the password twice; at least 12 characters):
 
@@ -38,16 +66,88 @@ The server certificate is signed by the home CA in `secrets/tls/ca.crt`. Trust t
 
 ### Keeping the data safe
 
-- `docker compose down` keeps the data; the database lives in the external volume `home-postgres-data`. Never run `docker compose down -v` or remove that volume.
+- `docker compose down` stops only the app. `docker compose -f compose.db.yaml down` stops the database and keeps the data, because the database lives in the external volume `home-postgres-data`. Never run `down -v` or remove that volume.
 - Before a rebuild that may change the schema, take a dump and keep the old image. The dump holds all your records, so it goes outside the repository:
 
 ```bash
 mkdir -p ~/money-flow-backups
-docker compose exec -T postgres pg_dump -U postgres money_flow > ~/money-flow-backups/money_flow-$(date +%F).sql
+docker compose -f compose.db.yaml exec -T postgres pg_dump -U postgres -Fc money_flow > ~/money-flow-backups/money_flow-$(date +%F).dump
 docker tag money-flow:local money-flow:prev
 ```
 
-- If the first database start failed half way, the `money_flow` role may be missing while PostgreSQL reports healthy. Rerun the init script by hand: `docker compose exec postgres bash /docker-entrypoint-initdb.d/10-money-flow.sh`.
+- If the first database start failed half way, the `money_flow` role may be missing while PostgreSQL reports healthy. Rerun the init script by hand: `docker compose -f compose.db.yaml exec postgres bash /docker-entrypoint-initdb.d/10-money-flow.sh`. It prints `role money_flow created` or `role money_flow updated`.
+
+### Switching over from the single stack
+
+Up to commit `c8ea8ee` one `compose.yaml` ran both containers. These steps move to the two projects and keep the data, because both use the same volume. Run them yourself, one block at a time, and stop at the first error. Every command names its project and finds the container with `ps -q`.
+
+1. Back up and count the rows while the old stack still runs:
+
+```bash
+mkdir -p ~/money-flow-backups
+old_db=$(docker compose -p money-flow ps -q postgres)
+docker exec "$old_db" pg_dump -U postgres -Fc money_flow > ~/money-flow-backups/before-split-$(date +%F).dump
+docker exec "$old_db" psql -U postgres -d money_flow -At -c \
+  "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM records), (SELECT count(*) FROM storages)" \
+  | tee ~/money-flow-backups/before-split-counts.txt
+```
+
+2. Write the new env files. `make-secrets.sh` copies the passwords from the old `secrets/postgres-superuser-password` and `secrets/money-flow-db.env`, which the volume was created with. Keep the old files until step 5 passes.
+
+```bash
+bash docker/make-secrets.sh
+```
+
+3. Stop the old stack. The volume stays.
+
+```bash
+docker compose -p money-flow down --remove-orphans
+```
+
+4. Start the database project, wait until it is healthy, then start the app:
+
+```bash
+docker compose -f compose.db.yaml up -d --wait
+docker compose up -d --build
+```
+
+5. Compare the counts with step 1, and check the health:
+
+```bash
+new_db=$(docker compose -p money-flow-db ps -q postgres)
+docker exec "$new_db" psql -U postgres -d money_flow -At -c \
+  "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM records), (SELECT count(*) FROM storages)" \
+  | diff - ~/money-flow-backups/before-split-counts.txt && echo "counts match"
+curl --cacert secrets/tls/ca.crt https://localhost:8443/api/health
+```
+
+When it prints `counts match` and `{"status":"ok"}`, sign in once in the browser. Then you can delete `secrets/postgres-superuser-password` and `secrets/money-flow-db.env`.
+
+To roll back, run the old single stack from git. It reads the old secret files, so this works only while you still have them:
+
+```bash
+docker compose down
+docker compose -f compose.db.yaml down
+git show c8ea8ee:compose.yaml > compose.single.yaml
+docker compose -f compose.single.yaml up -d --wait
+```
+
+Count the rows again as in step 1, with `docker compose -p money-flow ps -q postgres`. Only if the counts differ, restore the dump into the old stack's container with `pg_restore -U postgres --clean --if-exists -d money_flow`. Then delete `compose.single.yaml`. The init scripts run only on an empty volume, so the old stack starts on the kept data without them.
+
+### Importing the old budget sheets
+
+`sheets:import` loads the extraction of the old workbooks (`docs/analysis/`) into the database for one user. Run the sheets pipeline first, including `-m tools.sheets.reconcile`; see Running the sheets tools below. Create the user first, then try a dry run, which prints the counts and saves nothing:
+
+```bash
+docker compose run --rm -v "$PWD/docs/analysis:/import" money-flow npm run sheets:import -- <username> /import --dry-run
+docker compose run --rm -v "$PWD/docs/analysis:/import" money-flow npm run sheets:import -- <username> /import
+```
+
+- It prints `records N, balances N, flags N, skipped cells N, total mismatches N files`. An unknown username loads nothing and says so.
+- Every extracted record and balance loads. A record the extraction was unsure about gets a flag. Cells with no record and files whose totals do not match their records are listed in `docs/analysis/import-report.md`, which is git-ignored and is written only after a real run.
+- The load is all or nothing, in one transaction.
+- A record with no day shows in its sheet's month and counts in the month and year totals.
+- A second run replaces only that user's imported records and balances; records entered in the app stay. An imported record you edit in the app is replaced too, so run the import again only before you start editing imported records.
 
 ## Development server
 
