@@ -52,6 +52,7 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
+    reply.header('X-Robots-Tag', 'noindex, nofollow');
   });
 
   app.setErrorHandler(async (error, request, reply) => {

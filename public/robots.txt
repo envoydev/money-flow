@@ -1,0 +1,4 @@
+# Every page answers X-Robots-Tag: noindex, nofollow. Crawlers must be able
+# to fetch a page to see that rule, so nothing is disallowed here.
+User-agent: *
+Allow: /

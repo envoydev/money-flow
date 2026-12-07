@@ -208,4 +208,9 @@ describe('createBaseApp', () => {
     expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.headers['x-frame-options']).toBe('DENY');
   });
+
+  it('tells search engines not to index any response', async () => {
+    const res = await (await build()).inject({ method: 'GET', url: '/api/nope' });
+    expect(res.headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
 });
