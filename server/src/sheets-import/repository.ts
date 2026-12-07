@@ -44,7 +44,7 @@ function required<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   return value;
 }
 
-async function load(
+export async function loadExtraction(
   client: pg.PoolClient,
   userId: number,
   extraction: Extraction,
@@ -243,7 +243,7 @@ export async function importSheets(
     } else if (await claimedByAnotherUser(client, userId, extraction)) {
       result = { kind: 'claimed' };
     } else {
-      result = { kind: 'loaded', counts: await load(client, userId, extraction) };
+      result = { kind: 'loaded', counts: await loadExtraction(client, userId, extraction) };
     }
     // A dry run goes through every statement and constraint, then keeps nothing.
     await client.query(result.kind === 'loaded' && !options.dryRun ? 'COMMIT' : 'ROLLBACK');

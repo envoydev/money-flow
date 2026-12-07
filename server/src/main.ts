@@ -4,6 +4,7 @@ import { buildApp } from './app.ts';
 import { type Config, ConfigError, parseConfig } from './config.ts';
 import { migrate } from './db/migrate.ts';
 import { createPool } from './db/pool.ts';
+import { seedFirstUser } from './seed/seed.ts';
 
 export interface Running {
   readonly port: number;
@@ -45,6 +46,7 @@ export async function start(config: Config, opts: StartOptions = {}): Promise<Ru
     log = app.log;
     try {
       await migrate(pool, { log: app.log });
+      if (config.seed !== null) await seedFirstUser(pool, config.seed, app.log);
       await app.listen({ host: '0.0.0.0', port: config.port });
     } catch (error) {
       await app.close();

@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { MIN_PASSWORD, USERNAME, normalizeUsername } from '../auth/credentials.ts';
 import { hashPassword } from '../auth/password.ts';
 
 export interface UserAddDeps {
@@ -8,8 +9,6 @@ export interface UserAddDeps {
   readonly err: (line: string) => void;
 }
 
-const USERNAME = /^[a-z0-9._-]{3,32}$/;
-const MIN_PASSWORD = 12;
 const UNIQUE_VIOLATION = '23505';
 
 function isUniqueViolation(error: unknown): boolean {
@@ -22,7 +21,7 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export async function runUserAdd(argv: readonly string[], deps: UserAddDeps): Promise<number> {
-  const username = (argv[0] ?? '').trim().toLowerCase();
+  const username = normalizeUsername(argv[0] ?? '');
   if (argv.length !== 1 || !USERNAME.test(username)) {
     deps.err('usage: npm run user:add -- <username> (3-32 of a-z, 0-9, ., _, -)');
     return 1;

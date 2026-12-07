@@ -47,6 +47,49 @@ describe('parseConfig', () => {
   });
 });
 
+describe('parseConfig seed', () => {
+  const PASSWORD = 'zz-seed-password-24-chars';
+
+  it('has no seed when neither SEED_USERNAME nor SEED_PASSWORD is set', () => {
+    expect(parseConfig(BASE).seed).toBeNull();
+  });
+
+  it('reads the seed user and defaults the folder to /seed', () => {
+    const config = parseConfig({ ...BASE, SEED_USERNAME: ' ZZ-Owner ', SEED_PASSWORD: PASSWORD });
+    expect(config.seed).toEqual({ username: 'zz-owner', password: PASSWORD, dir: '/seed' });
+  });
+
+  it('reads SEED_DIR when set', () => {
+    const config = parseConfig({
+      ...BASE,
+      SEED_USERNAME: 'zz-owner',
+      SEED_PASSWORD: PASSWORD,
+      SEED_DIR: '/import',
+    });
+    expect(config.seed?.dir).toBe('/import');
+  });
+
+  it('throws naming SEED_PASSWORD when only SEED_USERNAME is set', () => {
+    expect(() => parseConfig({ ...BASE, SEED_USERNAME: 'zz-owner' })).toThrow(/SEED_PASSWORD/);
+  });
+
+  it('throws naming SEED_USERNAME when only SEED_PASSWORD is set', () => {
+    expect(() => parseConfig({ ...BASE, SEED_PASSWORD: PASSWORD })).toThrow(/SEED_USERNAME/);
+  });
+
+  it('throws for a short SEED_PASSWORD without printing it', () => {
+    const env = { ...BASE, SEED_USERNAME: 'zz-owner', SEED_PASSWORD: 'zz-short-pw' };
+    expect(() => parseConfig(env)).toThrow(/SEED_PASSWORD/);
+    expect(() => parseConfig(env)).not.toThrow(/zz-short-pw/);
+  });
+
+  it('throws for a SEED_USERNAME outside the username rule', () => {
+    expect(() =>
+      parseConfig({ ...BASE, SEED_USERNAME: 'Bad Name!', SEED_PASSWORD: PASSWORD }),
+    ).toThrow(/SEED_USERNAME/);
+  });
+});
+
 describe('assertTestDatabase', () => {
   const ok = { PGDATABASE: 'money_flow_test', PGHOST: '127.0.0.1', PGPORT: '55432' };
 

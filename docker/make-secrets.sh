@@ -57,3 +57,13 @@ PGUSER=money_flow
 PGPASSWORD=$app_password
 "
 fi
+
+# The first-start seed (README 'The first start'): written only when MONEY_FLOW_SEED_USERNAME is set.
+seed_env="$secrets_dir/seed.env"
+if [[ -e "$seed_env" ]]; then
+  echo "kept $seed_env"
+elif [[ -n "${MONEY_FLOW_SEED_USERNAME:-}" ]]; then
+  write_new "$seed_env" "SEED_USERNAME=$MONEY_FLOW_SEED_USERNAME
+SEED_PASSWORD=$(openssl rand -hex 12)
+"
+fi

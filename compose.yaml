@@ -15,7 +15,10 @@ services:
     restart: unless-stopped
     env_file:
       - ${MONEY_FLOW_SECRETS:-./secrets}/app.env
+      - path: ${MONEY_FLOW_SECRETS:-./secrets}/seed.env
+        required: false
     environment:
+      SEED_DIR: /seed
       TLS_CERT_FILE: /run/secrets/tls_cert
       TLS_KEY_FILE: /run/secrets/tls_key
     secrets:
@@ -27,6 +30,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      - ${MONEY_FLOW_SEED_DIR:-./docs/analysis}:/seed:ro
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true

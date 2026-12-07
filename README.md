@@ -13,10 +13,10 @@ You need Docker Desktop. The home stack is two Compose projects on the same Mac:
 - `compose.db.yaml` (project `money-flow-db`) runs only PostgreSQL. Start it once and keep it running. It owns the data volume `home-postgres-data` and the internal network `money-flow-db`, and publishes no host port.
 - `compose.yaml` (project `money-flow`) runs only the app. It joins `money-flow-db` and connects to the database by its service name, `postgres`. Starting, stopping or rebuilding the app never touches the database.
 
-From the repository root, the first time:
+From the repository root, the first time (`<username>` is your sign-in name):
 
 ```bash
-bash docker/make-secrets.sh
+MONEY_FLOW_SEED_USERNAME=<username> bash docker/make-secrets.sh
 bash docker/make-certs.sh
 docker volume create home-postgres-data
 docker compose -f compose.db.yaml up -d --wait
@@ -31,8 +31,9 @@ The health check answers `{"status":"ok"}`. Both scripts write only git-ignored 
 | `secrets/database.env` | `compose.db.yaml` | `POSTGRES_PASSWORD` (the superuser) and `APP_DB_PASSWORD` (the app's role)   |
 | `secrets/app.env`      | `compose.yaml`    | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD` (the app's role) |
 | `secrets/tls/`         | `compose.yaml`    | the home CA and the server certificate                                       |
+| `secrets/seed.env`     | `compose.yaml`    | `SEED_USERNAME` and `SEED_PASSWORD` (the first user, see below)              |
 
-`secrets/database.env.example` and `secrets/app.env.example` show each file's keys with placeholder values. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes, run it again and then `docker compose restart money-flow`.
+`secrets/database.env.example`, `secrets/app.env.example` and `secrets/seed.env.example` show each file's keys with placeholder values. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes, run it again and then `docker compose restart money-flow`.
 
 `APP_DB_PASSWORD` in `database.env` and `PGPASSWORD` in `app.env` must stay equal. To change the app's password, edit both, rerun the init script (below), then `docker compose up -d --force-recreate`.
 
@@ -45,10 +46,17 @@ Both Compose files read these optional variables, for a second copy of the stack
 | `MONEY_FLOW_DB_NETWORK` | `money-flow-db`      |
 | `MONEY_FLOW_PORT`       | `8443`               |
 | `MONEY_FLOW_IMAGE`      | `money-flow:local`   |
+| `MONEY_FLOW_SEED_DIR`   | `./docs/analysis`    |
 
 `make-secrets.sh` and `make-certs.sh` also honour `MONEY_FLOW_SECRETS`.
 
-Create each user (the command asks for the password twice; at least 12 characters):
+### The first start
+
+On its first start, the app creates the user from `secrets/seed.env` and imports the whole history from `docs/analysis/` (mounted read-only at `/seed`; run the sheets pipeline first, see Running the sheets tools below). It does this only while the database has no user at all, in one transaction, and it keeps nothing unless the record-by-record check (`sheets:check`) passes; a failure stops the start and the log names the step. Every later start skips it, so records you edit in the app are never replaced.
+
+`make-secrets.sh` writes `secrets/seed.env` only when `MONEY_FLOW_SEED_USERNAME` is set, with a random 24-character password. Copy that password into your password manager: the app has no password change. Without `seed.env` the app starts with no user.
+
+Create any other user (the command asks for the password twice; at least 12 characters):
 
 ```bash
 docker compose exec -it money-flow npm run user:add -- <username>
@@ -136,7 +144,7 @@ Count the rows again as in step 1, with `docker compose -p money-flow ps -q post
 
 ### Importing the old budget sheets
 
-`sheets:import` loads the extraction of the old workbooks (`docs/analysis/`) into the database for one user. Run the sheets pipeline first, including `-m tools.sheets.reconcile`; see Running the sheets tools below. Create the user first, then try a dry run, which prints the counts and saves nothing:
+The first start already imports the history for the seeded user. `sheets:import` loads the extraction of the old workbooks (`docs/analysis/`) into the database for one user, for any other user or a later re-import. Run the sheets pipeline first, including `-m tools.sheets.reconcile`; see Running the sheets tools below. Create the user first, then try a dry run, which prints the counts and saves nothing:
 
 ```bash
 docker compose run --rm -v "$PWD/docs/analysis:/import" money-flow npm run sheets:import -- <username> /import --dry-run

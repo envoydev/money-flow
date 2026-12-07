@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestPool, resetDatabase } from '../test/db.ts';
+import { anExtraction, writeExtraction } from '../test/extraction.ts';
 import { type Config, parsePgConfig } from './config.ts';
 import { start } from './main.ts';
 
@@ -49,6 +50,7 @@ beforeAll(async () => {
     staticDir: null,
     logLevel: 'silent',
     pg: parsePgConfig(process.env),
+    seed: null,
   };
 });
 
@@ -89,5 +91,24 @@ describe('start', () => {
       await running.stop();
     }
     await expect(health(running.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+
+  it('seeds the first user before it serves', async () => {
+    const seedDir = await writeExtraction(anExtraction());
+    const seed = { username: 'zz-owner', password: 'zz-seed-password-long-enough', dir: seedDir };
+    const pool = createTestPool();
+    try {
+      const running = await start({ ...config, seed }, { logger: false });
+      try {
+        expect((await health(running.port)).status).toBe(200);
+      } finally {
+        await running.stop();
+      }
+      const { rows } = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM users');
+      expect(rows[0]?.n).toBe(1);
+    } finally {
+      await pool.end();
+      await rm(seedDir, { recursive: true, force: true });
+    }
   });
 });

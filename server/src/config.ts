@@ -1,3 +1,5 @@
+import { MIN_PASSWORD, USERNAME, normalizeUsername } from './auth/credentials.ts';
+
 export class ConfigError extends Error {
   override name = 'ConfigError';
 }
@@ -10,6 +12,12 @@ export interface PgConfig {
   readonly password: string;
 }
 
+export interface SeedConfig {
+  readonly username: string;
+  readonly password: string;
+  readonly dir: string;
+}
+
 export interface Config {
   readonly port: number;
   readonly tlsCertFile: string;
@@ -17,6 +25,7 @@ export interface Config {
   readonly staticDir: string | null;
   readonly logLevel: string;
   readonly pg: PgConfig;
+  readonly seed: SeedConfig | null;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -49,6 +58,21 @@ export function parsePgConfig(env: Env): PgConfig {
   });
 }
 
+function parseSeed(env: Env): SeedConfig | null {
+  if (!env['SEED_USERNAME'] && !env['SEED_PASSWORD']) return null;
+  const username = normalizeUsername(required(env, 'SEED_USERNAME'));
+  const password = required(env, 'SEED_PASSWORD');
+  if (!USERNAME.test(username)) {
+    throw new ConfigError('environment variable SEED_USERNAME must be 3-32 of a-z, 0-9, ., _, -');
+  }
+  if (password.length < MIN_PASSWORD) {
+    throw new ConfigError(
+      `environment variable SEED_PASSWORD must be at least ${MIN_PASSWORD} characters`,
+    );
+  }
+  return Object.freeze({ username, password, dir: env['SEED_DIR'] || '/seed' });
+}
+
 export function parseConfig(env: Env): Config {
   return Object.freeze({
     port: port(env, 'PORT', 8443),
@@ -57,5 +81,6 @@ export function parseConfig(env: Env): Config {
     staticDir: env['STATIC_DIR'] || null,
     logLevel: env['LOG_LEVEL'] || 'info',
     pg: parsePgConfig(env),
+    seed: parseSeed(env),
   });
 }
