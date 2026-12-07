@@ -27,6 +27,7 @@ describe('MoveForm', () => {
     fixture.componentInstance.moved.subscribe((m) => moved.push(m));
     fixture.componentInstance.reloadRequested.subscribe(() => reloads++);
     host = fixture.nativeElement;
+    document.body.appendChild(host);
     await tick();
   }
 
@@ -57,7 +58,13 @@ describe('MoveForm', () => {
     await tick();
   }
 
+  let scrolled: Element[];
+
   beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 2, 14, 9, 0));
     TestBed.configureTestingModule({
@@ -67,6 +74,8 @@ describe('MoveForm', () => {
   });
 
   afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    host.remove();
     httpMock.verify();
     vi.useRealTimers();
   });
@@ -160,6 +169,117 @@ describe('MoveForm', () => {
     });
     expect(reloads).toBe(1);
     expect(byId<HTMLInputElement>('move-from-amount').value).toBe('50');
+  });
+
+  const MOVE = { id: 9, records: [aRecord({ id: 1 }), aRecord({ id: 2 })] };
+  const submitButton = () => {
+    const found = host.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (!found) throw new Error('no submit button');
+    return found;
+  };
+  const alertText = () => host.querySelector('[role="alert"]')?.textContent.trim();
+  const statusText = () => host.querySelector('[role="status"]')?.textContent.trim();
+
+  async function moveFifty() {
+    await type('move-from-amount', '50');
+    await type('move-to-storage', '2');
+    await submit();
+  }
+
+  it('moves focus to the amount that leaves after an empty submit', async () => {
+    await create();
+    submitButton().focus();
+    await submit();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('move-from-amount'));
+    httpMock.expectNone('/api/moves');
+  });
+
+  it('keeps Move money focusable but marked busy while the move is pending', async () => {
+    await create();
+    submitButton().focus();
+    await moveFifty();
+    expect(submitButton().disabled).toBe(false);
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(submitButton());
+    httpMock.expectOne('/api/moves').flush(MOVE, { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => expect(moved).toEqual([MOVE]));
+  });
+
+  it('says Money moved. under its own button and drops it once an amount changes', async () => {
+    await create();
+    await moveFifty();
+    httpMock.expectOne('/api/moves').flush(MOVE, { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(statusText()).toBe('Money moved.');
+    });
+    await type('move-from-amount', '7');
+    expect(statusText() ?? '').toBe('');
+  });
+
+  it('scrolls Money moved. into view, so a phone shows it under the button', async () => {
+    await create();
+    await moveFifty();
+    httpMock.expectOne('/api/moves').flush(MOVE, { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(scrolled).toEqual([host.querySelector('[role="status"]')]);
+    });
+  });
+
+  it('takes the currency the chosen storage holds', async () => {
+    const dollars = aStorage({
+      id: 3,
+      name: 'Dollar box',
+      balances: [{ currency: 'USD', amountMinor: 10000 }],
+    });
+    await create([BANK, VAULT, dollars]);
+    await type('move-from-storage', '3');
+    expect(byId<HTMLSelectElement>('move-from-currency').value).toBe('USD');
+    expect(byId<HTMLSelectElement>('move-to-currency').value).toBe('USD');
+  });
+
+  it('shows the full name of a long storage under From', async () => {
+    const longName = 'Joint savings account at the bank near the station';
+    await create([aStorage({ id: 5, name: longName }), VAULT]);
+    expect(host.querySelector('#move-from-storage-name')?.textContent.trim()).toBe(longName);
+  });
+
+  it('clears a conflict alert once the storage list reloads', async () => {
+    await create();
+    fixture.componentRef.setInput('listVersion', [BANK, VAULT]);
+    await tick();
+    await moveFifty();
+    httpMock
+      .expectOne('/api/moves')
+      .flush(
+        { error: { code: 'conflict', message: 'x' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alertText()).toBe('That clashes with something already saved.');
+    });
+    fixture.componentRef.setInput('listVersion', [BANK, VAULT]);
+    await tick();
+    expect(alertText()).toBeUndefined();
+  });
+
+  it('keeps Connection lost after the storage list reloads, so the money is not moved twice', async () => {
+    await create();
+    fixture.componentRef.setInput('listVersion', [BANK, VAULT]);
+    await tick();
+    await moveFifty();
+    httpMock.expectOne('/api/moves').error(new ProgressEvent('error'), { status: 0 });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alertText()).toContain('Connection lost');
+    });
+    fixture.componentRef.setInput('listVersion', [BANK, VAULT]);
+    await tick();
+    expect(alertText()).toContain('Connection lost');
+    await type('move-from-amount', '51');
+    expect(alertText()).toBeUndefined();
   });
 
   it('puts the seven fields in Material form fields and Move money as the one filled button', async () => {

@@ -5,7 +5,7 @@ import { signedInGuard, signedOutGuard } from './core/auth/auth-guard';
 export const routes: Routes = [
   {
     path: 'login',
-    title: 'Sign in - money-flow',
+    title: 'Log in - money-flow',
     canActivate: [signedOutGuard],
     loadComponent: () => import('./features/login/login-page').then((m) => m.LoginPage),
   },

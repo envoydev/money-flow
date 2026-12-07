@@ -22,11 +22,11 @@
               #confirmButton
               matButton="outlined"
               type="button"
-              [attr.aria-label]="'Confirm delete ' + row.summary"
+              [attr.aria-label]="'Yes, delete ' + row.summary"
               [disabled]="deletingId() === row.id"
               (click)="confirm(row.id)"
             >
-              Delete
+              Yes, delete
             </button>
             <button
               matButton

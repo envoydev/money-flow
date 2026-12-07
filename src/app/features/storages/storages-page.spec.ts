@@ -76,9 +76,9 @@ describe('StoragesPage', () => {
     expect(items).toHaveLength(3);
     expect(items[0]?.textContent).toContain('Bank');
     expect(items[0]?.textContent).toContain('Bank account');
-    expect(items[0]?.textContent).toContain('1250.00 UAH');
+    expect(items[0]?.textContent).toContain('1\u00a0250.00 UAH');
     expect(items[0]?.textContent).toContain('-40.00 USD');
-    expect(items[1]?.textContent).toContain('5000 JPY');
+    expect(items[1]?.textContent).toContain('5\u00a0000 JPY');
   });
 
   it('reads a storage with no money as having none yet', async () => {
@@ -99,7 +99,7 @@ describe('StoragesPage', () => {
       .query(By.directive(StorageForm))
       .componentInstance.created.emit(aStorage({ id: 4, name: 'Savings' }));
     await expectReload();
-    expect(text()).toContain('Storage added.');
+    expect(root().querySelector('.notice')?.textContent.trim()).toBe('');
   });
 
   it('reloads the storages after a move is saved', async () => {
@@ -107,8 +107,81 @@ describe('StoragesPage', () => {
     fixture.debugElement
       .query(By.directive(MoveForm))
       .componentInstance.moved.emit({ id: 1, records: [aRecord(), aRecord()] });
+    const before = document.activeElement;
     await expectReload();
-    expect(text()).toContain('Money moved.');
+    expect(root().querySelector('.notice')?.textContent.trim()).toBe('');
+    expect(document.activeElement).toBe(before);
+  });
+
+  it('groups the digits of a balance', async () => {
+    await load([
+      aStorage({ id: 1, name: 'Bank', balances: [{ currency: 'USD', amountMinor: 122451575 }] }),
+    ]);
+    expect(root().querySelector('.storage-list > li')?.textContent).toContain(
+      '1\u00a0224\u00a0515.75 USD',
+    );
+  });
+
+  it('says what happened and moves focus to the balances heading when a card leaves the list', async () => {
+    await load();
+    const items = fixture.debugElement.queryAll(By.directive(StorageItem));
+    items[0]?.componentInstance.listChanged.emit('Storage archived.');
+    await expectReload();
+    expect(root().querySelector('.notice')?.textContent.trim()).toBe('Storage archived.');
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(root().querySelector('#balances-heading')),
+    );
+  });
+
+  it('gives the cards a new list version after each successful load', async () => {
+    await load();
+    const card = () =>
+      fixture.debugElement.queryAll(By.directive(StorageItem))[0]?.componentInstance as StorageItem;
+    const loaded = card().listVersion();
+    expect(loaded).toEqual({ items: STORAGES });
+    fixture.debugElement.query(By.directive(MoveForm)).componentInstance.reloadRequested.emit();
+    await expectReload();
+    expect(card().listVersion()).toEqual({ items: STORAGES });
+    expect(card().listVersion()).not.toBe(loaded);
+  });
+
+  it('keeps the cards and both forms on screen, with Try again, when a reload fails', async () => {
+    await load();
+    const moveForm = fixture.debugElement.query(By.directive(MoveForm)).componentInstance;
+    moveForm.reloadRequested.emit();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      http.expectOne('/api/storages').error(new ProgressEvent('error'), { status: 0 });
+    });
+    await settle();
+    expect(root().querySelectorAll('.storage-list > li')).toHaveLength(3);
+    expect(fixture.debugElement.query(By.directive(MoveForm))?.componentInstance).toBe(moveForm);
+    expect(fixture.debugElement.query(By.directive(StorageForm))).not.toBeNull();
+    expect(root().querySelector('.balances [role="alert"]')?.textContent).toBe(
+      problemText('network'),
+    );
+    expect(
+      Array.from(root().querySelectorAll('button')).some(
+        (b) => b.textContent.trim() === 'Try again',
+      ),
+    ).toBe(true);
+  });
+
+  it('tells the add-storage form which currencies the household holds, most-held first', async () => {
+    await load([
+      aStorage({ id: 1, balances: [{ currency: 'USD', amountMinor: 1 }] }),
+      aStorage({
+        id: 2,
+        name: 'Vault',
+        balances: [
+          { currency: 'UAH', amountMinor: 1 },
+          { currency: 'USD', amountMinor: 1 },
+        ],
+      }),
+    ]);
+    const form = fixture.debugElement.query(By.directive(StorageForm))
+      .componentInstance as StorageForm;
+    expect(form.usedCurrencies()).toEqual(['USD', 'UAH']);
   });
 
   it('lists archived storages apart and leaves them out of the move form', async () => {
@@ -131,7 +204,7 @@ describe('StoragesPage', () => {
     ]);
     items[0]?.componentInstance.changed.emit('Storage renamed.');
     await expectReload();
-    expect(text()).toContain('Storage renamed.');
+    expect(root().querySelector('.notice')?.textContent.trim()).toBe('');
   });
 
   it('shows the problem with a way to try again when the list fails', async () => {

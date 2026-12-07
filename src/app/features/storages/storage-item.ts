@@ -7,6 +7,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   viewChild,
@@ -18,6 +19,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
+import { focusFirstInvalid } from '../../core/focus';
 import { StoragesApi } from './storages-api';
 
 export interface StorageRow {
@@ -32,6 +34,8 @@ type Mode = 'view' | 'renaming' | 'confirming';
 
 const MAX_NAME_LENGTH = 100;
 const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you try again.';
+const DELETE_REFUSED_TEXT =
+  'Records still use this storage. Archive it to hide it and keep its history.';
 
 @Component({
   selector: 'app-storage-item',
@@ -44,16 +48,26 @@ const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you try ag
 export class StorageItem {
   readonly storage = input.required<StorageRow>();
   readonly changed = output<string>();
+  readonly listChanged = output<string>();
+  readonly listVersion = input<unknown>(undefined);
   readonly reloadRequested = output<void>();
 
   readonly #api = inject(StoragesApi);
   readonly #injector = inject(Injector);
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly mode = signal<Mode>('view');
   protected readonly busy = signal(false);
-  readonly #problem = signal<ApiProblem | undefined>(undefined);
+  protected readonly status = signal('');
 
   readonly #model = signal({ name: '' });
+  // A card has no field to edit after archive or delete, so a successful reload ends its alert.
+  readonly #problem = linkedSignal<unknown, ApiProblem | undefined>({
+    source: () => [this.#model(), this.listVersion()],
+    computation: () => undefined,
+  });
+  readonly #refusedDelete = signal(false);
+
   protected readonly form = form(this.#model, (path) => {
     validate(path.name, ({ value }) => {
       const name = value().trim();
@@ -87,10 +101,12 @@ export class StorageItem {
     const problem = this.#problem();
     if (!problem) return undefined;
     if (problem.code === 'network') return CONNECTION_LOST_TEXT;
-    return problem.code === 'conflict' ? problem.message : problemText(problem.code);
+    if (problem.code !== 'conflict') return problemText(problem.code);
+    return this.#refusedDelete() ? DELETE_REFUSED_TEXT : problem.message;
   });
 
   protected startRename(): void {
+    this.status.set('');
     this.#problem.set(undefined);
     this.#model.set({ name: this.storage().name });
     this.form().reset();
@@ -99,12 +115,14 @@ export class StorageItem {
   }
 
   protected askToDelete(): void {
+    this.status.set('');
     this.#problem.set(undefined);
     this.mode.set('confirming');
     this.#focusAfterRender(() => this.confirmButton()?.nativeElement);
   }
 
   protected cancel(): void {
+    if (this.busy()) return;
     const from = this.mode();
     this.#problem.set(undefined);
     this.mode.set('view');
@@ -116,40 +134,47 @@ export class StorageItem {
   protected onRename(event: Event): void {
     event.preventDefault();
     if (this.form().submitting()) return;
-    void submit(this.form, async () => {
-      await this.#run(
-        () => this.#api.rename(this.storage().id, this.#model().name),
-        'Storage renamed.',
-      );
-      return undefined;
+    void submit(this.form, {
+      action: async () => {
+        const done = await this.#run(() => this.#api.rename(this.storage().id, this.#model().name));
+        if (done) {
+          this.status.set('Storage renamed.');
+          this.changed.emit('Storage renamed.');
+          this.#focusAfterRender(() => this.renameButton()?.nativeElement);
+        }
+        return undefined;
+      },
+      onInvalid: () => focusFirstInvalid(this.#host.nativeElement, this.#injector),
     });
   }
 
   protected async onArchive(): Promise<void> {
     if (this.busy()) return;
+    this.status.set('');
     const archived = !this.storage().archived;
-    await this.#run(
-      () => this.#api.setArchived(this.storage().id, archived),
-      archived ? 'Storage archived.' : 'Storage restored.',
-    );
+    const done = await this.#run(() => this.#api.setArchived(this.storage().id, archived));
+    if (done) this.listChanged.emit(archived ? 'Storage archived.' : 'Storage restored.');
   }
 
   protected async onDelete(): Promise<void> {
     if (this.busy()) return;
-    const done = await this.#run(() => this.#api.remove(this.storage().id), 'Storage deleted.');
-    if (!done) {
-      this.mode.set('view');
-      this.#focusAfterRender(() => this.deleteButton()?.nativeElement);
+    const done = await this.#run(() => this.#api.remove(this.storage().id));
+    if (done) {
+      this.listChanged.emit('Storage deleted.');
+      return;
     }
+    this.#refusedDelete.set(true);
+    this.mode.set('view');
+    this.#focusAfterRender(() => this.deleteButton()?.nativeElement);
   }
 
-  async #run(call: () => Promise<void>, notice: string): Promise<boolean> {
+  async #run(call: () => Promise<void>): Promise<boolean> {
     this.#problem.set(undefined);
+    this.#refusedDelete.set(false);
     this.busy.set(true);
     try {
       await call();
       this.mode.set('view');
-      this.changed.emit(notice);
       return true;
     } catch (error) {
       const problem = asApiProblem(error);

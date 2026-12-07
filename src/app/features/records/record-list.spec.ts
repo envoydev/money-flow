@@ -35,12 +35,12 @@ describe('RecordList', () => {
     await render([
       aRecord({ occurredOn: null, periodStart: '2026-11-01', periodEnd: '2026-11-30' }),
     ]);
-    expect(root().textContent).toContain('2026-11-01 - 2026-11-30');
+    expect(root().textContent).toContain('1 Nov 2026 - 30 Nov 2026');
   });
 
   it('shows the stored date, the formatted amount and a muted no-label note', async () => {
     await render([aRecord({ amountMinor: -5 })]);
-    expect(root().textContent).toContain('2026-12-01');
+    expect(root().textContent).toContain('1 Dec 2026');
     expect(root().textContent).toContain('-0.05');
     expect(root().querySelector('.muted')?.textContent).toContain('No label');
   });
@@ -50,20 +50,37 @@ describe('RecordList', () => {
     expect(root().textContent).toContain('1250 XYZ');
   });
 
+  it('groups the digits of a large amount', async () => {
+    await render([aRecord({ amountMinor: 4500000 })]);
+    expect(root().querySelector('.amount')?.textContent.trim()).toBe('45\u00a0000.00 USD');
+  });
+
+  it('names a spend with a negative amount as money back', async () => {
+    await render([aRecord({ direction: 'spend', amountMinor: -4000 })]);
+    expect(root().querySelector('.direction')?.textContent.trim()).toBe('Spend (money back)');
+  });
+
+  it('labels the confirm button Yes, delete', async () => {
+    await render([aRecord({ id: 7 })]);
+    button(/^Delete/).click();
+    await fixture.whenStable();
+    expect(button(/^Yes, delete/).textContent.trim()).toBe('Yes, delete');
+  });
+
   it('asks for confirmation on the first Delete click and emits nothing', async () => {
     await render([aRecord({ id: 7 })]);
     button(/^Delete/).click();
     await fixture.whenStable();
     expect(root().textContent).toContain('Delete this record?');
     expect(emitted).toEqual([]);
-    expect(document.activeElement).toBe(button(/^Confirm delete/));
+    expect(document.activeElement).toBe(button(/^Yes, delete/));
   });
 
   it('emits the id on confirm', async () => {
     await render([aRecord({ id: 7 })]);
     button(/^Delete/).click();
     await fixture.whenStable();
-    button(/^Confirm delete/).click();
+    button(/^Yes, delete/).click();
     expect(emitted).toEqual([7]);
   });
 
@@ -167,10 +184,10 @@ describe('RecordList', () => {
     const loader = TestbedHarnessEnvironment.loader(fixture);
     await (await loader.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
     const confirm = await loader.getHarness(
-      MatButtonHarness.with({ selector: '[aria-label^="Confirm delete"]' }),
+      MatButtonHarness.with({ selector: '[aria-label^="Yes, delete"]' }),
     );
     expect(await confirm.getAppearance()).toBe('outlined');
-    expect(document.activeElement).toBe(button(/^Confirm delete/));
+    expect(document.activeElement).toBe(button(/^Yes, delete/));
     await (await loader.getHarness(MatButtonHarness.with({ text: 'Cancel' }))).click();
     await fixture.whenStable();
     expect(document.activeElement).toBe(button(/^Delete/));

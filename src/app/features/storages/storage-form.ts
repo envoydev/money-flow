@@ -1,9 +1,12 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
   computed,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
@@ -15,6 +18,8 @@ import { MatInputModule } from '@angular/material/input';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { Currency, NewStorage, Storage, StorageKind } from '../../core/api/api-types';
+import { focusFirstInvalid, revealStatus } from '../../core/focus';
+import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { amountErrorText, parseAmount } from '../../core/money';
 import { STORAGE_KIND_OPTIONS } from './storage-kinds';
 import { StoragesApi } from './storages-api';
@@ -35,6 +40,7 @@ const MAX_NAME_LENGTH = 100;
 const MAX_OPENINGS = 10;
 const DEFAULT_CURRENCY = 'UAH';
 const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you add it again.';
+const ADDED_TEXT = 'Storage added.';
 
 function emptyModel(): StorageFormModel {
   return { name: '', kind: 'bank_account', openings: [] };
@@ -50,10 +56,14 @@ function emptyModel(): StorageFormModel {
 })
 export class StorageForm {
   readonly currencies = input.required<readonly Currency[]>();
+  readonly usedCurrencies = input<readonly string[]>([]);
+  readonly listVersion = input<unknown>(undefined);
   readonly created = output<Storage>();
   readonly reloadRequested = output<void>();
 
   readonly #api = inject(StoragesApi);
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly #injector = inject(Injector);
 
   protected readonly kinds = STORAGE_KIND_OPTIONS;
   protected readonly maxOpenings = MAX_OPENINGS;
@@ -81,7 +91,11 @@ export class StorageForm {
     });
   });
 
-  readonly #problem = signal<ApiProblem | undefined>(undefined);
+  readonly #problem = linkedSignal<AlertSource<StorageFormModel>, ApiProblem | undefined>({
+    source: () => [this.#model(), this.listVersion()],
+    computation: alertAfterChange,
+  });
+  protected readonly status = linkedSignal({ source: this.#model, computation: () => '' });
 
   protected readonly canAddOpening = computed(() => this.#model().openings.length < MAX_OPENINGS);
 
@@ -102,7 +116,9 @@ export class StorageForm {
     const used = new Set(this.#model().openings.map((o) => o.currency));
     const codes = this.currencies().map((c) => c.code);
     const currency =
-      [DEFAULT_CURRENCY, ...codes].find((code) => codes.includes(code) && !used.has(code)) ??
+      [...this.usedCurrencies(), DEFAULT_CURRENCY, ...codes].find(
+        (code) => codes.includes(code) && !used.has(code),
+      ) ??
       codes[0] ??
       '';
     this.#model.update((m) => ({
@@ -118,18 +134,23 @@ export class StorageForm {
   protected onSubmit(event: Event): void {
     event.preventDefault();
     if (this.form().submitting()) return;
-    void submit(this.form, async () => {
-      this.#problem.set(undefined);
-      try {
-        this.created.emit(await this.#api.create(this.#newStorage()));
-        this.#model.set(emptyModel());
-        this.form().reset();
-      } catch (error) {
-        const problem = asApiProblem(error);
-        this.#problem.set(problem);
-        if (problem.code === 'network') this.reloadRequested.emit();
-      }
-      return undefined;
+    void submit(this.form, {
+      action: async () => {
+        this.#problem.set(undefined);
+        try {
+          this.created.emit(await this.#api.create(this.#newStorage()));
+          this.#model.set(emptyModel());
+          this.form().reset();
+          this.status.set(ADDED_TEXT);
+          revealStatus(this.#host.nativeElement, this.#injector);
+        } catch (error) {
+          const problem = asApiProblem(error);
+          this.#problem.set(problem);
+          if (problem.code === 'network') this.reloadRequested.emit();
+        }
+        return undefined;
+      },
+      onInvalid: () => focusFirstInvalid(this.#host.nativeElement, this.#injector),
     });
   }
 

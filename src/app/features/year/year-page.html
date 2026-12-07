@@ -27,7 +27,9 @@
           <mat-card appearance="outlined">
             <mat-card-content class="month">
               <h3>
-                <a routerLink="/" [queryParams]="{ month: row.month }">{{ row.title }}</a>
+                <a class="month-link" routerLink="/" [queryParams]="{ month: row.month }">{{
+                  row.title
+                }}</a>
               </h3>
               @if (row.lines.length === 0) {
                 <p class="none">No records</p>

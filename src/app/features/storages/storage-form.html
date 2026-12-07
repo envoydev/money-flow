@@ -92,5 +92,8 @@
     <p class="form-error" role="alert">{{ text }}</p>
   }
 
-  <button matButton="filled" type="submit" [disabled]="form().submitting()">Add storage</button>
+  <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+    Add storage
+  </button>
+  <p class="form-status" role="status">{{ status() }}</p>
 </form>

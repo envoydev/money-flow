@@ -57,11 +57,93 @@ describe('App', () => {
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(App);
+    document.body.appendChild(root());
   });
 
   afterEach(() => {
     document.cookie = 'XSRF-TOKEN=; path=/; max-age=0';
+    root().remove();
+    vi.restoreAllMocks();
     http.verify();
+  });
+
+  async function openSignedIn(url: string): Promise<Router> {
+    const router = TestBed.inject(Router);
+    void router.navigateByUrl(url);
+    (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
+    await flushRecordsPageLoads();
+    await settle();
+    fixture.detectChanges();
+    return router;
+  }
+
+  async function openStorages(router: Router): Promise<void> {
+    void router.navigateByUrl('/storages');
+    await flushPageLoads({
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [] },
+    });
+    await settle();
+    fixture.detectChanges();
+  }
+
+  const heading = () => root().querySelector<HTMLElement>('main h1');
+  const buttonNamed = (name: string) => {
+    const found = Array.from(root().querySelectorAll('button')).find(
+      (button) => button.textContent.trim() === name,
+    );
+    if (!found) throw new Error(`no ${name} button`);
+    return found;
+  };
+
+  it('shows a loading line while the session check runs', async () => {
+    void TestBed.inject(Router).navigateByUrl('/');
+    const me = await vi.waitFor(() => http.expectOne(ME_URL));
+    fixture.detectChanges();
+    expect(root().querySelector('[role="status"]')?.textContent.trim()).toBe('Loading...');
+
+    me.flush(
+      { error: { code: 'unauthenticated', message: 'No session.' } },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    await settle();
+    fixture.detectChanges();
+    expect(root().querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('moves focus to the page heading after a move to another page', async () => {
+    const router = await openSignedIn('/');
+    await openStorages(router);
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(heading());
+      expect(heading()?.textContent).toContain('Storages');
+    });
+  });
+
+  it('leaves focus where it was when only the month changes', async () => {
+    const router = await openSignedIn('/?month=2026-12');
+    const logOut = buttonNamed('Log out');
+    logOut.focus();
+    void router.navigateByUrl('/?month=2026-11');
+    await flushPageLoads({ '/api/records': { items: [], nextCursor: null } });
+    for (const req of http.match('/api/totals')) req.flush({ year: 2026, months: [], totals: [] });
+    await settle();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(logOut);
+  });
+
+  it('scrolls back to the top and focuses the heading from Back to top, on the same page', async () => {
+    const router = await openSignedIn('/');
+    await openStorages(router);
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    buttonNamed('Log out').focus();
+
+    buttonNamed('Back to top').click();
+    await settle();
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+    expect(document.activeElement).toBe(heading());
+    expect(router.url).toBe('/storages');
   });
 
   it('boots from the real appConfig and sends a 401 on the first navigation to the login route', async () => {

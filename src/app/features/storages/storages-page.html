@@ -1,9 +1,13 @@
 <h1>Storages</h1>
 
 <section class="balances" aria-labelledby="balances-heading">
-  <h2 id="balances-heading">Where the money is</h2>
+  <h2 #balancesHeading id="balances-heading" tabindex="-1">Where the money is</h2>
   <p role="status" class="notice">{{ notice() }}</p>
-  @if (storages.hasValue() && currencies.hasValue()) {
+  @if (storagesError() || currenciesError()) {
+    <p role="alert" class="problem">{{ storagesError() || currenciesError() }}</p>
+    <button matButton="outlined" type="button" (click)="retry()">Try again</button>
+  }
+  @if (listVersion() !== undefined && currencies.hasValue()) {
     @if (rows().length === 0) {
       <p>No storages yet - add one below.</p>
     } @else if (activeRows().length === 0) {
@@ -14,28 +18,28 @@
           <li>
             <app-storage-item
               [storage]="row"
-              (changed)="onChanged($event)"
+              [listVersion]="listVersion()"
+              (changed)="onReloadRequested()"
+              (listChanged)="onListChanged($event)"
               (reloadRequested)="onReloadRequested()"
             />
           </li>
         }
       </ul>
     }
-  } @else if (storagesError() || currenciesError()) {
-    <p role="alert" class="problem">{{ storagesError() || currenciesError() }}</p>
-    <button matButton="outlined" type="button" (click)="retry()">Try again</button>
-  } @else {
+  } @else if (!storagesError() && !currenciesError()) {
     <p>Loading storages...</p>
   }
 </section>
 
-@if (currencies.hasValue() && storages.hasValue()) {
+@if (currencies.hasValue() && listVersion() !== undefined) {
   <section class="panel" aria-labelledby="move-heading">
     <h2 id="move-heading">Move money</h2>
     <app-move-form
       [storages]="activeStorages()"
       [currencies]="currencyItems()"
-      (moved)="onChanged('Money moved.')"
+      [listVersion]="listVersion()"
+      (moved)="onReloadRequested()"
       (reloadRequested)="onReloadRequested()"
     />
   </section>
@@ -44,7 +48,9 @@
     <h2 id="add-storage-heading">Add a storage</h2>
     <app-storage-form
       [currencies]="currencyItems()"
-      (created)="onChanged('Storage added.')"
+      [usedCurrencies]="usedCurrencies()"
+      [listVersion]="listVersion()"
+      (created)="onReloadRequested()"
       (reloadRequested)="onReloadRequested()"
     />
   </section>
@@ -58,7 +64,9 @@
           <li>
             <app-storage-item
               [storage]="row"
-              (changed)="onChanged($event)"
+              [listVersion]="listVersion()"
+              (changed)="onReloadRequested()"
+              (listChanged)="onListChanged($event)"
               (reloadRequested)="onReloadRequested()"
             />
           </li>

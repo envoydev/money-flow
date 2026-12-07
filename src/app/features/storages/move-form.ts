@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
   computed,
+  effect,
   inject,
   input,
   linkedSignal,
   output,
-  signal,
+  untracked,
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
@@ -16,6 +19,8 @@ import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { Currency, Move, NewMove, Storage } from '../../core/api/api-types';
 import { localToday } from '../../core/dates';
+import { focusFirstInvalid, revealStatus } from '../../core/focus';
+import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { amountErrorText, parseAmount } from '../../core/money';
 import { StoragesApi } from './storages-api';
 
@@ -36,6 +41,8 @@ interface Sources {
 
 const DEFAULT_CURRENCY = 'UAH';
 const CONNECTION_LOST_TEXT = 'Connection lost - check the balances before you move it again.';
+const MOVED_TEXT = 'Money moved.';
+const STORAGE_NAME_HINT_LENGTH = 24;
 
 function freshModel({ storages, currencies }: Sources): MoveFormModel {
   const currency =
@@ -69,10 +76,13 @@ function stillValid(model: MoveFormModel, { storages }: Sources): boolean {
 export class MoveForm {
   readonly storages = input.required<readonly Storage[]>();
   readonly currencies = input.required<readonly Currency[]>();
+  readonly listVersion = input<unknown>(undefined);
   readonly moved = output<Move>();
   readonly reloadRequested = output<void>();
 
   readonly #api = inject(StoragesApi);
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly #injector = inject(Injector);
 
   readonly #sources = computed<Sources>(() => ({
     storages: this.storages(),
@@ -111,7 +121,22 @@ export class MoveForm {
     );
   });
 
-  readonly #problem = signal<ApiProblem | undefined>(undefined);
+  readonly #problem = linkedSignal<AlertSource<MoveFormModel>, ApiProblem | undefined>({
+    source: () => [this.#model(), this.listVersion()],
+    computation: alertAfterChange,
+  });
+  protected readonly status = linkedSignal({ source: this.#model, computation: () => '' });
+
+  readonly #fromStorage = computed(() => this.#model().fromStorage);
+  protected readonly fromStorageName = computed(() => this.#longName(this.#fromStorage()));
+  protected readonly toStorageName = computed(() => this.#longName(this.#model().toStorage));
+
+  constructor() {
+    effect(() => {
+      const storageId = this.#fromStorage();
+      untracked(() => this.#followHeldCurrency(storageId));
+    });
+  }
 
   protected readonly sameCurrency = computed(
     () => this.#model().fromCurrency === this.#model().toCurrency,
@@ -138,19 +163,46 @@ export class MoveForm {
   protected onSubmit(event: Event): void {
     event.preventDefault();
     if (this.form().submitting()) return;
-    void submit(this.form, async () => {
-      this.#problem.set(undefined);
-      try {
-        this.moved.emit(await this.#api.move(this.#newMove()));
-        this.#model.update((m) => ({ ...m, fromAmount: '', toAmount: '' }));
-        this.form().reset();
-      } catch (error) {
-        const problem = asApiProblem(error);
-        this.#problem.set(problem);
-        if (problem.code === 'network') this.reloadRequested.emit();
-      }
-      return undefined;
+    void submit(this.form, {
+      action: async () => {
+        this.#problem.set(undefined);
+        try {
+          this.moved.emit(await this.#api.move(this.#newMove()));
+          this.#model.update((m) => ({ ...m, fromAmount: '', toAmount: '' }));
+          this.form().reset();
+          this.status.set(MOVED_TEXT);
+          revealStatus(this.#host.nativeElement, this.#injector);
+        } catch (error) {
+          const problem = asApiProblem(error);
+          this.#problem.set(problem);
+          if (problem.code === 'network') this.reloadRequested.emit();
+        }
+        return undefined;
+      },
+      onInvalid: () => focusFirstInvalid(this.#host.nativeElement, this.#injector),
     });
+  }
+
+  // A storage that holds money in other currencies cannot send the one shown.
+  #followHeldCurrency(storageId: string): void {
+    const storage = this.storages().find((s) => String(s.id) === storageId);
+    const held = storage?.balances.map((balance) => balance.currency) ?? [];
+    const first = held[0];
+    if (first === undefined) return;
+    this.#model.update((m) =>
+      held.includes(m.fromCurrency)
+        ? m
+        : {
+            ...m,
+            fromCurrency: first,
+            toCurrency: m.toCurrency === m.fromCurrency ? first : m.toCurrency,
+          },
+    );
+  }
+
+  #longName(storageId: string): string | undefined {
+    const name = this.storages().find((s) => String(s.id) === storageId)?.name;
+    return name !== undefined && name.length > STORAGE_NAME_HINT_LENGTH ? name : undefined;
   }
 
   #exponentOf(code: string): number {

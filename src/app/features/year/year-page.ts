@@ -7,7 +7,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { problemText, toApiProblem } from '../../core/api/api-error';
 import type { CurrencyList, Total, YearTotals } from '../../core/api/api-types';
 import { localMonth, monthLabel } from '../../core/dates';
-import { formatMinor } from '../../core/money';
+import { formatAmount } from '../../core/money';
 
 const YEAR_PATTERN = /^\d{4}$/;
 const MONTHS_IN_YEAR = 12;
@@ -47,9 +47,9 @@ export class YearPage {
 
   readonly #line = (total: Total, withNet: boolean): string => {
     const exponent = this.#exponents().get(total.currency) ?? 0;
-    const text = `${total.currency} in ${formatMinor(total.incomeMinor, exponent)} out ${formatMinor(total.spendMinor, exponent)}`;
+    const text = `${total.currency} Income ${formatAmount(total.incomeMinor, exponent)} Spend ${formatAmount(total.spendMinor, exponent)}`;
     return withNet
-      ? `${text} net ${formatMinor(total.incomeMinor - total.spendMinor, exponent)}`
+      ? `${text} Net ${formatAmount(total.incomeMinor - total.spendMinor, exponent)}`
       : text;
   };
 

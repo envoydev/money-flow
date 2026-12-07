@@ -22,7 +22,10 @@ describe('authInterceptor', () => {
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
-        provideRouter([{ path: 'login', component: Blank }]),
+        provideRouter([
+          { path: '', component: Blank },
+          { path: 'login', component: Blank },
+        ]),
       ],
     });
     http = TestBed.inject(HttpClient);
@@ -40,13 +43,25 @@ describe('authInterceptor', () => {
     ] as const;
   }
 
+  it('sends an ended session to /login with the page to return to', async () => {
+    session.signIn(aUser());
+    await router.navigateByUrl('/?month=2026-11');
+    const result = firstValueFrom(http.get('/api/records'));
+    const failure = expect(result).rejects.toMatchObject({ status: 401 });
+    controller.expectOne('/api/records').flush(...unauthorized('unauthenticated'));
+    await failure;
+    await vi.waitFor(() =>
+      expect(router.url).toBe('/login?expired=1&returnUrl=%2F%3Fmonth%3D2026-11'),
+    );
+  });
+
   it('ends a 401 unauthenticated while signed in at /login, signed out', async () => {
     session.signIn(aUser());
     const result = firstValueFrom(http.get('/api/records'));
     const failure = expect(result).rejects.toMatchObject({ status: 401 });
     controller.expectOne('/api/records').flush(...unauthorized('unauthenticated'));
     await failure;
-    await vi.waitFor(() => expect(router.url).toBe('/login'));
+    await vi.waitFor(() => expect(router.url.startsWith('/login?expired=1')).toBe(true));
     expect(session.state()).toEqual({ kind: 'signed-out' });
   });
 

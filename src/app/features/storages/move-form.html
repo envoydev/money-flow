@@ -24,12 +24,20 @@
       <div class="field">
         <mat-form-field>
           <mat-label>Storage</mat-label>
-          <select matNativeControl id="move-from-storage" [formField]="form.fromStorage">
+          <select
+            matNativeControl
+            id="move-from-storage"
+            [formField]="form.fromStorage"
+            [attr.aria-describedby]="fromStorageName() ? 'move-from-storage-name' : null"
+          >
             @for (storage of storages(); track storage.id) {
               <option [value]="storage.id">{{ storage.name }}</option>
             }
           </select>
         </mat-form-field>
+        @if (fromStorageName(); as name) {
+          <p class="hint" id="move-from-storage-name">{{ name }}</p>
+        }
       </div>
       <div class="field">
         <mat-form-field>
@@ -71,7 +79,13 @@
             id="move-to-storage"
             [formField]="form.toStorage"
             [attr.aria-invalid]="toStorageError() ? 'true' : null"
-            [attr.aria-describedby]="toStorageError() ? 'move-to-storage-error' : null"
+            [attr.aria-describedby]="
+              toStorageError()
+                ? 'move-to-storage-error'
+                : toStorageName()
+                  ? 'move-to-storage-name'
+                  : null
+            "
           >
             @for (storage of storages(); track storage.id) {
               <option [value]="storage.id">{{ storage.name }}</option>
@@ -80,6 +94,8 @@
         </mat-form-field>
         @if (toStorageError(); as text) {
           <p class="field-error" id="move-to-storage-error">{{ text }}</p>
+        } @else if (toStorageName(); as name) {
+          <p class="hint" id="move-to-storage-name">{{ name }}</p>
         }
       </div>
       <div class="field">
@@ -124,6 +140,9 @@
       <p class="form-error" role="alert">{{ text }}</p>
     }
 
-    <button matButton="filled" type="submit" [disabled]="form().submitting()">Move money</button>
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+      Move money
+    </button>
+    <p class="form-status" role="status">{{ status() }}</p>
   </form>
 }

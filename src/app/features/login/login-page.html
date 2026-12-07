@@ -1,5 +1,8 @@
 <section class="login">
-  <h1>Sign in</h1>
+  <h1>Log in</h1>
+  @if (sessionExpired) {
+    <p class="session-ended" role="status">Your session ended - log in again.</p>
+  }
   <form class="login-form" [formRoot]="form">
     <mat-form-field>
       <mat-label>Username</mat-label>
@@ -29,6 +32,8 @@
       <p class="form-error" role="alert">{{ text }}</p>
     }
 
-    <button matButton="filled" type="submit" [disabled]="form().submitting()">Sign in</button>
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+      Log in
+    </button>
   </form>
 </section>

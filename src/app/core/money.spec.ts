@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMinor, parseAmount } from './money';
+import { formatAmount, formatMinor, formatMoney, parseAmount } from './money';
 
 describe('parseAmount', () => {
   it.each([
@@ -42,5 +42,25 @@ describe('formatMinor', () => {
     [7, 3, '0.007'],
   ])('formats %i at exponent %i as %s', (minor, exponent, text) => {
     expect(formatMinor(minor, exponent)).toBe(text);
+  });
+});
+
+describe('formatAmount', () => {
+  it.each([
+    [-2209030, 2, '-22\u00a0090.30'],
+    [122441575, 2, '1\u00a0224\u00a0415.75'],
+    [100000, 2, '1\u00a0000.00'],
+    [99999, 2, '999.99'],
+    [-5, 2, '-0.05'],
+    [1234567, 0, '1\u00a0234\u00a0567'],
+    [7, 3, '0.007'],
+  ])('groups %i at exponent %i as %j', (minor, exponent, text) => {
+    expect(formatAmount(minor, exponent)).toBe(text);
+  });
+});
+
+describe('formatMoney', () => {
+  it('adds the currency code after the grouped amount', () => {
+    expect(formatMoney(122441575, 2, 'USD')).toBe('1\u00a0224\u00a0415.75 USD');
   });
 });

@@ -79,16 +79,30 @@ describe('LoginPage', () => {
         provideRouter([
           { path: '', component: Blank },
           { path: 'login', component: Blank },
+          { path: 'storages', component: Blank },
         ]),
       ],
     });
     httpMock = TestBed.inject(HttpTestingController);
     router = TestBed.inject(Router);
-    await router.navigateByUrl('/login');
+    await open('/login');
+  });
+
+  async function open(url: string) {
+    await router.navigateByUrl(url);
+    fixture?.destroy();
     fixture = TestBed.createComponent(LoginPage);
     host = fixture.nativeElement;
+    document.body.appendChild(host);
     await tick();
-  });
+  }
+
+  afterEach(() => host.remove());
+
+  async function logInAndLand() {
+    await fillAndSubmit();
+    httpMock.expectOne(LOGIN_URL).flush({ user: { id: 1, username: 'anna', name: 'Anna' } });
+  }
 
   afterEach(() => httpMock.verify());
 
@@ -115,17 +129,60 @@ describe('LoginPage', () => {
     expect(control('Password').autocomplete).toBe('current-password');
   });
 
-  it('posts the credentials and disables the button until the response', async () => {
+  it('posts the credentials and marks the button busy, still focusable, until the response', async () => {
     await fillAndSubmit();
     const request = httpMock.expectOne(LOGIN_URL);
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ username: 'anna', password: 'secret-pass' });
-    expect(submitButton().disabled).toBe(true);
+    expect(submitButton().disabled).toBe(false);
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
     request.flush({ user: { id: 1, username: 'anna', name: 'Anna' } });
-    await settled(() => expect(submitButton().disabled).toBe(false));
+    await settled(() => expect(submitButton().getAttribute('aria-disabled')).not.toBe('true'));
   });
 
-  it('ends at the root after a successful sign-in', async () => {
+  it('keeps focus on the Log in button after a refused login', async () => {
+    await type('Username', 'anna');
+    await type('Password', 'secret-pass');
+    submitButton().focus();
+    await submit();
+    httpMock
+      .expectOne(LOGIN_URL)
+      .flush(
+        { error: { code: 'invalid_credentials', message: 'x' } },
+        { status: 401, statusText: 'Unauthorized' },
+      );
+    await settled(() => expect(alertText()).toContain(problemText('invalid_credentials')));
+    expect(document.activeElement).toBe(submitButton());
+    expect(submitButton().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('says the session ended when sent here by an expired session', async () => {
+    await open('/login?expired=1&returnUrl=%2Fstorages');
+    expect(host.querySelector('[role="status"]')?.textContent.trim()).toBe(
+      'Your session ended - log in again.',
+    );
+  });
+
+  it('shows no session line on a plain visit', () => {
+    expect(host.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('returns to the page the session ended on', async () => {
+    await open('/login?expired=1&returnUrl=%2Fstorages');
+    await logInAndLand();
+    await vi.waitFor(() => expect(router.url).toBe('/storages'));
+  });
+
+  it.each(['//evil.example', '/\\evil.example', 'https://evil.example', '/login'])(
+    'lands on the root for the unsafe return address %s',
+    async (returnUrl) => {
+      await open(`/login?returnUrl=${encodeURIComponent(returnUrl)}`);
+      await logInAndLand();
+      await vi.waitFor(() => expect(router.url).toBe('/'));
+    },
+  );
+
+  it('ends at the root after a successful log-in', async () => {
     await fillAndSubmit();
     httpMock.expectOne(LOGIN_URL).flush({ user: { id: 1, username: 'anna', name: 'Anna' } });
     await vi.waitFor(() => expect(router.url).toBe('/'));
@@ -162,7 +219,11 @@ describe('LoginPage', () => {
     await settled(() => expect(alertText()).toContain(problemText('network')));
   });
 
-  it('renders both fields as Material inputs and Sign in as the filled button', async () => {
+  it('reads Log in in the heading', () => {
+    expect(host.querySelector('h1')?.textContent.trim()).toBe('Log in');
+  });
+
+  it('renders both fields as Material inputs and Log in as the filled button', async () => {
     const loader = TestbedHarnessEnvironment.loader(fixture);
     expect(await loader.getAllHarnesses(MatInputHarness)).toHaveLength(2);
     const fields = await loader.getAllHarnesses(MatFormFieldHarness);
@@ -170,7 +231,7 @@ describe('LoginPage', () => {
       'outline',
       'outline',
     ]);
-    const signIn = await loader.getHarness(MatButtonHarness.with({ text: 'Sign in' }));
-    expect(await signIn.getAppearance()).toBe('filled');
+    const logIn = await loader.getHarness(MatButtonHarness.with({ text: 'Log in' }));
+    expect(await logIn.getAppearance()).toBe('filled');
   });
 });

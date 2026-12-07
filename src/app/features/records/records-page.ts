@@ -1,9 +1,13 @@
 import { httpResource } from '@angular/common/http';
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTableModule } from '@angular/material/table';
 import {
   ChangeDetectionStrategy,
   Component,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   linkedSignal,
@@ -13,6 +17,7 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { map } from 'rxjs';
 import { asApiProblem, toApiProblem, problemText } from '../../core/api/api-error';
 import type {
   CurrencyList,
@@ -22,7 +27,7 @@ import type {
   YearTotals,
 } from '../../core/api/api-types';
 import { MONTH_PATTERN, localMonth, monthLabel, shiftMonth } from '../../core/dates';
-import { formatMinor } from '../../core/money';
+import { formatAmount } from '../../core/money';
 import { RecordForm } from './record-form';
 import { RecordList } from './record-list';
 import { PAGE_SIZE, RECORDS_URL, RecordsApi } from './records-api';
@@ -32,6 +37,8 @@ interface MorePages {
   cursor: string | null;
 }
 
+const NARROW_SCREEN = '(max-width: 599.98px)';
+
 const startingPages = (first: RecordPage | undefined): MorePages => ({
   items: [],
   cursor: first?.nextCursor ?? null,
@@ -39,15 +46,24 @@ const startingPages = (first: RecordPage | undefined): MorePages => ({
 
 @Component({
   selector: 'app-records-page',
-  imports: [RecordForm, RecordList, RouterLink, MatButtonModule, MatTableModule],
+  imports: [NgTemplateOutlet, RecordForm, RecordList, RouterLink, MatButtonModule, MatTableModule],
   templateUrl: './records-page.html',
   styleUrl: './records-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RecordsPage {
   readonly #api = inject(RecordsApi);
+  readonly #injector = inject(Injector);
   readonly #query = toSignal(inject(ActivatedRoute).queryParamMap);
   private readonly historyHeading = viewChild<ElementRef<HTMLElement>>('historyHeading');
+
+  // The totals move, not the form: they hold no state, so a phone rotation keeps typed input.
+  protected readonly narrow = toSignal(
+    inject(BreakpointObserver)
+      .observe(NARROW_SCREEN)
+      .pipe(map((state) => state.matches)),
+    { initialValue: false },
+  );
 
   protected readonly month = computed(() => {
     const value = this.#query()?.get('month');
@@ -72,6 +88,12 @@ export class RecordsPage {
   readonly #more = linkedSignal<RecordPage | undefined, MorePages>({
     source: () => (this.first.hasValue() ? this.first.value() : undefined),
     computation: startingPages,
+  });
+
+  // Moves only on a successful load, so a failed reload leaves the form's alert in place.
+  protected readonly listVersion = linkedSignal<RecordPage | undefined, RecordPage | undefined>({
+    source: () => (this.first.hasValue() ? this.first.value() : undefined),
+    computation: (next, previous) => next ?? previous?.value,
   });
 
   protected readonly loadingMore = signal(false);
@@ -109,7 +131,7 @@ export class RecordsPage {
     if (!this.totals.hasValue()) return [];
     const found = this.totals.value().months.find((m) => m.month === this.month());
     const format = (minor: number, currency: string) =>
-      formatMinor(minor, this.exponents().get(currency) ?? 0);
+      formatAmount(minor, this.exponents().get(currency) ?? 0);
     return (found?.totals ?? []).map((t) => ({
       currency: t.currency,
       income: format(t.incomeMinor, t.currency),
@@ -162,7 +184,7 @@ export class RecordsPage {
   protected async loadMore(): Promise<void> {
     const cursor = this.cursor();
     const month = this.month();
-    if (cursor === null || this.loadingMore()) return;
+    if (cursor === null || this.loadingMore() || this.first.isLoading()) return;
     this.loadingMore.set(true);
     this.actionError.set('');
     try {
@@ -173,6 +195,12 @@ export class RecordsPage {
         items: [...more.items, ...next.items],
         cursor: next.nextCursor,
       }));
+      // The last page takes the focused Load more button away.
+      if (next.nextCursor === null) {
+        afterNextRender(() => this.historyHeading()?.nativeElement.focus(), {
+          injector: this.#injector,
+        });
+      }
     } catch (error) {
       this.actionError.set(problemText(asApiProblem(error).code));
     } finally {

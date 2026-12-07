@@ -17,6 +17,7 @@
 
 .field-date,
 .form-error,
+.form-status,
 button[type='submit'] {
   grid-column: 1 / -1;
 }
@@ -36,6 +37,7 @@ button[type='submit'] {
 }
 
 .empty,
+.form-status,
 .hint {
   margin: 0;
 }

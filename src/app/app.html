@@ -32,5 +32,14 @@
   <p class="alert" role="alert">Log out failed - try again</p>
 }
 <main class="content">
+  @if (checkingSession()) {
+    <div class="loading" role="status">
+      <mat-progress-bar mode="indeterminate" aria-hidden="true" />
+      <p>Loading...</p>
+    </div>
+  }
   <router-outlet />
+  @if (user()) {
+    <button class="back-to-top" matButton type="button" (click)="backToTop()">Back to top</button>
+  }
 </main>

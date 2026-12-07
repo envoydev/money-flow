@@ -71,7 +71,7 @@
           matNativeControl
           id="record-storage"
           [formField]="form.storageId"
-          [attr.aria-describedby]="noStorageChosen() ? 'record-storage-hint' : null"
+          [attr.aria-describedby]="storageDescribedBy()"
         >
           <option value="">No storage</option>
           @for (storage of storages(); track storage.id) {
@@ -81,6 +81,8 @@
       </mat-form-field>
       @if (noStorageChosen()) {
         <p class="hint" id="record-storage-hint">No storage - no balance changes.</p>
+      } @else if (longStorageName(); as name) {
+        <p class="hint" id="record-storage-name">{{ name }}</p>
       }
     </div>
   } @else if (isTransfer()) {
@@ -109,5 +111,7 @@
     <p class="form-error" role="alert">{{ text }}</p>
   }
 
-  <button matButton="filled" type="submit" [disabled]="form().submitting()">Add record</button>
+  <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+    Add record
+  </button>
 </form>

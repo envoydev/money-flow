@@ -1,4 +1,4 @@
-import { localMonth, localToday, monthLabel, shiftMonth } from './dates';
+import { formatDay, formatPeriod, localMonth, localToday, monthLabel, shiftMonth } from './dates';
 
 describe('dates', () => {
   afterEach(() => vi.useRealTimers());
@@ -21,5 +21,17 @@ describe('dates', () => {
 
   it('names a month in English', () => {
     expect(monthLabel('2026-04')).toBe('April 2026');
+  });
+
+  it.each([
+    ['2026-12-07', '7 Dec 2026'],
+    ['2026-01-31', '31 Jan 2026'],
+    ['1999-05-01', '1 May 1999'],
+  ])('formats the day %s as %s', (day, expected) => {
+    expect(formatDay(day)).toBe(expected);
+  });
+
+  it('formats a period as two days', () => {
+    expect(formatPeriod('2026-12-01', '2026-12-31')).toBe('1 Dec 2026 - 31 Dec 2026');
   });
 });

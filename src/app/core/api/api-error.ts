@@ -11,7 +11,7 @@ export interface ApiProblem {
 const PROBLEM_TEXT: Record<ApiProblemCode, string> = {
   validation_failed: 'Some of the entered values are not valid.',
   invalid_credentials: 'The username or password is wrong.',
-  unauthenticated: 'Your session has ended. Sign in again.',
+  unauthenticated: 'Your session has ended. Log in again.',
   csrf_failed: 'The request was rejected. Reload the page and try again.',
   not_found: 'That record no longer exists.',
   conflict: 'That clashes with something already saved.',

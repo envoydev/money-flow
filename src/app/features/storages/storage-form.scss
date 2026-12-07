@@ -20,6 +20,7 @@ mat-form-field {
 
 .openings,
 .form-error,
+.form-status,
 button[type='submit'] {
   grid-column: 1 / -1;
 }
@@ -50,6 +51,7 @@ button[type='submit'] {
   justify-self: start;
 }
 
+.form-status,
 .hint {
   margin: 0;
   color: var(--color-text-muted);

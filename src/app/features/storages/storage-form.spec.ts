@@ -21,6 +21,7 @@ describe('StorageForm', () => {
     created = [];
     fixture.componentInstance.created.subscribe((s) => created.push(s));
     host = fixture.nativeElement;
+    document.body.appendChild(host);
     await tick();
   }
 
@@ -75,14 +76,130 @@ describe('StorageForm', () => {
 
   const text = () => host.textContent;
 
+  let scrolled: Element[];
+
   beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     httpMock = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => httpMock.verify());
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    host.remove();
+    httpMock.verify();
+  });
+
+  const submitButton = () => button('Add storage');
+  const alertText = () => host.querySelector('[role="alert"]')?.textContent.trim();
+  const statusText = () => host.querySelector('[role="status"]')?.textContent.trim();
+
+  async function duplicateName() {
+    await type('storage-name', 'Bank');
+    await submit();
+    httpMock
+      .expectOne('/api/storages')
+      .flush(
+        { error: { code: 'conflict', message: 'A storage with this name already exists.' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alertText()).toBe('A storage with this name already exists.');
+    });
+  }
+
+  it('moves focus to the name after an empty submit', async () => {
+    await create();
+    submitButton().focus();
+    await submit();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('storage-name'));
+    httpMock.expectNone('/api/storages');
+  });
+
+  it('keeps Add storage focusable but marked busy while the create is pending', async () => {
+    await create();
+    await type('storage-name', 'Bank');
+    submitButton().focus();
+    await submit();
+    expect(submitButton().disabled).toBe(false);
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(submitButton());
+    httpMock.expectOne('/api/storages').flush(aStorage(), { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+  });
+
+  it('clears the duplicate-name alert once the storage list reloads', async () => {
+    await create();
+    fixture.componentRef.setInput('listVersion', []);
+    await tick();
+    await duplicateName();
+    fixture.componentRef.setInput('listVersion', []);
+    await tick();
+    expect(alertText()).toBeUndefined();
+  });
+
+  it('clears the duplicate-name alert once the name changes', async () => {
+    await create();
+    await duplicateName();
+    await type('storage-name', 'Bank 2');
+    expect(alertText()).toBeUndefined();
+  });
+
+  it('opens a new line in a currency the household already holds', async () => {
+    await create();
+    fixture.componentRef.setInput('usedCurrencies', ['UAH', 'USD']);
+    await tick();
+    await click('Add opening amount');
+    expect(byId<HTMLSelectElement>('opening-currency-0').value).toBe('UAH');
+    await click('Add opening amount');
+    expect(byId<HTMLSelectElement>('opening-currency-1').value).toBe('USD');
+  });
+
+  it('says Storage added. under its own button and drops it once the name changes', async () => {
+    await create();
+    await type('storage-name', 'Bank');
+    await submit();
+    httpMock.expectOne('/api/storages').flush(aStorage(), { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(statusText()).toBe('Storage added.');
+    });
+    await type('storage-name', 'Wallet');
+    expect(statusText() ?? '').toBe('');
+  });
+
+  it('scrolls Storage added. into view, so a phone shows it under the button', async () => {
+    await create();
+    await type('storage-name', 'Bank');
+    await submit();
+    httpMock.expectOne('/api/storages').flush(aStorage(), { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(scrolled).toEqual([host.querySelector('[role="status"]')]);
+    });
+  });
+
+  it('keeps Connection lost after the storage list reloads', async () => {
+    await create();
+    fixture.componentRef.setInput('listVersion', []);
+    await tick();
+    await type('storage-name', 'Bank');
+    await submit();
+    httpMock.expectOne('/api/storages').error(new ProgressEvent('error'), { status: 0 });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alertText()).toContain('Connection lost');
+    });
+    fixture.componentRef.setInput('listVersion', []);
+    await tick();
+    expect(alertText()).toContain('Connection lost');
+  });
 
   it('sends the name, the kind and each opening in minor units', async () => {
     await create();

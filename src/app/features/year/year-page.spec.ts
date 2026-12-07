@@ -79,16 +79,16 @@ describe('YearPage', () => {
     const months = Array.from(root().querySelectorAll('.months > li'));
     expect(months).toHaveLength(12);
     expect(months[2]?.textContent).toContain('March 2026');
-    expect(months[2]?.textContent).toContain('UAH in 1000.00 out 250.00');
-    expect(months[2]?.textContent).toContain('JPY in 0 out 700');
+    expect(months[2]?.textContent).toContain('UAH Income 1\u00a0000.00 Spend 250.00');
+    expect(months[2]?.textContent).toContain('JPY Income 0 Spend 700');
     expect(months[0]?.textContent).toContain('No records');
   });
 
   it('shows the year totals per currency', async () => {
     await open('/year?year=2026', '/api/totals?year=2026');
     const total = root().querySelector('.year-total')?.textContent ?? '';
-    expect(total).toContain('UAH in 1000.00 out 250.00 net 750.00');
-    expect(total).toContain('JPY in 0 out 700 net -700');
+    expect(total).toContain('UAH Income 1\u00a0000.00 Spend 250.00 Net 750.00');
+    expect(total).toContain('JPY Income 0 Spend 700 Net -700');
   });
 
   it('links each month to its records', async () => {

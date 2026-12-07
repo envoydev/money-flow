@@ -1,4 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
+import { BreakpointObserver, type BreakpointState } from '@angular/cdk/layout';
+import { BehaviorSubject } from 'rxjs';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatTableHarness } from '@angular/material/table/testing';
@@ -35,6 +37,9 @@ const YEAR: YearTotals = {
 describe('RecordsPage', () => {
   let harness: RouterTestingHarness;
   let http: HttpTestingController;
+  let narrow: BehaviorSubject<BreakpointState>;
+
+  const setNarrow = (matches: boolean) => narrow.next({ matches, breakpoints: {} });
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
   const text = (): string => root().textContent;
@@ -104,11 +109,13 @@ describe('RecordsPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 4, 10, 12, 0));
+    narrow = new BehaviorSubject<BreakpointState>({ matches: false, breakpoints: {} });
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([{ path: '', component: RecordsPage }]),
+        { provide: BreakpointObserver, useValue: { observe: () => narrow } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -125,7 +132,7 @@ describe('RecordsPage', () => {
       expect(text()).toContain('March 2026');
       const totals = root().querySelector('.totals');
       expect(totals?.textContent).toContain('UAH');
-      expect(totals?.textContent).toContain('1000.00');
+      expect(totals?.textContent).toContain('1\u00a0000.00');
       expect(totals?.textContent).toContain('250.00');
       expect(totals?.textContent).toContain('750.00');
       expect(totals?.textContent).toContain('-12.50');
@@ -186,6 +193,30 @@ describe('RecordsPage', () => {
       expect(text()).toContain('December 2025');
     });
 
+    it('keeps Load more focusable and marked busy while the next page loads', async () => {
+      await open('/?month=2026-03', page([aRecord({ id: 1 })], 'c1'));
+      const more = button(/Load more/);
+      more.focus();
+      more.click();
+      await settle();
+      expect(more.disabled).toBe(false);
+      expect(more.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(more);
+      getOne('/api/records?limit=50&cursor=c1&month=2026-03').flush(page([]));
+      await settle();
+    });
+
+    it('sends no Load more request while the month reloads', async () => {
+      await open('/?month=2026-03', page([aRecord({ id: 1 })], 'c1'));
+      component(RecordForm).reloadRequested.emit();
+      TestBed.tick();
+      harness.fixture.detectChanges();
+      button(/Load more/).click();
+      TestBed.tick();
+      http.expectNone('/api/records?limit=50&cursor=c1&month=2026-03');
+      await flushMonthReload(page([aRecord({ id: 1 })], 'c1'));
+    });
+
     it('passes the month to Load more with the cursor', async () => {
       await open('/?month=2026-03', page([aRecord({ id: 1, label: 'Coffee' })], 'c1'));
       button(/Load more/).click();
@@ -195,6 +226,30 @@ describe('RecordsPage', () => {
       await settle();
       expect(root().querySelectorAll('app-record-list li')).toHaveLength(2);
       expect(text()).not.toContain('Load more');
+    });
+
+    it('moves focus to the History heading when the last page takes Load more away', async () => {
+      await open('/?month=2026-03', page([aRecord({ id: 1 })], 'c1'));
+      const more = button(/Load more/);
+      more.focus();
+      more.click();
+      getOne('/api/records?limit=50&cursor=c1&month=2026-03').flush(page([aRecord({ id: 2 })]));
+      await settle();
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(root().querySelector('#history-heading')),
+      );
+    });
+
+    it('keeps focus on Load more while more pages remain', async () => {
+      await open('/?month=2026-03', page([aRecord({ id: 1 })], 'c1'));
+      const more = button(/Load more/);
+      more.focus();
+      more.click();
+      getOne('/api/records?limit=50&cursor=c1&month=2026-03').flush(
+        page([aRecord({ id: 2 })], 'c2'),
+      );
+      await settle();
+      expect(document.activeElement).toBe(button(/Load more/));
     });
 
     it('requests the totals again after a record is added', async () => {
@@ -218,6 +273,64 @@ describe('RecordsPage', () => {
       await open('/?month=2026-03', page([aRecord({ id: 1, storageId: 2 })]));
       expect(component(RecordForm).storages()).toEqual([aStorage({ id: 2, name: 'Bank' })]);
       expect(root().querySelector('app-record-list .storage')?.textContent).toContain('Bank');
+    });
+  });
+
+  describe('the layout by screen width', () => {
+    const before = (first: string, second: string) => {
+      const a = root().querySelector(first);
+      const b = root().querySelector(second);
+      if (!a || !b) throw new Error(`missing ${first} or ${second}`);
+      return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+
+    it('puts Add a record before the totals on a narrow screen', async () => {
+      setNarrow(true);
+      await open();
+      expect(before('#add-heading', '#totals-heading')).toBe(true);
+    });
+
+    it('puts the totals before Add a record on a wide screen', async () => {
+      await open();
+      expect(before('#totals-heading', '#add-heading')).toBe(true);
+    });
+
+    it('keeps the same form, and what was typed, when the screen turns wide', async () => {
+      setNarrow(true);
+      await open();
+      const form = root().querySelector('app-record-form');
+      setNarrow(false);
+      await settle();
+      expect(root().querySelector('app-record-form')).toBe(form);
+      expect(before('#totals-heading', '#add-heading')).toBe(true);
+    });
+
+    it('lets the totals table scroll sideways on its own', async () => {
+      await open();
+      expect(root().querySelector('.table-scroll table')).not.toBeNull();
+    });
+  });
+
+  describe('the list version the form clears its alert on', () => {
+    it('stays on the last loaded page when a reload fails and moves on a good one', async () => {
+      const first = page([aRecord({ id: 1 })]);
+      await open('/?month=2026-03', first);
+      expect(component(RecordForm).listVersion()).toEqual(first);
+      const loaded = component(RecordForm).listVersion();
+
+      component(RecordForm).reloadRequested.emit();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        getOne(MARCH_URL).error(new ProgressEvent('error'));
+      });
+      await flushWhenAsked(TOTALS_URL, YEAR);
+      expect(component(RecordForm).listVersion()).toBe(loaded);
+
+      component(RecordForm).reloadRequested.emit();
+      const next = page([aRecord({ id: 2 })]);
+      await flushMonthReload(next);
+      expect(component(RecordForm).listVersion()).toEqual(next);
+      expect(component(RecordForm).listVersion()).not.toBe(loaded);
     });
   });
 
@@ -348,7 +461,7 @@ describe('RecordsPage', () => {
     const table = await loader.getHarness(MatTableHarness.with({ ancestor: '.totals' }));
     const rows = await table.getRows();
     expect(await Promise.all(rows.map(async (row) => (await row.host()).text()))).toEqual([
-      'UAH1000.00250.00750.00',
+      'UAH1\u00a0000.00250.00750.00',
       'USD0.0012.50-12.50',
     ]);
     const bar = await loader.getAllHarnesses(MatButtonHarness.with({ ancestor: '.month-bar' }));

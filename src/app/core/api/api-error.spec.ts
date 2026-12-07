@@ -95,4 +95,8 @@ describe('problemText', () => {
       expect(problemText(code).length).toBeGreaterThan(0);
     }
   });
+
+  it('asks to log in again when the session has ended', () => {
+    expect(problemText('unauthenticated')).toBe('Your session has ended. Log in again.');
+  });
 });

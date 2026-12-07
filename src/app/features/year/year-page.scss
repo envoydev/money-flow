@@ -31,6 +31,13 @@ h3 {
   font: var(--mat-sys-title-medium);
 }
 
+/* WCAG 2.5.8: a pointer target at least 24 px high. */
+.month-link {
+  display: inline-block;
+  min-block-size: 24px;
+  padding-block: 0.125rem;
+}
+
 .year-bar {
   display: flex;
   flex-wrap: wrap;

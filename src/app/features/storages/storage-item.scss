@@ -62,3 +62,15 @@ mat-form-field {
   content: 'Error: ';
   font-weight: 600;
 }
+
+.status {
+  font: var(--mat-sys-body-medium);
+}
+
+.status:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

@@ -29,3 +29,8 @@ h1 {
   content: 'Error: ';
   font-weight: 600;
 }
+
+.session-ended {
+  margin: 0 0 1rem;
+  font: var(--mat-sys-body-medium);
+}

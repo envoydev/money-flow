@@ -22,6 +22,7 @@ describe('StorageItem', () => {
   let fixture: ComponentFixture<StorageItem>;
   let http: HttpTestingController;
   let changed: string[];
+  let listChanged: string[];
   let reloads: number;
 
   const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
@@ -63,8 +64,10 @@ describe('StorageItem', () => {
     fixture = TestBed.createComponent(StorageItem);
     fixture.componentRef.setInput('storage', BANK);
     changed = [];
+    listChanged = [];
     reloads = 0;
     fixture.componentInstance.changed.subscribe((notice) => changed.push(notice));
+    fixture.componentInstance.listChanged.subscribe((notice) => listChanged.push(notice));
     fixture.componentInstance.reloadRequested.subscribe(() => reloads++);
     await settle();
   });
@@ -99,6 +102,68 @@ describe('StorageItem', () => {
     expect(req.request.body).toEqual({ name: 'Main bank' });
     req.flush(null, { status: 204, statusText: 'No Content' });
     await vi.waitFor(() => expect(changed).toEqual(['Storage renamed.']));
+    expect(listChanged).toEqual([]);
+  });
+
+  it('says Storage renamed. on the card and puts focus back on Rename', async () => {
+    await click('Rename');
+    await typeName('Main bank');
+    await click('Save');
+    http.expectOne('/api/storages/7').flush(null, { status: 204, statusText: 'No Content' });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(root().querySelector('[role="status"]')?.textContent.trim()).toBe('Storage renamed.');
+      expect(document.activeElement).toBe(button('Rename'));
+    });
+  });
+
+  it('drops the rename status once the next action starts', async () => {
+    await click('Rename');
+    await typeName('Main bank');
+    await click('Save');
+    http.expectOne('/api/storages/7').flush(null, { status: 204, statusText: 'No Content' });
+    await vi.waitFor(() => expect(changed).toHaveLength(1));
+    await settle();
+    await click('Delete');
+    expect(root().querySelector('[role="status"]')?.textContent.trim() ?? '').toBe('');
+  });
+
+  it('moves focus to the name after an empty rename', async () => {
+    await click('Rename');
+    await typeName('');
+    button('Save').focus();
+    await click('Save');
+    await vi.waitFor(() => expect(document.activeElement).toBe(nameInput()));
+    http.expectNone('/api/storages/7');
+  });
+
+  it('keeps focus on Archive after the connection drops, no longer marked busy', async () => {
+    const archive = button('Archive');
+    archive.focus();
+    await click('Archive');
+    expect(archive.disabled).toBe(false);
+    expect(archive.getAttribute('aria-disabled')).toBe('true');
+    http.expectOne('/api/storages/7').error(new ProgressEvent('error'));
+    await vi.waitFor(async () => {
+      await settle();
+      expect(root().querySelector('[role="alert"]')?.textContent).toContain('Connection lost');
+    });
+    expect(document.activeElement).toBe(archive);
+    expect(archive.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('clears its alert once the storage list reloads', async () => {
+    fixture.componentRef.setInput('listVersion', { items: [] });
+    await settle();
+    await click('Archive');
+    http.expectOne('/api/storages/7').error(new ProgressEvent('error'));
+    await vi.waitFor(async () => {
+      await settle();
+      expect(root().querySelector('[role="alert"]')).not.toBeNull();
+    });
+    fixture.componentRef.setInput('listVersion', { items: [] });
+    await settle();
+    expect(root().querySelector('[role="alert"]')).toBeNull();
   });
 
   it('asks for a name and sends nothing when the name is blank', async () => {
@@ -143,7 +208,8 @@ describe('StorageItem', () => {
     const req = http.expectOne('/api/storages/7');
     expect(req.request.body).toEqual({ archived: true });
     req.flush(null, { status: 204, statusText: 'No Content' });
-    await vi.waitFor(() => expect(changed).toEqual(['Storage archived.']));
+    await vi.waitFor(() => expect(listChanged).toEqual(['Storage archived.']));
+    expect(changed).toEqual([]);
   });
 
   it('offers Restore instead of Archive for an archived storage', async () => {
@@ -154,7 +220,7 @@ describe('StorageItem', () => {
     const req = http.expectOne('/api/storages/7');
     expect(req.request.body).toEqual({ archived: false });
     req.flush(null, { status: 204, statusText: 'No Content' });
-    await vi.waitFor(() => expect(changed).toEqual(['Storage restored.']));
+    await vi.waitFor(() => expect(listChanged).toEqual(['Storage restored.']));
   });
 
   it('asks before it deletes, then deletes and reports the change', async () => {
@@ -165,7 +231,7 @@ describe('StorageItem', () => {
     const req = http.expectOne('/api/storages/7');
     expect(req.request.method).toBe('DELETE');
     req.flush(null, { status: 204, statusText: 'No Content' });
-    await vi.waitFor(() => expect(changed).toEqual(['Storage deleted.']));
+    await vi.waitFor(() => expect(listChanged).toEqual(['Storage deleted.']));
   });
 
   it('keeps the storage on Cancel', async () => {
@@ -189,11 +255,11 @@ describe('StorageItem', () => {
     );
     await vi.waitFor(async () => {
       await settle();
-      expect(root().querySelector('[role="alert"]')?.textContent).toContain(
-        'Records still use this storage. Delete them first.',
+      expect(root().querySelector('[role="alert"]')?.textContent.trim()).toBe(
+        'Records still use this storage. Archive it to hide it and keep its history.',
       );
     });
-    expect(changed).toEqual([]);
+    expect(listChanged).toEqual([]);
     expect(() => button('Yes, delete')).toThrow();
     expect(button('Archive')).toBeTruthy();
   });

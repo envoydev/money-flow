@@ -20,8 +20,18 @@
           <p class="field-error" [id]="'storage-name-error-' + row.id">{{ text }}</p>
         }
         <div class="actions">
-          <button matButton="filled" type="submit" [disabled]="busy()">Save</button>
-          <button matButton type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+          <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
+            Save
+          </button>
+          <button
+            matButton
+            type="button"
+            disabledInteractive
+            [disabled]="busy()"
+            (click)="cancel()"
+          >
+            Cancel
+          </button>
         </div>
       </form>
     } @else {
@@ -45,6 +55,7 @@
           matButton="outlined"
           type="button"
           [attr.aria-label]="'Yes, delete ' + row.name"
+          disabledInteractive
           [disabled]="busy()"
           (click)="onDelete()"
         >
@@ -54,6 +65,7 @@
           matButton
           type="button"
           [attr.aria-label]="'Cancel deleting ' + row.name"
+          disabledInteractive
           [disabled]="busy()"
           (click)="cancel()"
         >
@@ -75,6 +87,7 @@
           matButton
           type="button"
           [attr.aria-label]="(row.archived ? 'Restore ' : 'Archive ') + row.name"
+          disabledInteractive
           [disabled]="busy()"
           (click)="onArchive()"
         >
@@ -91,6 +104,7 @@
         </button>
       </div>
     }
+    <p role="status" class="status">{{ status() }}</p>
     @if (problemText(); as text) {
       <p role="alert" class="problem">{{ text }}</p>
     }

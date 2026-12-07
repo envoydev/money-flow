@@ -16,8 +16,11 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
         toApiProblem(error).code === 'unauthenticated' &&
         session.state().kind === 'signed-in';
       if (endsSession) {
+        const returnUrl = router.url;
         session.signOut();
-        void router.navigateByUrl('/login');
+        void router.navigateByUrl(
+          router.createUrlTree(['/login'], { queryParams: { expired: 1, returnUrl } }),
+        );
       }
       return throwError(() => error);
     }),

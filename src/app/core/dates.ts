@@ -13,7 +13,11 @@ const MONTH_NAMES = [
   'December',
 ] as const;
 
+const MONTH_SHORT_NAMES = MONTH_NAMES.map((name) => name.slice(0, 3));
+
 export const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+const DAY_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 function pad(value: number, width: number): string {
   return String(value).padStart(width, '0');
@@ -43,4 +47,14 @@ export function shiftMonth(month: string, by: number): string {
 export function monthLabel(month: string): string {
   const parts = split(month);
   return `${MONTH_NAMES[parts.month - 1] ?? ''} ${parts.year}`;
+}
+
+export function formatDay(day: string): string {
+  const match = DAY_PATTERN.exec(day);
+  if (!match) throw new Error(`not a day: ${day}`);
+  return `${Number(match[3])} ${MONTH_SHORT_NAMES[Number(match[2]) - 1] ?? ''} ${match[1]}`;
+}
+
+export function formatPeriod(start: string, end: string): string {
+  return `${formatDay(start)} - ${formatDay(end)}`;
 }

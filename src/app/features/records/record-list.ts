@@ -14,7 +14,8 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import type { MoneyRecord } from '../../core/api/api-types';
 import { DIRECTION_LABELS } from './directions';
-import { formatMinor } from '../../core/money';
+import { formatDay, formatPeriod } from '../../core/dates';
+import { formatAmount } from '../../core/money';
 
 interface RecordRow {
   id: number;
@@ -28,8 +29,9 @@ interface RecordRow {
 }
 
 function directionText(record: MoneyRecord): string {
-  if (record.moveId === null) return DIRECTION_LABELS[record.direction];
-  return record.amountMinor < 0 ? 'Move out' : 'Move in';
+  if (record.moveId !== null) return record.amountMinor < 0 ? 'Move out' : 'Move in';
+  const label = DIRECTION_LABELS[record.direction];
+  return record.amountMinor < 0 ? `${label} (money back)` : label;
 }
 
 @Component({
@@ -60,8 +62,11 @@ export class RecordList {
       const minor =
         exponent === undefined
           ? String(record.amountMinor)
-          : formatMinor(record.amountMinor, exponent);
-      const when = record.occurredOn ?? `${record.periodStart} - ${record.periodEnd}`;
+          : formatAmount(record.amountMinor, exponent);
+      const when =
+        record.occurredOn === null
+          ? formatPeriod(record.periodStart, record.periodEnd)
+          : formatDay(record.occurredOn);
       const direction = directionText(record);
       const amount = `${minor} ${record.currency}`;
       return {

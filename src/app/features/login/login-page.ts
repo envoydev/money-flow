@@ -3,7 +3,7 @@ import { FormField, FormRoot, form, maxLength, required } from '@angular/forms/s
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { AuthService } from '../../core/auth/auth';
@@ -17,6 +17,16 @@ const MAX_USERNAME_LENGTH = 64;
 const MAX_PASSWORD_LENGTH = 256;
 
 const INVALID_SUBMIT_TEXT = 'Enter your username and password.';
+const HOME_URL = '/';
+const LOGIN_PATH = '/login';
+
+// Only a path inside this app: '//host' and '/\\host' are read by browsers as another site.
+function safeReturnUrl(value: string | null): string {
+  if (value === null || !value.startsWith('/')) return HOME_URL;
+  if (value.startsWith('//') || value.startsWith('/\\')) return HOME_URL;
+  const path = value.split(/[?#]/, 1)[0];
+  return path === LOGIN_PATH ? HOME_URL : value;
+}
 
 @Component({
   selector: 'app-login-page',
@@ -29,6 +39,10 @@ const INVALID_SUBMIT_TEXT = 'Enter your username and password.';
 export class LoginPage {
   readonly #auth = inject(AuthService);
   readonly #router = inject(Router);
+  readonly #query = inject(ActivatedRoute).snapshot.queryParamMap;
+  readonly #returnUrl = safeReturnUrl(this.#query.get('returnUrl'));
+
+  protected readonly sessionExpired = this.#query.get('expired') === '1';
 
   readonly #model = signal<LoginModel>({ username: '', password: '' });
   readonly #problem = signal<ApiProblem | undefined>(undefined);
@@ -55,7 +69,7 @@ export class LoginPage {
             this.#model.update((m) => ({ ...m, password: '' }));
             return;
           }
-          await this.#router.navigateByUrl('/');
+          await this.#router.navigateByUrl(this.#returnUrl);
         },
         onInvalid: () => {
           this.#problem.set(undefined);

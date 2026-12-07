@@ -56,3 +56,13 @@
 .content {
   padding: 1.5rem;
 }
+
+.loading p {
+  margin: 0.5rem 0 0;
+  font: var(--mat-sys-body-medium);
+}
+
+.back-to-top {
+  display: block;
+  margin-block-start: 2rem;
+}

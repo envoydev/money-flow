@@ -64,6 +64,10 @@ p {
   }
 }
 
+.table-scroll {
+  overflow-x: auto;
+}
+
 .totals table {
   inline-size: 100%;
   font-variant-numeric: tabular-nums;

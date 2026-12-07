@@ -47,3 +47,22 @@ export function amountErrorText(text: string, exponent: number): string | undefi
     ? 'This currency has no decimals - enter a whole number.'
     : `Use at most ${exponent} decimal place${exponent === 1 ? '' : 's'}.`;
 }
+
+const GROUP_SEPARATOR = '\u00a0';
+const GROUP_SIZE = 3;
+
+export function formatAmount(minor: number, exponent: number): string {
+  const plain = formatMinor(minor, exponent);
+  const sign = plain.startsWith('-') ? '-' : '';
+  const [whole = '', fraction] = plain.slice(sign.length).split('.');
+  const groups: string[] = [];
+  for (let end = whole.length; end > 0; end -= GROUP_SIZE) {
+    groups.unshift(whole.slice(Math.max(0, end - GROUP_SIZE), end));
+  }
+  const grouped = sign + groups.join(GROUP_SEPARATOR);
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+}
+
+export function formatMoney(minor: number, exponent: number, code: string): string {
+  return `${formatAmount(minor, exponent)} ${code}`;
+}
