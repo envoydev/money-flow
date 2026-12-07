@@ -155,6 +155,34 @@ describe('GET /api/auth/me', () => {
     expect(cookie(res, 'XSRF-TOKEN')?.maxAge).toBe(0);
   });
 
+  it('renews a session used a day or more after its last renewal to 30 days', async () => {
+    const { token, xsrf } = await session();
+    await pool.query("UPDATE sessions SET expires_at = now() + interval '28 days'");
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      cookies: { mf_session: token, 'XSRF-TOKEN': xsrf },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(cookie(res, 'mf_session')).toMatchObject({ value: token, maxAge: 2592000 });
+    expect(cookie(res, 'XSRF-TOKEN')).toMatchObject({ value: xsrf, maxAge: 2592000 });
+    const { rows } = await pool.query<{ days: number }>(
+      'SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int AS days FROM sessions',
+    );
+    expect(rows[0]?.days).toBe(30);
+  });
+
+  it('leaves a session renewed less than a day ago as it is', async () => {
+    const { token, xsrf } = await session();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      cookies: { mf_session: token, 'XSRF-TOKEN': xsrf },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(cookie(res, 'mf_session')).toBeUndefined();
+  });
+
   it('mints a new XSRF token when the cookie is gone, and logout accepts it', async () => {
     const { token } = await session();
     const me = await app.inject({

@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
+// A used session slides back to SESSION_SECONDS at most once a day, not on every request.
+const RENEW_AFTER_SECONDS = 24 * 60 * 60;
 
 export interface AuthUser {
   readonly id: number;
@@ -17,6 +19,7 @@ export interface ActiveSession {
   readonly sessionId: number;
   readonly user: AuthUser;
   readonly xsrfHash: Buffer;
+  readonly renewDue: boolean;
 }
 
 export interface IssuedSession {
@@ -67,23 +70,34 @@ export async function findActiveSession(
   const { rows } = await pool.query<{
     session_id: number;
     xsrf_hash: Buffer;
+    renew_due: boolean;
     id: number;
     username: string;
     name: string;
   }>(
-    `SELECT s.id AS session_id, s.xsrf_hash, u.id, u.username, u.name
+    `SELECT s.id AS session_id, s.xsrf_hash,
+            s.expires_at < now() + make_interval(secs => $2) AS renew_due,
+            u.id, u.username, u.name
        FROM sessions AS s
        JOIN users AS u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now()`,
-    [sha256(token)],
+    [sha256(token), SESSION_SECONDS - RENEW_AFTER_SECONDS],
   );
   const row = rows[0];
   if (!row) return null;
   return {
     sessionId: row.session_id,
     xsrfHash: row.xsrf_hash,
+    renewDue: row.renew_due,
     user: { id: row.id, username: row.username, name: row.name },
   };
+}
+
+export async function renewSession(pool: pg.Pool, sessionId: number): Promise<void> {
+  await pool.query(
+    'UPDATE sessions SET expires_at = now() + make_interval(secs => $2) WHERE id = $1',
+    [sessionId, SESSION_SECONDS],
+  );
 }
 
 export async function replaceXsrf(pool: pg.Pool, sessionId: number): Promise<string> {

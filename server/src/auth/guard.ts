@@ -7,6 +7,7 @@ import {
   type IssuedSession,
   SESSION_SECONDS,
   findActiveSession,
+  renewSession,
   sha256,
 } from './sessions.ts';
 
@@ -91,6 +92,17 @@ export function createGuard(pool: pg.Pool): onRequestAsyncHookHandler {
             'The request could not be verified. Reload the page and try again.',
           ),
         );
+    }
+    if (session.renewDue && token) {
+      await renewSession(pool, session.sessionId);
+      reply.setCookie(SESSION_COOKIE, token, {
+        ...SESSION_COOKIE_OPTIONS,
+        maxAge: SESSION_SECONDS,
+      });
+      const xsrf = request.cookies[XSRF_COOKIE];
+      if (typeof xsrf === 'string' && xsrfMatches(xsrf, session.xsrfHash)) {
+        setXsrfCookie(reply, xsrf);
+      }
     }
     return undefined;
   };
