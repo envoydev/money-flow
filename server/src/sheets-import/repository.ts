@@ -14,7 +14,7 @@ export type ImportResult =
   | { readonly kind: 'claimed' }
   | { readonly kind: 'loaded'; readonly counts: ImportCounts };
 
-function minorUnits(
+export function minorUnits(
   exponents: ReadonlyMap<string, number>,
   where: string,
   amount: string,
@@ -96,13 +96,14 @@ async function load(
     ...extraction.balances.map((b) => ({ id: b.id, source: b.source, kind: 'balance' })),
   ];
   const { rows: cellRows } = await client.query<{ id: number; extract_id: string }>(
-    `INSERT INTO source_cells (source_file_id, sheet, cell_range, extract_id, kind)
-     SELECT * FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[])
+    `INSERT INTO source_cells (source_file_id, sheet, cell_range, item, extract_id, kind)
+     SELECT * FROM unnest($1::bigint[], $2::text[], $3::text[], $4::int[], $5::text[], $6::text[])
      RETURNING id, extract_id`,
     [
       cells.map((c) => required(fileIds, c.source.file, 'a source file')),
       cells.map((c) => c.source.sheet),
       cells.map((c) => c.source.range),
+      cells.map((c) => c.source.item),
       cells.map((c) => c.id),
       cells.map((c) => c.kind),
     ],

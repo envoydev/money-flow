@@ -135,6 +135,33 @@ describe('readExtraction', () => {
     expect(error.message).not.toContain('uah');
   });
 
+  it('reads an item number, and item 0 for a source with none', async () => {
+    const extraction = anExtraction();
+    extraction.records[0] = aRecord({
+      source: { file: 'ZZ-2026/ZZ-march.xlsx', sheet: 'ZZ-sheet', range: 'B2:D2', item: 2 },
+    });
+
+    const read = await readExtraction(await dirFor(extraction));
+
+    expect(read.records.map((record) => record.source.item)).toEqual([2, 0, 0]);
+  });
+
+  it.each([
+    ['a negative item', -1],
+    ['a fractional item', 1.5],
+    ['an item in text', '1'],
+  ])('refuses %s and names the record id', async (_case, item) => {
+    const extraction = anExtraction();
+    extraction.records[0] = aRecord({
+      source: { file: 'ZZ-2026/ZZ-march.xlsx', sheet: 'ZZ-sheet', range: 'B2:D2', item },
+    });
+
+    const error = await readError(await dirFor(extraction));
+
+    expect(error.message).toContain('aaaaaaaaaaaaaaa1');
+    expect(error.message).toContain('item');
+  });
+
   it('refuses an unknown that points at no record', async () => {
     const extraction = anExtraction();
     extraction.unknowns[0] = { ...extraction.unknowns[0]!, record_id: 'ffffffffffffffff' };

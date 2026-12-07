@@ -9,7 +9,7 @@ from pathlib import Path
 
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter
 
-from tools.sheets import daily_labels, inventory, layouts, versions
+from tools.sheets import daily_labels, inventory, layouts, split_items, versions
 
 ANALYSIS_DIR = layouts.ANALYSIS_DIR
 LABELS_FILE = "block-labels.json"
@@ -329,9 +329,12 @@ def main() -> int:
     groups = {file: group["id"] for group in layout_data["groups"] for file in group["files"]}
     labels = json.loads((ANALYSIS_DIR / LABELS_FILE).read_text(encoding="utf-8"))
     extraction = extract(inventory.INVENTORY_DIR, groups, labels)
+    split = split_items.split_rows(extraction.records, extraction.unknowns, record_id)
+    extraction.records, extraction.unknowns = split.records, split.unknowns
     labelled = daily_labels.apply_files(extraction.records, ANALYSIS_DIR)
     write_outputs(extraction, ANALYSIS_DIR)
     _report(extraction)
+    print(split_items.summary_line(split.count))
     print(daily_labels.summary_line(labelled))
     return 1 if extraction.unclassified else 0
 

@@ -2,7 +2,12 @@ import { rm } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestPool, resetDatabase, truncateUsers } from '../../test/db.ts';
-import { anExtraction, writeExtraction, type FixtureExtraction } from '../../test/extraction.ts';
+import {
+  aRecord,
+  anExtraction,
+  writeExtraction,
+  type FixtureExtraction,
+} from '../../test/extraction.ts';
 import { signIn } from '../../test/session.ts';
 import { createTestUser, type TestUser } from '../../test/users.ts';
 import { authPlugin } from '../auth/routes.ts';
@@ -107,6 +112,43 @@ describe('importSheets', () => {
       { amount_minor: 1250, occurred_on: '2026-03-20' },
       { amount_minor: -300, occurred_on: null },
       { amount_minor: 100000, occurred_on: '2026-04-02' },
+    ]);
+  });
+
+  it('loads two items of one cell as two records, each with its own tags', async () => {
+    const fixture = anExtraction();
+    const cell = { file: 'ZZ-2026/ZZ-march.xlsx', sheet: 'ZZ-sheet', range: 'B2:D2' };
+    fixture.records[0] = aRecord({
+      id: 'ccccccccccccccc1',
+      tags: ['ZZ-daily'],
+      source: { ...cell, item: 1 },
+    });
+    fixture.records.splice(
+      1,
+      0,
+      aRecord({
+        id: 'ccccccccccccccc2',
+        amount: '7.5',
+        tags: ['ZZ-daily', 'ZZ-gift'],
+        source: { ...cell, item: 2 },
+      }),
+    );
+
+    await importSheets(pool, 'alice', await extractionOf(fixture), { dryRun: false });
+
+    const { rows } = await pool.query<{ item: number; amount_minor: number; tags: string[] }>(
+      `SELECT c.item, r.amount_minor, array_agg(t.name ORDER BY t.name) AS tags
+       FROM records r
+       JOIN source_cells c ON c.id = r.source_cell_id
+       JOIN record_tags rt ON rt.record_id = r.id
+       JOIN tags t ON t.id = rt.tag_id
+       WHERE r.user_id = $1 AND c.extract_id LIKE 'ccc%'
+       GROUP BY c.item, r.amount_minor ORDER BY c.item`,
+      [alice.id],
+    );
+    expect(rows).toEqual([
+      { item: 1, amount_minor: 1250, tags: ['ZZ-daily'] },
+      { item: 2, amount_minor: 750, tags: ['ZZ-daily', 'ZZ-gift'] },
     ]);
   });
 

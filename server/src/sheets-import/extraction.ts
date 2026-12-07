@@ -14,6 +14,7 @@ export interface SourceRef {
   readonly file: string;
   readonly sheet: string;
   readonly range: string;
+  readonly item: number;
 }
 
 export interface ExtractedRecord {
@@ -46,7 +47,7 @@ export interface RecordFlag {
   readonly flag: string;
 }
 
-export interface SkippedCell extends SourceRef {
+export interface SkippedCell extends Omit<SourceRef, 'item'> {
   readonly seen: string;
 }
 
@@ -151,6 +152,14 @@ class Reader {
     return Array.isArray(value) ? value : this.#fail(field);
   }
 
+  optionalCount(field: string): number {
+    const value = this.#fields[field];
+    if (value === undefined) return 0;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : this.#fail(field);
+  }
+
   child(field: string): Reader {
     return new Reader(`${this.#where} ${field}`, this.#fields[field]);
   }
@@ -189,7 +198,12 @@ async function readJson(dir: string, name: string, missing: string): Promise<Rea
 
 function source(reader: Reader): SourceRef {
   const ref = reader.child('source');
-  return { file: ref.text('file'), sheet: ref.text('sheet'), range: ref.text('range') };
+  return {
+    file: ref.text('file'),
+    sheet: ref.text('sheet'),
+    range: ref.text('range'),
+    item: ref.optionalCount('item'),
+  };
 }
 
 function itemWhere(name: string, item: unknown, index: number): string {
@@ -246,7 +260,8 @@ export async function readExtraction(dir: string): Promise<Extraction> {
     const recordId = u.optionalText('record_id');
     const seen = u.text('seen');
     if (recordId === null) {
-      skipped.push({ ...source(u), seen });
+      const { file, sheet, range } = source(u);
+      skipped.push({ file, sheet, range, seen });
     } else if (recordIds.has(recordId)) {
       flags.push({ recordId, flag: seen });
     } else {

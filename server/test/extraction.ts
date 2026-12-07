@@ -2,6 +2,13 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+export interface FixtureSource {
+  file: string;
+  sheet: string;
+  range: string;
+  item?: unknown;
+}
+
 export interface FixtureRecord {
   id: string;
   date: string | null;
@@ -13,7 +20,7 @@ export interface FixtureRecord {
   label: string | null;
   category: string;
   tags: string[];
-  source: { file: string; sheet: string; range: string };
+  source: FixtureSource;
 }
 
 export interface FixtureBalance {

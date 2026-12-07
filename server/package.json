@@ -10,6 +10,7 @@
     "migrate": "node src/cli/migrate.ts",
     "user:add": "node src/cli/user-add.ts",
     "sheets:import": "node src/cli/sheets-import.ts",
+    "sheets:check": "node src/cli/sheets-check.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

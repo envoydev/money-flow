@@ -24,6 +24,7 @@ A personal money tracker for one household (at most 2 users). The Angular single
 
 - Home stack, two Compose projects: `docker volume create home-postgres-data` (once), `docker compose -f compose.db.yaml up -d --wait` (the database, kept running), then `docker compose up -d --build` (the app only); health: `curl --cacert secrets/tls/ca.crt https://localhost:8443/api/health`.
 - Import the old sheets for one user (run `-m tools.sheets.reconcile` first): `docker compose run --rm -v "$PWD/docs/analysis:/import" money-flow npm run sheets:import -- <username> /import [--dry-run]`. Against the test database, from the root: `node --env-file=server/.env.test server/src/cli/sheets-import.ts <username> docs/analysis [--dry-run]`.
+- Check an import record by record (read-only; counts on stdout, the itemized list in `docs/analysis/migration-check.md`): `npm --prefix server run sheets:check -- <username> docs/analysis`, or against the test database `node --env-file=server/.env.test server/src/cli/sheets-check.ts <username> docs/analysis`; exit 0 only when every record, balance, flag and category and label total matches.
 - Create a user: `docker compose exec -it money-flow npm run user:add -- <username>` (prompts for the password).
 - Web dev server: `npm start` (http://localhost:4200; `src/proxy.conf.json` sends `/api` to https://localhost:8443).
 - Web build: `npx ng build`. Web tests, full: `npx ng test --watch=false`. Scoped: `npx ng test --watch=false --include src/app/features/records/records-page.spec.ts`.
@@ -42,8 +43,8 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - `server/src/auth/` - scrypt password hashes, sessions (only SHA-256 token hashes are stored), the guard decorator and the XSRF check.
 - `server/src/records/` - the records repository (keyset paging, every query scoped to the session's user) and its routes.
 - `server/src/storages/`, `server/src/moves/`, `server/src/totals/` - storages with balances computed from records (rename, archive, and delete while no record names one), moves (two `transfer` legs in one transaction) and per-month totals per currency; `server/src/http/validation.ts` holds the shared day, amount and PostgreSQL-error helpers.
-- `server/src/sheets-import/` and `server/src/cli/sheets-import.ts` - reads the tools/sheets extraction (`extraction.ts`, amounts by string math) and loads it for one user in one transaction (`repository.ts`), replacing only rows linked to a source cell.
-- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages, 0005 storage archive.
+- `server/src/sheets-import/` and `server/src/cli/sheets-import.ts` - reads the tools/sheets extraction (`extraction.ts`, amounts by string math) and loads it for one user in one transaction (`repository.ts`), replacing only rows linked to a source cell; `check.ts` and `cli/sheets-check.ts` compare an import with the extraction. A many-item daily or mandatory row whose items add up is split into one record per item (`tools/sheets/split_items.py`).
+- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages, 0005 storage archive, 0006 source cell items.
 - `src/app/core/api/` - the API types and `toApiProblem`; `src/app/core/auth/` - session state, guards and the 401 interceptor.
 - `compose.db.yaml` (PostgreSQL only, owns the volume and the internal network `money-flow-db`), `compose.yaml` (the app only, joins that network), `Dockerfile`, `docker/` - the home stack. `docker/postgres/entrypoint.sh` exports the superuser password from the `database_env` secret before the image's entrypoint.
 

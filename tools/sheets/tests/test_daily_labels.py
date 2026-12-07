@@ -88,6 +88,16 @@ class DailyLabelTests(unittest.TestCase):
     def test_a_blank_pattern_labels_nothing(self):
         self.assertEqual(self.labels("ZZ-text", {"ZZ-all": ["  "]}), ())
 
+    def test_a_caret_pattern_matches_only_at_the_start_of_a_word(self):
+        rules = {"ZZ-food": ["^roll"]}
+
+        self.assertEqual(self.labels("ZZ-shop, Rolls", rules), ("ZZ-food",))
+        self.assertEqual(self.labels("roll", rules), ("ZZ-food",))
+        self.assertEqual(self.labels("trolleybus", rules), ())
+
+    def test_a_caret_with_nothing_after_it_labels_nothing(self):
+        self.assertEqual(self.labels("ZZ-text", {"ZZ-all": ["^", " ^ "]}), ())
+
     def test_a_rules_value_that_is_not_a_list_is_refused(self):
         self.write({"ZZ-food": "zz-bread"})
 
@@ -145,10 +155,79 @@ class DailyLabelTests(unittest.TestCase):
 
         count = daily_labels.apply(records, rules, answers)
 
-        self.assertEqual(count, daily_labels.DailyLabelCount(daily=3, labelled=2))
+        self.assertEqual(count, daily_labels.DailyLabelCount(records=3, labelled=2))
         self.assertEqual([r["tags"] for r in records],
                          [["daily", "ZZ-food"], ["daily", "ZZ-eat"], ["daily"], []])
         self.assertEqual(shared, ["daily"])
+
+    def test_a_mandatory_record_gets_its_labels_after_its_category_tag(self):
+        rules, answers = self.load({"ZZ-sport": ["zz-coach"]})
+        records = [{"category": "mandatory", "label": "ZZ-coach+", "tags": ["mandatory"]}]
+
+        daily_labels.apply(records, rules, answers)
+
+        self.assertEqual(records[0]["tags"], ["mandatory", "ZZ-sport"])
+
+    def test_an_item_with_an_amount_meets_the_answer_for_its_name(self):
+        answers = answer_file([("ZZ-shop", "", "ZZ-food")])
+
+        self.assertEqual(self.labels("ZZ-shop(210)", answers=answers), ("ZZ-food",))
+        self.assertEqual(self.labels("ZZ-shop (210)", answers=answers), ("ZZ-food",))
+
+    def test_an_answer_given_with_an_amount_still_meets_its_text(self):
+        answers = answer_file([("ZZ-licence(1000)", "", "ZZ-papers")])
+
+        self.assertEqual(self.labels("ZZ-licence(1000)", answers=answers), ("ZZ-papers",))
+
+    def test_an_answer_wins_over_a_pattern_that_hits_inside_a_longer_word(self):
+        rules = {"ZZ-learning": ["course"]}
+        answers = answer_file([("ZZ-xcourse", "", "ZZ-fun")])
+
+        self.assertEqual(self.labels("ZZ-xcourse(1400)", rules, answers), ("ZZ-fun",))
+
+    def test_a_record_with_no_rule_hit_and_no_answer_keeps_only_its_category_tag(self):
+        rules, answers = self.load({"ZZ-food": ["zz-bread"]})
+        records = [{"category": "daily", "label": "ZZ-other(50)", "tags": ["daily", "ZZ-old"]}]
+
+        count = daily_labels.apply(records, rules, answers)
+
+        self.assertEqual(records[0]["tags"], ["daily"])
+        self.assertEqual(count, daily_labels.DailyLabelCount(records=1, labelled=0))
+
+    def apply_items(self, rules, answer_rows, *items):
+        rules, answers = self.load(rules, answer_file(answer_rows))
+        records = [dict(daily(text), row_label="ZZ-a(50), ZZ-b(1100)") for text in items]
+        count = daily_labels.apply(records, rules, answers)
+        return [r["tags"] for r in records], count
+
+    def test_an_item_with_no_label_takes_its_rows_one_label_answer(self):
+        tags, count = self.apply_items({}, [("ZZ-a, ZZ-b", "", "ZZ-shop")], "ZZ-a(50)")
+
+        self.assertEqual(tags, [["daily", "ZZ-shop"]])
+        self.assertEqual(count, daily_labels.DailyLabelCount(records=1, labelled=1))
+
+    def test_an_item_under_a_two_label_row_answer_gets_no_label(self):
+        tags, _ = self.apply_items({}, [("ZZ-a, ZZ-b", "", "ZZ-shop, ZZ-fun")], "ZZ-a(50)")
+
+        self.assertEqual(tags, [["daily"]])
+
+    def test_a_rule_hit_wins_over_the_rows_answer(self):
+        tags, _ = self.apply_items({"ZZ-food": ["zz-a"]}, [("ZZ-a, ZZ-b", "", "ZZ-shop")], "ZZ-a(50)")
+
+        self.assertEqual(tags, [["daily", "ZZ-food"]])
+
+    def test_an_items_own_answer_wins_over_the_rows_answer(self):
+        tags, _ = self.apply_items({}, [("ZZ-a, ZZ-b", "", "ZZ-shop"), ("ZZ-b", "", "ZZ-fun")], "ZZ-b(1100)")
+
+        self.assertEqual(tags, [["daily", "ZZ-fun"]])
+
+    def test_a_record_with_no_row_text_does_not_inherit(self):
+        rules, answers = self.load({}, answer_file([("ZZ-a, ZZ-b", "", "ZZ-shop")]))
+        records = [daily("ZZ-a(50)")]
+
+        daily_labels.apply(records, rules, answers)
+
+        self.assertEqual(records[0]["tags"], ["daily"])
 
     def test_apply_files_changes_nothing_when_a_file_is_missing(self):
         for missing in (daily_labels.RULES_FILE, daily_labels.ANSWERS_FILE):
@@ -161,10 +240,10 @@ class DailyLabelTests(unittest.TestCase):
                 self.assertEqual(records[0]["tags"], ["daily"])
 
     def test_summary_line_gives_the_counts_or_says_why_nothing_ran(self):
-        self.assertEqual(daily_labels.summary_line(daily_labels.DailyLabelCount(daily=3, labelled=2)),
-                         "daily labels: 2 of 3 daily records labelled")
+        self.assertEqual(daily_labels.summary_line(daily_labels.DailyLabelCount(records=3, labelled=2)),
+                         "labels: 2 of 3 daily and mandatory records labelled")
         self.assertEqual(daily_labels.summary_line(None),
-                         "daily labels: not applied - label-rules.json or daily-unlabelled.md is missing")
+                         "labels: not applied - label-rules.json or daily-unlabelled.md is missing")
 
     def test_extract_main_writes_the_labels_and_prints_the_summary(self):
         self.write({"ZZ-food": ["zz-bread"]}, answer_file([]))
@@ -182,7 +261,7 @@ class DailyLabelTests(unittest.TestCase):
         written = [json.loads(line) for line in (self.folder / "records.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(exit_code, 0)
         self.assertEqual(written[0]["tags"], ["daily", "ZZ-food"])
-        self.assertIn("daily labels: 1 of 1 daily records labelled", output.getvalue())
+        self.assertIn("labels: 1 of 1 daily and mandatory records labelled", output.getvalue())
 
 
 if __name__ == "__main__":
