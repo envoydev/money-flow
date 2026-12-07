@@ -1,11 +1,54 @@
 <h1>Records</h1>
 
+<nav class="month-bar" aria-label="Month">
+  <a routerLink="/" [queryParams]="{ month: previousMonth() }">Previous month</a>
+  <h2 class="month-title">{{ monthTitle() }}</h2>
+  <a routerLink="/" [queryParams]="{ month: nextMonth() }">Next month</a>
+  <a routerLink="/year" [queryParams]="{ year: year() }">Year {{ year() }}</a>
+</nav>
+
+<section class="totals" aria-labelledby="totals-heading">
+  <h2 id="totals-heading">{{ monthTitle() }} totals</h2>
+  @if (totals.hasValue() && currencies.hasValue()) {
+    @if (monthTotals().length === 0) {
+      <p>No income or spend this month</p>
+    } @else {
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Currency</th>
+            <th scope="col">Income</th>
+            <th scope="col">Spend</th>
+            <th scope="col">Net</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of monthTotals(); track row.currency) {
+            <tr>
+              <th scope="row">{{ row.currency }}</th>
+              <td>{{ row.income }}</td>
+              <td>{{ row.spend }}</td>
+              <td>{{ row.net }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  } @else if (totalsError()) {
+    <p role="alert" class="problem">{{ totalsError() }}</p>
+    <button type="button" (click)="retryTotals()">Try again</button>
+  } @else {
+    <p>Loading totals...</p>
+  }
+</section>
+
 <section class="add" aria-labelledby="add-heading">
   <h2 id="add-heading">Add a record</h2>
   @if (currencies.hasValue()) {
     <app-record-form
       [currencies]="currencyItems()"
-      (created)="onChanged('Record added.')"
+      [storages]="storageItems()"
+      (created)="onCreated($event)"
       (reloadRequested)="onReloadRequested()"
     />
   } @else if (currenciesError()) {
@@ -19,17 +62,21 @@
 <section class="history" aria-labelledby="history-heading">
   <h2 #historyHeading id="history-heading" tabindex="-1">History</h2>
   <p role="status" class="notice">{{ notice() }}</p>
+  @if (addedToMonth(); as month) {
+    <a class="added-link" routerLink="/" [queryParams]="{ month }">Show {{ addedToTitle() }}</a>
+  }
   @if (actionError()) {
     <p role="alert" class="problem">{{ actionError() }}</p>
   }
 
   @if (first.hasValue()) {
     @if (records().length === 0) {
-      <p>No records yet - add one above.</p>
+      <p>No records this month - add one above.</p>
     } @else {
       <app-record-list
         [records]="records()"
         [exponents]="exponents()"
+        [storageNames]="storageNames()"
         [deletingId]="deletingId()"
         (deleteConfirmed)="remove($event)"
       />

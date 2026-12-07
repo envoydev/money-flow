@@ -116,4 +116,47 @@ describe('RecordList', () => {
     expect(rows[0]?.querySelector('button')?.disabled).toBe(false);
     expect(rows[1]?.querySelector('button')?.disabled).toBe(true);
   });
+
+  describe('storages and moves', () => {
+    const names = new Map([
+      [2, 'Bank'],
+      [3, 'Vault'],
+    ]);
+
+    async function renderWithNames(records: MoneyRecord[]): Promise<void> {
+      fixture.componentRef.setInput('storageNames', names);
+      await render(records);
+    }
+
+    it('shows the storage name of a record', async () => {
+      await renderWithNames([aRecord({ storageId: 2 })]);
+      expect(root().querySelector('.storage')?.textContent).toContain('Bank');
+    });
+
+    it('shows no storage text for a storage it does not know', async () => {
+      await renderWithNames([aRecord({ storageId: 99 })]);
+      expect(root().querySelector('.storage')).toBeNull();
+      expect(root().querySelectorAll('li')).toHaveLength(1);
+    });
+
+    it('reads a move leg by its sign and confirms deleting both sides', async () => {
+      await renderWithNames([
+        aRecord({ id: 5, direction: 'transfer', amountMinor: -1000, storageId: 2, moveId: 1 }),
+        aRecord({ id: 6, direction: 'transfer', amountMinor: 1000, storageId: 3, moveId: 1 }),
+      ]);
+      const rows = Array.from(root().querySelectorAll('li'));
+      expect(rows[0]?.querySelector('.direction')?.textContent).toContain('Move out');
+      expect(rows[1]?.querySelector('.direction')?.textContent).toContain('Move in');
+      button(/^Delete Move out/).click();
+      await fixture.whenStable();
+      expect(root().textContent).toContain('Delete this move (both sides)?');
+    });
+
+    it('keeps the plain question for a record outside a move', async () => {
+      await renderWithNames([aRecord({ id: 7 })]);
+      button(/^Delete/).click();
+      await fixture.whenStable();
+      expect(root().textContent).toContain('Delete this record?');
+    });
+  });
 });

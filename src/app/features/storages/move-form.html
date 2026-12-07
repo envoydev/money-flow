@@ -1,0 +1,107 @@
+@if (storages().length === 0) {
+  <p class="empty">Add a storage first.</p>
+} @else {
+  <form class="move-form" novalidate (submit)="onSubmit($event)">
+    <div class="field field-date">
+      <label for="move-date">Date</label>
+      <input
+        id="move-date"
+        type="date"
+        [formField]="form.occurredOn"
+        [attr.aria-invalid]="dateError() ? 'true' : null"
+        [attr.aria-describedby]="dateError() ? 'move-date-error' : null"
+      />
+      @if (dateError(); as text) {
+        <p class="field-error" id="move-date-error">{{ text }}</p>
+      }
+    </div>
+
+    <fieldset class="side">
+      <legend>From</legend>
+      <div class="field">
+        <label for="move-from-storage">Storage</label>
+        <select id="move-from-storage" [formField]="form.fromStorage">
+          @for (storage of storages(); track storage.id) {
+            <option [value]="storage.id">{{ storage.name }}</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label for="move-from-currency">Currency</label>
+        <select id="move-from-currency" [formField]="form.fromCurrency">
+          @for (currency of currencies(); track currency.code) {
+            <option [value]="currency.code">{{ currency.code }}</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label for="move-from-amount">Amount that leaves</label>
+        <input
+          id="move-from-amount"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          [formField]="form.fromAmount"
+          [attr.aria-invalid]="fromAmountError() ? 'true' : null"
+          [attr.aria-describedby]="fromAmountError() ? 'move-from-amount-error' : null"
+        />
+        @if (fromAmountError(); as text) {
+          <p class="field-error" id="move-from-amount-error">{{ text }}</p>
+        }
+      </div>
+    </fieldset>
+
+    <fieldset class="side">
+      <legend>To</legend>
+      <div class="field">
+        <label for="move-to-storage">Storage</label>
+        <select
+          id="move-to-storage"
+          [formField]="form.toStorage"
+          [attr.aria-invalid]="toStorageError() ? 'true' : null"
+          [attr.aria-describedby]="toStorageError() ? 'move-to-storage-error' : null"
+        >
+          @for (storage of storages(); track storage.id) {
+            <option [value]="storage.id">{{ storage.name }}</option>
+          }
+        </select>
+        @if (toStorageError(); as text) {
+          <p class="field-error" id="move-to-storage-error">{{ text }}</p>
+        }
+      </div>
+      <div class="field">
+        <label for="move-to-currency">Currency</label>
+        <select id="move-to-currency" [formField]="form.toCurrency">
+          @for (currency of currencies(); track currency.code) {
+            <option [value]="currency.code">{{ currency.code }}</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label for="move-to-amount">Amount that arrives</label>
+        <input
+          id="move-to-amount"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          [formField]="form.toAmount"
+          [attr.aria-invalid]="toAmountError() ? 'true' : null"
+          [attr.aria-describedby]="
+            toAmountError() ? 'move-to-amount-error' : sameCurrency() ? 'move-to-amount-hint' : null
+          "
+        />
+        @if (toAmountError(); as text) {
+          <p class="field-error" id="move-to-amount-error">{{ text }}</p>
+        } @else if (sameCurrency()) {
+          <p class="hint" id="move-to-amount-hint">Leave empty to move the same amount.</p>
+        }
+      </div>
+    </fieldset>
+
+    @if (formError(); as text) {
+      <p class="form-error" role="alert">{{ text }}</p>
+    }
+
+    <button type="submit" [disabled]="form().submitting()">Move money</button>
+  </form>
+}

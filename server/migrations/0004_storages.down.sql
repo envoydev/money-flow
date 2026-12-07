@@ -1,0 +1,10 @@
+ALTER TABLE records
+    DROP CONSTRAINT records_move_check,
+    DROP CONSTRAINT records_storage_direction_check,
+    DROP CONSTRAINT records_move_fkey,
+    DROP CONSTRAINT records_storage_fkey,
+    DROP COLUMN move_id,
+    DROP COLUMN storage_id;
+DROP TABLE moves;
+DROP TABLE storage_openings;
+DROP TABLE storages;

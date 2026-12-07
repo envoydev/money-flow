@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import type { MoneyRecord } from '../../core/api/api-types';
 import { DIRECTION_LABELS } from './directions';
-import { formatMinor } from './money';
+import { formatMinor } from '../../core/money';
 
 interface RecordRow {
   id: number;
@@ -21,7 +21,14 @@ interface RecordRow {
   amount: string;
   direction: string;
   label: string | null;
+  storage: string | undefined;
+  confirmText: string;
   summary: string;
+}
+
+function directionText(record: MoneyRecord): string {
+  if (record.moveId === null) return DIRECTION_LABELS[record.direction];
+  return record.amountMinor < 0 ? 'Move out' : 'Move in';
 }
 
 @Component({
@@ -33,6 +40,7 @@ interface RecordRow {
 export class RecordList {
   readonly records = input.required<readonly MoneyRecord[]>();
   readonly exponents = input.required<ReadonlyMap<string, number>>();
+  readonly storageNames = input<ReadonlyMap<number, string>>(new Map());
   readonly deletingId = input<number | null>(null);
   readonly deleteConfirmed = output<number>();
 
@@ -49,7 +57,7 @@ export class RecordList {
           ? String(record.amountMinor)
           : formatMinor(record.amountMinor, exponent);
       const when = record.occurredOn ?? `${record.periodStart} - ${record.periodEnd}`;
-      const direction = DIRECTION_LABELS[record.direction];
+      const direction = directionText(record);
       const amount = `${minor} ${record.currency}`;
       return {
         id: record.id,
@@ -57,6 +65,9 @@ export class RecordList {
         amount,
         direction,
         label: record.label,
+        storage: record.storageId === null ? undefined : this.storageNames().get(record.storageId),
+        confirmText:
+          record.moveId === null ? 'Delete this record?' : 'Delete this move (both sides)?',
         summary: `${direction} ${amount} ${when}`,
       };
     }),

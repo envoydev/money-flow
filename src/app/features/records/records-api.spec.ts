@@ -37,6 +37,14 @@ describe('RecordsApi', () => {
     expect(await result).toEqual({ items: [], nextCursor: null });
   });
 
+  it('sends the month with the limit and the cursor', async () => {
+    const result = api.list('c1', '2026-03');
+    const req = httpMock.expectOne((r) => r.url === '/api/records');
+    expect(req.request.params.toString()).toBe('limit=50&cursor=c1&month=2026-03');
+    req.flush({ items: [], nextCursor: null });
+    await result;
+  });
+
   it('creates a record and returns the 201 body', async () => {
     const input: NewRecord = {
       occurredOn: '2026-12-01',

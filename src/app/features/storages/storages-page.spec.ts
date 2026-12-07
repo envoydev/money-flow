@@ -1,0 +1,129 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { problemText } from '../../core/api/api-error';
+import type { Storage } from '../../core/api/api-types';
+import { CURRENCIES, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { MoveForm } from './move-form';
+import { StorageForm } from './storage-form';
+import { StoragesPage } from './storages-page';
+
+const STORAGES: Storage[] = [
+  aStorage({
+    id: 1,
+    name: 'Bank',
+    kind: 'bank_account',
+    balances: [
+      { currency: 'UAH', amountMinor: 125000 },
+      { currency: 'USD', amountMinor: -4000 },
+    ],
+  }),
+  aStorage({
+    id: 2,
+    name: 'Home vault',
+    kind: 'vault',
+    balances: [{ currency: 'JPY', amountMinor: 5000 }],
+  }),
+  aStorage({ id: 3, name: 'Wallet', kind: 'wallet', balances: [] }),
+];
+
+describe('StoragesPage', () => {
+  let fixture: ComponentFixture<StoragesPage>;
+  let http: HttpTestingController;
+
+  const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const text = (): string => root().textContent;
+
+  async function settle(): Promise<void> {
+    await fixture.whenStable();
+    TestBed.tick();
+    fixture.detectChanges();
+  }
+
+  async function load(storages: Storage[] = STORAGES): Promise<void> {
+    fixture = TestBed.createComponent(StoragesPage);
+    fixture.detectChanges();
+    http.expectOne('/api/currencies').flush({ items: CURRENCIES });
+    http.expectOne('/api/storages').flush({ items: storages });
+    await settle();
+  }
+
+  async function expectReload(): Promise<void> {
+    await vi.waitFor(() => {
+      TestBed.tick();
+      http.expectOne('/api/storages').flush({ items: STORAGES });
+    });
+    await settle();
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('lists each storage with its kind and a balance per currency', async () => {
+    await load();
+    const items = Array.from(root().querySelectorAll('.storage-list > li'));
+    expect(items).toHaveLength(3);
+    expect(items[0]?.textContent).toContain('Bank');
+    expect(items[0]?.textContent).toContain('Bank account');
+    expect(items[0]?.textContent).toContain('1250.00 UAH');
+    expect(items[0]?.textContent).toContain('-40.00 USD');
+    expect(items[1]?.textContent).toContain('5000 JPY');
+  });
+
+  it('reads a storage with no money as having none yet', async () => {
+    await load();
+    expect(root().querySelectorAll('.storage-list > li')[2]?.textContent).toContain(
+      'No money recorded yet',
+    );
+  });
+
+  it('says there are no storages yet', async () => {
+    await load([]);
+    expect(text()).toContain('No storages yet - add one below.');
+  });
+
+  it('reloads the storages after a storage is created', async () => {
+    await load();
+    fixture.debugElement
+      .query(By.directive(StorageForm))
+      .componentInstance.created.emit(aStorage({ id: 4, name: 'Savings' }));
+    await expectReload();
+    expect(text()).toContain('Storage added.');
+  });
+
+  it('reloads the storages after a move is saved', async () => {
+    await load();
+    fixture.debugElement
+      .query(By.directive(MoveForm))
+      .componentInstance.moved.emit({ id: 1, records: [aRecord(), aRecord()] });
+    await expectReload();
+    expect(text()).toContain('Money moved.');
+  });
+
+  it('shows the problem with a way to try again when the list fails', async () => {
+    fixture = TestBed.createComponent(StoragesPage);
+    fixture.detectChanges();
+    http.expectOne('/api/currencies').flush({ items: CURRENCIES });
+    http
+      .expectOne('/api/storages')
+      .flush(
+        { error: { code: 'internal', message: 'x' } },
+        { status: 500, statusText: 'Server Error' },
+      );
+    await settle();
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain(problemText('internal'));
+    const retry = Array.from(root().querySelectorAll('button')).find((b) =>
+      b.textContent.includes('Try again'),
+    );
+    retry?.click();
+    await expectReload();
+    expect(root().querySelectorAll('.storage-list > li')).toHaveLength(3);
+  });
+});

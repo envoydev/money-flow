@@ -1,0 +1,55 @@
+<h1>Storages</h1>
+
+<section class="balances" aria-labelledby="balances-heading">
+  <h2 id="balances-heading">Where the money is</h2>
+  <p role="status" class="notice">{{ notice() }}</p>
+  @if (storages.hasValue() && currencies.hasValue()) {
+    @if (rows().length === 0) {
+      <p>No storages yet - add one below.</p>
+    } @else {
+      <ul class="storage-list">
+        @for (row of rows(); track row.id) {
+          <li>
+            <h3>{{ row.name }}</h3>
+            <p class="kind">{{ row.kind }}</p>
+            @if (row.balances.length === 0) {
+              <p class="none">No money recorded yet</p>
+            } @else {
+              <ul class="amounts">
+                @for (balance of row.balances; track balance.currency) {
+                  <li>{{ balance.text }}</li>
+                }
+              </ul>
+            }
+          </li>
+        }
+      </ul>
+    }
+  } @else if (storagesError() || currenciesError()) {
+    <p role="alert" class="problem">{{ storagesError() || currenciesError() }}</p>
+    <button type="button" (click)="retry()">Try again</button>
+  } @else {
+    <p>Loading storages...</p>
+  }
+</section>
+
+@if (currencies.hasValue() && storages.hasValue()) {
+  <section class="panel" aria-labelledby="move-heading">
+    <h2 id="move-heading">Move money</h2>
+    <app-move-form
+      [storages]="storageItems()"
+      [currencies]="currencyItems()"
+      (moved)="onChanged('Money moved.')"
+      (reloadRequested)="onReloadRequested()"
+    />
+  </section>
+
+  <section class="panel" aria-labelledby="add-storage-heading">
+    <h2 id="add-storage-heading">Add a storage</h2>
+    <app-storage-form
+      [currencies]="currencyItems()"
+      (created)="onChanged('Storage added.')"
+      (reloadRequested)="onReloadRequested()"
+    />
+  </section>
+}

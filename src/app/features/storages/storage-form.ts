@@ -1,0 +1,146 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { FormField, applyEach, form, submit, validate } from '@angular/forms/signals';
+import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
+import { Currency, NewStorage, Storage, StorageKind } from '../../core/api/api-types';
+import { amountErrorText, parseAmount } from '../../core/money';
+import { STORAGE_KIND_OPTIONS } from './storage-kinds';
+import { StoragesApi } from './storages-api';
+
+interface OpeningLine {
+  currency: string;
+  amount: string;
+  debt: boolean;
+}
+
+interface StorageFormModel {
+  name: string;
+  kind: StorageKind;
+  openings: OpeningLine[];
+}
+
+const MAX_NAME_LENGTH = 100;
+const MAX_OPENINGS = 10;
+const DEFAULT_CURRENCY = 'UAH';
+const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you add it again.';
+
+function emptyModel(): StorageFormModel {
+  return { name: '', kind: 'bank_account', openings: [] };
+}
+
+@Component({
+  selector: 'app-storage-form',
+  imports: [FormField],
+  templateUrl: './storage-form.html',
+  styleUrl: './storage-form.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class StorageForm {
+  readonly currencies = input.required<readonly Currency[]>();
+  readonly created = output<Storage>();
+  readonly reloadRequested = output<void>();
+
+  readonly #api = inject(StoragesApi);
+
+  protected readonly kinds = STORAGE_KIND_OPTIONS;
+  protected readonly maxOpenings = MAX_OPENINGS;
+
+  readonly #model = signal<StorageFormModel>(emptyModel());
+
+  protected readonly form = form(this.#model, (path) => {
+    validate(path.name, ({ value }) => {
+      const name = value().trim();
+      if (!name) return { kind: 'name', message: 'Enter a name.' };
+      return name.length > MAX_NAME_LENGTH
+        ? { kind: 'name', message: `Keep the name to ${MAX_NAME_LENGTH} characters.` }
+        : undefined;
+    });
+    applyEach(path.openings, (line) => {
+      validate(line.currency, ({ value }) =>
+        this.#model().openings.filter((o) => o.currency === value()).length > 1
+          ? { kind: 'currency', message: 'This currency is listed twice.' }
+          : undefined,
+      );
+      validate(line.amount, ({ value, valueOf }) => {
+        const message = amountErrorText(value(), this.#exponentOf(valueOf(line.currency)));
+        return message === undefined ? undefined : { kind: 'amount', message };
+      });
+    });
+  });
+
+  readonly #problem = signal<ApiProblem | undefined>(undefined);
+
+  protected readonly canAddOpening = computed(() => this.#model().openings.length < MAX_OPENINGS);
+
+  protected readonly nameError = computed(() => {
+    const state = this.form.name();
+    return state.touched() ? state.errors()[0]?.message : undefined;
+  });
+
+  protected readonly formError = computed(() => {
+    const problem = this.#problem();
+    if (!problem) return undefined;
+    if (problem.code === 'network') return CONNECTION_LOST_TEXT;
+    return problem.code === 'conflict' ? problem.message : problemText(problem.code);
+  });
+
+  protected addOpening(): void {
+    if (!this.canAddOpening()) return;
+    const used = new Set(this.#model().openings.map((o) => o.currency));
+    const codes = this.currencies().map((c) => c.code);
+    const currency =
+      [DEFAULT_CURRENCY, ...codes].find((code) => codes.includes(code) && !used.has(code)) ??
+      codes[0] ??
+      '';
+    this.#model.update((m) => ({
+      ...m,
+      openings: [...m.openings, { currency, amount: '', debt: false }],
+    }));
+  }
+
+  protected removeOpening(index: number): void {
+    this.#model.update((m) => ({ ...m, openings: m.openings.filter((_, i) => i !== index) }));
+  }
+
+  protected onSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.form().submitting()) return;
+    void submit(this.form, async () => {
+      this.#problem.set(undefined);
+      try {
+        this.created.emit(await this.#api.create(this.#newStorage()));
+        this.#model.set(emptyModel());
+        this.form().reset();
+      } catch (error) {
+        const problem = asApiProblem(error);
+        this.#problem.set(problem);
+        if (problem.code === 'network') this.reloadRequested.emit();
+      }
+      return undefined;
+    });
+  }
+
+  #exponentOf(code: string): number {
+    return this.currencies().find((c) => c.code === code)?.exponent ?? 0;
+  }
+
+  #newStorage(): NewStorage {
+    const { name, kind, openings } = this.#model();
+    return {
+      name: name.trim(),
+      kind,
+      openings: openings.map(({ currency, amount, debt }) => {
+        const parsed = parseAmount(amount, this.#exponentOf(currency));
+        if (!parsed.ok) throw new Error('opening validated before submit');
+        return { currency, amountMinor: debt ? -parsed.minor : parsed.minor };
+      }),
+    };
+  }
+}

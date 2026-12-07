@@ -1,6 +1,6 @@
 # money-flow ledger schema
 
-PostgreSQL is the engine. The live schema is the migrations in `server/migrations/`: 0001 ports the tables of `docs/db/schema.sql` (BIGINT identity keys, TIMESTAMPTZ, DATE, BIGINT money), 0002 adds the login columns and the `sessions` table, 0003 adds the currency rows UAH, USD and EUR. The server applies them at start under a PostgreSQL advisory lock.
+PostgreSQL is the engine. The live schema is the migrations in `server/migrations/`: 0001 ports the tables of `docs/db/schema.sql` (BIGINT identity keys, TIMESTAMPTZ, DATE, BIGINT money), 0002 adds the login columns and the `sessions` table, 0003 adds the currency rows UAH, USD and EUR, 0004 adds storages, their opening amounts, moves and the record links. The server applies them at start under a PostgreSQL advisory lock.
 
 `docs/db/schema.sql` stays the SQLite proposal that the analysis of `docs/sheets` (99 workbooks, layout groups L01-L14) produced; the sheet tools test against it. It is a design: no workbook data is loaded yet.
 

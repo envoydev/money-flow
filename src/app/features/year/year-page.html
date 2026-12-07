@@ -1,0 +1,48 @@
+<h1>Year {{ year() }}</h1>
+
+<nav class="year-bar" aria-label="Year">
+  <a routerLink="/year" [queryParams]="{ year: year() - 1 }">Previous year</a>
+  <a routerLink="/year" [queryParams]="{ year: year() + 1 }">Next year</a>
+</nav>
+
+@if (totals.hasValue() && currencies.hasValue()) {
+  <section class="year-total" aria-labelledby="year-total-heading">
+    <h2 id="year-total-heading">Whole year</h2>
+    @if (yearLines().length === 0) {
+      <p>No income or spend this year</p>
+    } @else {
+      <ul class="lines">
+        @for (line of yearLines(); track line.currency) {
+          <li>{{ line.text }}</li>
+        }
+      </ul>
+    }
+  </section>
+
+  <section aria-labelledby="months-heading">
+    <h2 id="months-heading">By month</h2>
+    <ul class="months">
+      @for (row of months(); track row.month) {
+        <li>
+          <h3>
+            <a routerLink="/" [queryParams]="{ month: row.month }">{{ row.title }}</a>
+          </h3>
+          @if (row.lines.length === 0) {
+            <p class="none">No records</p>
+          } @else {
+            <ul class="lines">
+              @for (line of row.lines; track line.currency) {
+                <li>{{ line.text }}</li>
+              }
+            </ul>
+          }
+        </li>
+      }
+    </ul>
+  </section>
+} @else if (error()) {
+  <p role="alert" class="problem">{{ error() }}</p>
+  <button type="button" (click)="retry()">Try again</button>
+} @else {
+  <p>Loading totals...</p>
+}

@@ -25,6 +25,17 @@
   font-weight: 600;
 }
 
+.direction {
+  display: grid;
+  min-width: 0;
+}
+
+.storage {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 .muted {
   color: var(--color-text-muted);
 }

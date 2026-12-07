@@ -31,3 +31,19 @@ export function formatMinor(minor: number, exponent: number): string {
   const split = digits.length - exponent;
   return `${sign}${digits.slice(0, split)}.${digits.slice(split)}`;
 }
+
+const AMOUNT_FAILURE_TEXT = {
+  format: 'Enter an amount like 12.30.',
+  zero: 'The amount must not be zero.',
+  range: 'The amount is too large.',
+} as const;
+
+export function amountErrorText(text: string, exponent: number): string | undefined {
+  if (!text.trim()) return 'Enter an amount.';
+  const parsed = parseAmount(text, exponent);
+  if (parsed.ok) return undefined;
+  if (parsed.reason !== 'precision') return AMOUNT_FAILURE_TEXT[parsed.reason];
+  return exponent === 0
+    ? 'This currency has no decimals - enter a whole number.'
+    : `Use at most ${exponent} decimal place${exponent === 1 ? '' : 's'}.`;
+}

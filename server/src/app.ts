@@ -4,8 +4,11 @@ import { authPlugin } from './auth/routes.ts';
 import { currenciesPlugin } from './currencies/routes.ts';
 import { type BaseAppOptions, createBaseApp } from './http/base.ts';
 import { envelope } from './http/errors.ts';
+import { movesPlugin } from './moves/routes.ts';
 import { recordsPlugin } from './records/routes.ts';
 import { notFoundHandler, registerStatic } from './static.ts';
+import { storagesPlugin } from './storages/routes.ts';
+import { totalsPlugin } from './totals/routes.ts';
 
 export interface AppDeps {
   readonly pool: pg.Pool;
@@ -42,6 +45,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(authPlugin, { pool: deps.pool });
   await app.register(currenciesPlugin, { pool: deps.pool });
   await app.register(recordsPlugin, { pool: deps.pool });
+  await app.register(storagesPlugin, { pool: deps.pool });
+  await app.register(movesPlugin, { pool: deps.pool });
+  await app.register(totalsPlugin, { pool: deps.pool });
 
   app.get('/api/health', async (request, reply) => {
     if (await databaseAnswers(deps.pool)) return { status: 'ok' };

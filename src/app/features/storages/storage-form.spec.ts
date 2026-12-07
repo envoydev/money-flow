@@ -1,0 +1,180 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { aStorage, CURRENCIES } from '../../../testing/api-fixtures';
+import { Storage } from '../../core/api/api-types';
+import { StorageForm } from './storage-form';
+
+describe('StorageForm', () => {
+  let fixture: ComponentFixture<StorageForm>;
+  let httpMock: HttpTestingController;
+  let host: HTMLElement;
+  let created: Storage[];
+
+  async function create() {
+    fixture = TestBed.createComponent(StorageForm);
+    fixture.componentRef.setInput('currencies', CURRENCIES);
+    created = [];
+    fixture.componentInstance.created.subscribe((s) => created.push(s));
+    host = fixture.nativeElement;
+    await tick();
+  }
+
+  async function tick() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function byId<T extends HTMLElement>(id: string): T {
+    const found = host.querySelector<T>(`#${id}`);
+    if (!found) throw new Error(`no element #${id}`);
+    return found;
+  }
+
+  async function type(id: string, value: string) {
+    const element = byId<HTMLInputElement | HTMLSelectElement>(id);
+    element.value = value;
+    element.dispatchEvent(new Event('input'));
+    element.dispatchEvent(new Event('change'));
+    await tick();
+  }
+
+  async function check(id: string) {
+    byId<HTMLInputElement>(id).click();
+    await tick();
+  }
+
+  function button(text: string): HTMLButtonElement {
+    const found = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent.trim() === text,
+    );
+    if (!found) throw new Error(`no button ${text}`);
+    return found;
+  }
+
+  async function click(text: string) {
+    button(text).click();
+    await tick();
+  }
+
+  async function submit() {
+    const form = host.querySelector('form');
+    if (!form) throw new Error('no form');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+  }
+
+  const text = () => host.textContent;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  it('sends the name, the kind and each opening in minor units', async () => {
+    await create();
+    await type('storage-name', 'Home vault');
+    await type('storage-kind', 'vault');
+    await click('Add opening amount');
+    await type('opening-currency-0', 'USD');
+    await type('opening-amount-0', '500');
+    await click('Add opening amount');
+    await type('opening-currency-1', 'JPY');
+    await type('opening-amount-1', '1200');
+    await check('opening-debt-1');
+    await submit();
+    const req = httpMock.expectOne('/api/storages');
+    expect(req.request.body).toEqual({
+      name: 'Home vault',
+      kind: 'vault',
+      openings: [
+        { currency: 'USD', amountMinor: 50000 },
+        { currency: 'JPY', amountMinor: -1200 },
+      ],
+    });
+    const saved = aStorage({ name: 'Home vault', kind: 'vault' });
+    req.flush(saved, { status: 201, statusText: 'Created' });
+    await vi.waitFor(() => expect(created).toEqual([saved]));
+    await tick();
+    expect(byId<HTMLInputElement>('storage-name').value).toBe('');
+    expect(host.querySelector('#opening-currency-0')).toBeNull();
+  });
+
+  it('lists the six kinds with plain labels', async () => {
+    await create();
+    const labels = Array.from(byId<HTMLSelectElement>('storage-kind').options).map((o) =>
+      o.textContent.trim(),
+    );
+    expect(labels).toEqual(['Wallet', 'Bank account', 'Vault', 'Home savings', 'Savings', 'Other']);
+  });
+
+  it('asks for a name and sends nothing', async () => {
+    await create();
+    await type('storage-name', '   ');
+    await submit();
+    expect(text()).toContain('Enter a name.');
+    httpMock.expectNone('/api/storages');
+  });
+
+  it('refuses one currency twice and sends nothing', async () => {
+    await create();
+    await type('storage-name', 'Bank');
+    await click('Add opening amount');
+    await type('opening-currency-0', 'UAH');
+    await type('opening-amount-0', '1');
+    await click('Add opening amount');
+    await type('opening-currency-1', 'UAH');
+    await type('opening-amount-1', '2');
+    await submit();
+    expect(text()).toContain('This currency is listed twice.');
+    httpMock.expectNone('/api/storages');
+  });
+
+  it('checks each amount against its own currency', async () => {
+    await create();
+    await type('storage-name', 'Bank');
+    await click('Add opening amount');
+    await type('opening-currency-0', 'JPY');
+    await type('opening-amount-0', '1.5');
+    await submit();
+    expect(text()).toContain('This currency has no decimals - enter a whole number.');
+    httpMock.expectNone('/api/storages');
+  });
+
+  it('removes an opening line', async () => {
+    await create();
+    await click('Add opening amount');
+    await click('Remove');
+    expect(host.querySelector('#opening-currency-0')).toBeNull();
+  });
+
+  it('stops adding lines at ten', async () => {
+    await create();
+    for (let i = 0; i < 10; i++) await click('Add opening amount');
+    expect(button('Add opening amount').disabled).toBe(true);
+  });
+
+  it('shows the server text for a duplicate name', async () => {
+    await create();
+    await type('storage-name', 'Bank');
+    await submit();
+    httpMock
+      .expectOne('/api/storages')
+      .flush(
+        { error: { code: 'conflict', message: 'A storage with this name already exists.' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        'A storage with this name already exists.',
+      );
+    });
+    expect(byId<HTMLInputElement>('storage-name').value).toBe('Bank');
+  });
+});

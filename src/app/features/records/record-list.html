@@ -2,7 +2,12 @@
   @for (row of rows(); track row.id) {
     <li class="record">
       <span class="when">{{ row.when }}</span>
-      <span class="direction">{{ row.direction }}</span>
+      <span class="direction">
+        {{ row.direction }}
+        @if (row.storage) {
+          <span class="storage">{{ row.storage }}</span>
+        }
+      </span>
       <span class="amount">{{ row.amount }}</span>
       @if (row.label) {
         <span class="label">{{ row.label }}</span>
@@ -12,7 +17,7 @@
       <span class="actions">
         @if (confirmingId() === row.id) {
           <span class="confirm">
-            <span>Delete this record?</span>
+            <span>{{ row.confirmText }}</span>
             <button
               #confirmButton
               type="button"

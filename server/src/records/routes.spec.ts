@@ -23,7 +23,7 @@ const valid = { occurredOn: '2026-03-14', amountMinor: 12345, currency: 'UAH', d
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 3 });
+  await migrate(pool, { upTo: 4 });
 });
 
 beforeEach(async () => {
@@ -79,6 +79,8 @@ describe('POST /api/records', () => {
       currency: 'UAH',
       direction: 'spend',
       label: 'groceries',
+      storageId: null,
+      moveId: null,
       createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
     });
     expect((await page()).items).toEqual([created]);
@@ -270,5 +272,104 @@ describe('DELETE /api/records/:id', () => {
       cookies: asAlice.cookies,
     });
     expect(res.statusCode).toBe(403);
+  });
+});
+
+async function storageOf(userId: number, name: string): Promise<number> {
+  const { rows } = await pool.query<{ id: number }>(
+    "INSERT INTO storages (user_id, name, kind) VALUES ($1, $2, 'bank_account') RETURNING id",
+    [userId, name],
+  );
+  const id = rows[0]?.id;
+  if (id === undefined) throw new Error('storage insert returned no id');
+  return id;
+}
+
+describe('records and storages', () => {
+  it('creates a record with a storage and answers its storage and no move', async () => {
+    const bank = await storageOf(alice.id, 'Bank');
+    const res = await create({ ...valid, storageId: bank });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ storageId: bank, moveId: null });
+    expect((await page()).items).toMatchObject([{ storageId: bank }]);
+  });
+
+  it.each(['planned', 'carry_over', 'transfer'])(
+    'refuses a storage on a %s record',
+    async (direction) => {
+      const bank = await storageOf(alice.id, 'Bank');
+      const res = await create({ ...valid, direction, storageId: bank });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('validation_failed');
+    },
+  );
+
+  it("answers another user's storage as an unknown storage", async () => {
+    const bobsBank = await storageOf(bob.id, 'Bank');
+    const res = await create({ ...valid, storageId: bobsBank });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toBe('Unknown storage.');
+  });
+
+  it('still names an unknown currency as such', async () => {
+    const res = await create({ ...valid, currency: 'GBP' });
+    expect(res.json().error.message).toBe('Unknown currency.');
+  });
+});
+
+describe('the month filter', () => {
+  it('returns only the records of that month and pages inside it', async () => {
+    for (const day of ['2026-02-28', '2026-03-01', '2026-03-15', '2026-03-31', '2026-04-01'])
+      await create({ ...valid, occurredOn: day });
+    const first = await page('?month=2026-03&limit=2');
+    expect(first.items.map((r) => r.periodStart)).toEqual(['2026-03-31', '2026-03-15']);
+    const second = await page(`?month=2026-03&limit=2&cursor=${first.nextCursor}`);
+    expect(second.items.map((r) => r.periodStart)).toEqual(['2026-03-01']);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('crosses the year end', async () => {
+    await create({ ...valid, occurredOn: '2026-12-31' });
+    await create({ ...valid, occurredOn: '2027-01-01' });
+    expect((await page('?month=2026-12')).items.map((r) => r.periodStart)).toEqual(['2026-12-31']);
+  });
+
+  it.each(['2026-13', '2026-00', '2026-3', '26-03', 'march'])(
+    'refuses month %s with 400',
+    async (month) => {
+      expect((await list(`?month=${month}`)).statusCode).toBe(400);
+    },
+  );
+});
+
+describe('deleting a move leg', () => {
+  it('deletes both legs of the move', async () => {
+    const bank = await storageOf(alice.id, 'Bank');
+    const vault = await storageOf(alice.id, 'Vault');
+    const { rows } = await pool.query<{ id: number }>(
+      'INSERT INTO moves (user_id) VALUES ($1) RETURNING id',
+      [alice.id],
+    );
+    const moveId = rows[0]?.id;
+    const legs = await pool.query<{ id: number }>(
+      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id)
+       VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', -100, 'UAH', 'transfer', $2, $4),
+              ($1, '2026-03-01', '2026-03-01', '2026-03-01', 100, 'UAH', 'transfer', $3, $4)
+       RETURNING id`,
+      [alice.id, bank, vault, moveId],
+    );
+    await create(valid);
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/api/records/${legs.rows[0]?.id}`,
+      cookies: asAlice.cookies,
+      headers: asAlice.headers,
+    });
+    expect(res.statusCode).toBe(204);
+    const left = (await page()).items;
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ moveId: null });
+    const moves = await pool.query('SELECT id FROM moves WHERE id = $1', [moveId]);
+    expect(moves.rowCount).toBe(0);
   });
 });

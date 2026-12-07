@@ -2,12 +2,14 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
+import { isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import {
   createRecord,
   deleteRecord,
   DIRECTIONS,
   type Direction,
   listRecords,
+  type MonthRange,
   type Position,
 } from './repository.ts';
 
@@ -18,14 +20,17 @@ export interface RecordsPluginOptions {
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_LABEL = 200;
-const MAX_AMOUNT = 999_999_999_999_999;
 const ID_PATTERN = '^[1-9][0-9]{0,14}$';
-const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
+const MONTH_PATTERN = /^([0-9]{4})-(0[1-9]|1[0-2])$/;
 const FOREIGN_KEY_VIOLATION = '23503';
+const STORAGE_FOREIGN_KEY = 'records_storage_fkey';
+const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
 
 interface ListQuery {
   readonly limit?: string;
   readonly cursor?: string;
+  readonly month?: string;
 }
 
 interface CreateBody {
@@ -34,6 +39,7 @@ interface CreateBody {
   readonly currency: string;
   readonly direction: Direction;
   readonly label?: string;
+  readonly storageId?: number;
 }
 
 const listSchema = {
@@ -43,6 +49,7 @@ const listSchema = {
     properties: {
       limit: { type: 'string', pattern: '^[0-9]{1,3}$' },
       cursor: { type: 'string', minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_-]+$' },
+      month: { type: 'string', pattern: MONTH_PATTERN.source },
     },
   },
 } as const;
@@ -53,7 +60,7 @@ const createSchema = {
     additionalProperties: false,
     required: ['occurredOn', 'amountMinor', 'currency', 'direction'],
     properties: {
-      occurredOn: { type: 'string', pattern: DAY_PATTERN.source },
+      occurredOn: { type: 'string', pattern: DAY_PATTERN },
       amountMinor: {
         type: 'integer',
         minimum: -MAX_AMOUNT,
@@ -63,6 +70,7 @@ const createSchema = {
       currency: { type: 'string', pattern: '^[A-Z]{3}$' },
       direction: { type: 'string', enum: DIRECTIONS },
       label: { type: 'string', maxLength: 1000 },
+      storageId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
     },
   },
 } as const;
@@ -78,17 +86,6 @@ const deleteSchema = {
 
 function invalid(message: string): AppError {
   return new AppError(400, 'validation_failed', message);
-}
-
-function isRealDay(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  const match = DAY_PATTERN.exec(value);
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day <= (lengths[month - 1] ?? 0);
 }
 
 function isRecordId(value: unknown): value is number {
@@ -122,13 +119,19 @@ function parseLimit(value: string | undefined): number {
   return limit;
 }
 
-function isForeignKeyViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === FOREIGN_KEY_VIOLATION
-  );
+function parseMonth(value: string | undefined): MonthRange | null {
+  if (value === undefined) return null;
+  const match = MONTH_PATTERN.exec(value);
+  if (!match) throw invalid('month must look like 2026-03.');
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (year < 1) throw invalid('month must look like 2026-03.');
+  const next = month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+  const pad = (n: number, width: number): string => String(n).padStart(width, '0');
+  return {
+    from: `${pad(year, 4)}-${pad(month, 2)}-01`,
+    to: `${pad(next.year, 4)}-${pad(next.month, 2)}-01`,
+  };
 }
 
 export const recordsPlugin = fp<RecordsPluginOptions>(
@@ -141,7 +144,8 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const limit = parseLimit(request.query.limit);
         const after =
           request.query.cursor === undefined ? null : decodeCursor(request.query.cursor);
-        const rows = await listRecords(pool, user.id, limit + 1, after);
+        const month = parseMonth(request.query.month);
+        const rows = await listRecords(pool, user.id, limit + 1, after, month);
         const items = rows.slice(0, limit);
         const last = items.at(-1);
         const nextCursor =
@@ -162,6 +166,10 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const label = body.label?.trim() ?? '';
         if (label.length > MAX_LABEL)
           throw invalid(`label must be at most ${MAX_LABEL} characters.`);
+        const storageId = body.storageId ?? null;
+        if (storageId !== null && !STORAGE_DIRECTIONS.includes(body.direction)) {
+          throw invalid('Only a spend or an income can name a storage.');
+        }
         try {
           const record = await createRecord(pool, user.id, {
             occurredOn: body.occurredOn,
@@ -169,11 +177,20 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             currency: body.currency,
             direction: body.direction,
             label: label === '' ? null : label,
+            storageId,
           });
-          request.log.info({ userId: user.id, recordId: record.id }, 'record created');
+          request.log.info(
+            { userId: user.id, recordId: record.id, ...(storageId === null ? {} : { storageId }) },
+            'record created',
+          );
           return reply.code(201).send(record);
         } catch (error) {
-          if (isForeignKeyViolation(error)) throw invalid('Unknown currency.');
+          const pgError = pgErrorOf(error);
+          if (pgError?.code === FOREIGN_KEY_VIOLATION) {
+            throw invalid(
+              pgError.constraint === STORAGE_FOREIGN_KEY ? 'Unknown storage.' : 'Unknown currency.',
+            );
+          }
           throw error;
         }
       },
@@ -185,11 +202,19 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
       async (request, reply) => {
         const { user } = authOf(request);
         const id = Number(request.params.id);
-        if (!(await deleteRecord(pool, user.id, id))) {
+        const result = await deleteRecord(pool, user.id, id);
+        if (!result.deleted) {
           request.log.info({ userId: user.id }, 'record delete missed');
           throw new AppError(404, 'not_found', 'No such record.');
         }
-        request.log.info({ userId: user.id, recordId: id }, 'record deleted');
+        request.log.info(
+          {
+            userId: user.id,
+            recordId: id,
+            ...(result.moveId === null ? {} : { moveId: result.moveId }),
+          },
+          'record deleted',
+        );
         return reply.code(204).send();
       },
     );

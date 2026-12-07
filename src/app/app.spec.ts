@@ -21,25 +21,35 @@ describe('App', () => {
     TestBed.tick();
   }
 
-  // The records page is a lazy chunk: wait until both of its loads are in flight, then answer them.
-  async function flushRecordsPageLoads(): Promise<void> {
-    let pending = 2;
+  // A page is a lazy chunk: wait until each of its loads is in flight, then answer them.
+  async function flushPageLoads(bodies: Record<string, object>): Promise<void> {
+    const pending = new Set(Object.keys(bodies));
     await vi.waitFor(
       () => {
         TestBed.tick();
-        for (const req of http.match((candidate) => candidate.url === '/api/currencies')) {
-          req.flush({ items: CURRENCIES });
-          pending--;
+        for (const url of pending) {
+          const body = bodies[url];
+          for (const req of http.match((candidate) => candidate.url === url)) {
+            if (body) req.flush(body);
+            pending.delete(url);
+          }
         }
-        for (const req of http.match((candidate) => candidate.url === '/api/records')) {
-          req.flush({ items: [], nextCursor: null });
-          pending--;
-        }
-        expect(pending).toBe(0);
+        expect([...pending]).toEqual([]);
       },
       { timeout: 5000 },
     );
   }
+
+  const flushRecordsPageLoads = () =>
+    flushPageLoads({
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [] },
+      '/api/records': { items: [], nextCursor: null },
+      '/api/totals': { year: 2026, months: [], totals: [] },
+    });
+
+  const navAnchors = () => Array.from(root().querySelectorAll<HTMLAnchorElement>('nav.main-nav a'));
+  const navLinks = () => navAnchors().map((a) => a.textContent.trim());
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -67,6 +77,32 @@ describe('App', () => {
     await navigation;
     await settle();
     expect(TestBed.inject(Router).url).toBe('/login');
+    expect(navLinks()).toEqual([]);
+  });
+
+  it('shows the Records, Year and Storages links when signed in and opens the storages page', async () => {
+    const router = TestBed.inject(Router);
+    void router.navigateByUrl('/?month=2026-03');
+    (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
+    await flushRecordsPageLoads();
+    await settle();
+    fixture.detectChanges();
+    expect(navLinks()).toEqual(['Records', 'Year', 'Storages']);
+    expect(root().querySelector('nav.main-nav a[aria-current="page"]')?.textContent.trim()).toBe(
+      'Records',
+    );
+
+    navAnchors()
+      .find((a) => a.textContent.trim() === 'Storages')
+      ?.click();
+    await flushPageLoads({
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [] },
+    });
+    await settle();
+    fixture.detectChanges();
+    expect(router.url).toBe('/storages');
+    expect(root().querySelector('h1')?.textContent).toContain('Storages');
   });
 
   it('sends X-XSRF-TOKEN on a POST through the appConfig HttpClient and none on a GET', () => {

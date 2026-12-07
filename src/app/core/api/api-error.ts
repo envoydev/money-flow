@@ -14,6 +14,7 @@ const PROBLEM_TEXT: Record<ApiProblemCode, string> = {
   unauthenticated: 'Your session has ended. Sign in again.',
   csrf_failed: 'The request was rejected. Reload the page and try again.',
   not_found: 'That record no longer exists.',
+  conflict: 'That clashes with something already saved.',
   payload_too_large: 'The request is too large.',
   unsupported_media_type: 'The request could not be sent.',
   rate_limited: 'Too many attempts. Wait a minute and try again.',

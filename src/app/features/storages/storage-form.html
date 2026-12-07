@@ -1,0 +1,86 @@
+<form class="storage-form" novalidate (submit)="onSubmit($event)">
+  <div class="field">
+    <label for="storage-name">Name</label>
+    <input
+      id="storage-name"
+      type="text"
+      autocomplete="off"
+      [formField]="form.name"
+      [attr.aria-invalid]="nameError() ? 'true' : null"
+      [attr.aria-describedby]="nameError() ? 'storage-name-error' : null"
+    />
+    @if (nameError(); as text) {
+      <p class="field-error" id="storage-name-error">{{ text }}</p>
+    }
+  </div>
+
+  <div class="field">
+    <label for="storage-kind">Kind</label>
+    <select id="storage-kind" [formField]="form.kind">
+      @for (kind of kinds; track kind.value) {
+        <option [value]="kind.value">{{ kind.label }}</option>
+      }
+    </select>
+  </div>
+
+  <fieldset class="openings">
+    <legend>Money already there (optional)</legend>
+    @for (line of form.openings; track line; let i = $index) {
+      @let currencyError =
+        line.currency().touched() ? line.currency().errors()[0]?.message : undefined;
+      @let amountError = line.amount().touched() ? line.amount().errors()[0]?.message : undefined;
+      <div class="opening">
+        <div class="field">
+          <label [for]="'opening-currency-' + i">Currency</label>
+          <select
+            [id]="'opening-currency-' + i"
+            [formField]="line.currency"
+            [attr.aria-invalid]="currencyError ? 'true' : null"
+            [attr.aria-describedby]="currencyError ? 'opening-currency-error-' + i : null"
+          >
+            @for (currency of currencies(); track currency.code) {
+              <option [value]="currency.code">{{ currency.code }}</option>
+            }
+          </select>
+          @if (currencyError) {
+            <p class="field-error" [id]="'opening-currency-error-' + i">{{ currencyError }}</p>
+          }
+        </div>
+        <div class="field">
+          <label [for]="'opening-amount-' + i">Amount</label>
+          <input
+            [id]="'opening-amount-' + i"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            [formField]="line.amount"
+            [attr.aria-invalid]="amountError ? 'true' : null"
+            [attr.aria-describedby]="amountError ? 'opening-amount-error-' + i : null"
+          />
+          @if (amountError) {
+            <p class="field-error" [id]="'opening-amount-error-' + i">{{ amountError }}</p>
+          }
+        </div>
+        <div class="field field-checkbox">
+          <label [for]="'opening-debt-' + i">
+            <input [id]="'opening-debt-' + i" type="checkbox" [formField]="line.debt" />
+            Debt or overdraft
+          </label>
+        </div>
+        <button type="button" class="secondary" (click)="removeOpening(i)">Remove</button>
+      </div>
+    }
+    <button type="button" class="secondary" [disabled]="!canAddOpening()" (click)="addOpening()">
+      Add opening amount
+    </button>
+    @if (!canAddOpening()) {
+      <p class="hint">At most {{ maxOpenings }} currencies.</p>
+    }
+  </fieldset>
+
+  @if (formError(); as text) {
+    <p class="form-error" role="alert">{{ text }}</p>
+  }
+
+  <button type="submit" [disabled]="form().submitting()">Add storage</button>
+</form>

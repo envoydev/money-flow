@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { aRecord, CURRENCIES } from '../../../testing/api-fixtures';
+import { aRecord, aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import { RecordForm } from './record-form';
 
 const RECORDS_URL = '/api/records';
@@ -201,5 +201,62 @@ describe('RecordForm', () => {
     );
     expect(control<HTMLInputElement>('Amount').value).toBe('5');
     expect(reloadRequested).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the storage', () => {
+    const STORAGES = [aStorage({ id: 3, name: 'Bank' }), aStorage({ id: 4, name: 'Wallet' })];
+
+    async function withStorages() {
+      await create();
+      fixture.componentRef.setInput('storages', STORAGES);
+      await tick();
+    }
+
+    it('sends the chosen storage on a spend and keeps it for the next record', async () => {
+      await withStorages();
+      await type('Storage', '3');
+      await type('Amount', '5');
+      await submit();
+      const req = httpMock.expectOne(RECORDS_URL);
+      expect(req.request.body).toMatchObject({ direction: 'spend', storageId: 3 });
+      req.flush(aRecord(), { status: 201, statusText: 'Created' });
+      await settled(() => expect(control<HTMLInputElement>('Amount').value).toBe(''));
+      expect(control<HTMLSelectElement>('Storage').value).toBe('3');
+    });
+
+    it('sends no storage and explains why when No storage is chosen', async () => {
+      await withStorages();
+      expect(control<HTMLSelectElement>('Storage').options[0]?.textContent.trim()).toBe(
+        'No storage',
+      );
+      expect(host.textContent).toContain('No storage - no balance changes.');
+      await type('Amount', '5');
+      await submit();
+      const req = httpMock.expectOne(RECORDS_URL);
+      expect('storageId' in req.request.body).toBe(false);
+      req.flush(aRecord(), { status: 201, statusText: 'Created' });
+      await tick();
+    });
+
+    it('hides the storage for a planned record and never sends the old choice', async () => {
+      await withStorages();
+      await type('Storage', '3');
+      await type('Direction', 'planned');
+      expect(() => control('Storage')).toThrow();
+      await type('Amount', '5');
+      await submit();
+      const req = httpMock.expectOne(RECORDS_URL);
+      expect('storageId' in req.request.body).toBe(false);
+      req.flush(aRecord(), { status: 201, statusText: 'Created' });
+      await tick();
+    });
+
+    it('points a transfer at the Move form', async () => {
+      await withStorages();
+      await type('Direction', 'transfer');
+      expect(host.textContent).toContain(
+        'To move money between storages, use Move on the Storages page.',
+      );
+    });
   });
 });

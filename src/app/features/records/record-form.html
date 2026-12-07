@@ -54,6 +54,27 @@
     </select>
   </div>
 
+  @if (showStorage()) {
+    <div class="field">
+      <label for="record-storage">Storage</label>
+      <select
+        id="record-storage"
+        [formField]="form.storageId"
+        [attr.aria-describedby]="noStorageChosen() ? 'record-storage-hint' : null"
+      >
+        <option value="">No storage</option>
+        @for (storage of storages(); track storage.id) {
+          <option [value]="storage.id">{{ storage.name }}</option>
+        }
+      </select>
+      @if (noStorageChosen()) {
+        <p class="hint" id="record-storage-hint">No storage - no balance changes.</p>
+      }
+    </div>
+  } @else if (isTransfer()) {
+    <p class="hint field-wide">To move money between storages, use Move on the Storages page.</p>
+  }
+
   <div class="field field-wide">
     <label for="record-label">Label (optional)</label>
     <input

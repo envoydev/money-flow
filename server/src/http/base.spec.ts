@@ -48,6 +48,12 @@ function withEchoRoutes(instance: FastifyInstance): void {
   instance.get('/api/forbidden', async () => {
     throw new AppError(403, 'csrf_failed', 'The request could not be verified.');
   });
+  instance.get('/api/clash', async () => {
+    throw new AppError(409, 'conflict', 'x');
+  });
+  instance.get('/api/plain-clash', async () => {
+    throw Object.assign(new Error('Conflict'), { statusCode: 409 });
+  });
 }
 
 describe('createBaseApp', () => {
@@ -164,6 +170,20 @@ describe('createBaseApp', () => {
     expect(res.json()).toEqual({
       error: { code: 'csrf_failed', message: 'The request could not be verified.' },
     });
+  });
+
+  it('sends a conflict AppError as 409 conflict', async () => {
+    const res = await (await build(withEchoRoutes)).inject({ method: 'GET', url: '/api/clash' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: { code: 'conflict', message: 'x' } });
+  });
+
+  it('maps a plain 409 to conflict', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({ method: 'GET', url: '/api/plain-clash' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('conflict');
   });
 
   it('hides a plain 403 behind the not_found envelope', async () => {

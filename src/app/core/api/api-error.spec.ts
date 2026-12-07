@@ -25,6 +25,13 @@ describe('toApiProblem', () => {
     });
   });
 
+  it('keeps a 409 conflict with its message', () => {
+    expect(toApiProblem(envelope(409, 'conflict', 'm'))).toEqual({
+      code: 'conflict',
+      message: 'm',
+    });
+  });
+
   it('maps internal and hides the raw server message', () => {
     const problem = toApiProblem(envelope(500, 'internal', 'stack trace here'));
     expect(problem.code).toBe('internal');

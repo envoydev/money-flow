@@ -11,9 +11,10 @@ export const PAGE_SIZE = 50;
 export class RecordsApi {
   readonly #http = inject(HttpClient);
 
-  list(cursor: string | undefined): Promise<RecordPage> {
+  list(cursor: string | undefined, month?: string): Promise<RecordPage> {
     let params = new HttpParams().set('limit', PAGE_SIZE);
     if (cursor !== undefined) params = params.set('cursor', cursor);
+    if (month !== undefined) params = params.set('month', month);
     return this.#send(this.#http.get<RecordPage>(RECORDS_URL, { params }));
   }
 

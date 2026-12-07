@@ -16,7 +16,7 @@ let app: FastifyInstance | undefined;
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 3 });
+  await migrate(pool, { upTo: 4 });
   staticDir = await mkdtemp(join(tmpdir(), 'mf-static-'));
   await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>MoneyFlow</title>');
   await writeFile(join(staticDir, 'main-abc.js'), 'console.log(1);');

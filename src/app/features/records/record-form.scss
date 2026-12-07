@@ -20,6 +20,11 @@ button {
   grid-column: 1 / -1;
 }
 
+.hint {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
 .field-error,
 .form-error {
   margin: 0;

@@ -10,9 +10,10 @@ import {
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
-import { Currency, Direction, MoneyRecord, NewRecord } from '../../core/api/api-types';
+import { Currency, Direction, MoneyRecord, NewRecord, Storage } from '../../core/api/api-types';
+import { localToday } from '../../core/dates';
 import { DIRECTIONS, DIRECTION_LABELS } from './directions';
-import { ParseAmountResult, parseAmount } from './money';
+import { amountErrorText, parseAmount } from '../../core/money';
 import { RecordsApi } from './records-api';
 
 interface RecordFormModel {
@@ -22,35 +23,14 @@ interface RecordFormModel {
   currency: string;
   direction: Direction;
   label: string;
+  storageId: string;
 }
 
 const DEFAULT_CURRENCY = 'UAH';
 const DEFAULT_DIRECTION: Direction = 'spend';
+const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
 const MAX_LABEL_LENGTH = 200;
 const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you add it again.';
-
-const AMOUNT_FAILURE_TEXT = {
-  format: 'Enter an amount like 12.30.',
-  zero: 'The amount must not be zero.',
-  range: 'The amount is too large.',
-} as const;
-
-function localToday(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
-function amountFailureText(
-  failure: Extract<ParseAmountResult, { ok: false }>,
-  exponent: number,
-): string {
-  if (failure.reason !== 'precision') return AMOUNT_FAILURE_TEXT[failure.reason];
-  return exponent === 0
-    ? 'This currency has no decimals - enter a whole number.'
-    : `Use at most ${exponent} decimal place${exponent === 1 ? '' : 's'}.`;
-}
 
 @Component({
   selector: 'app-record-form',
@@ -61,6 +41,7 @@ function amountFailureText(
 })
 export class RecordForm {
   readonly currencies = input.required<readonly Currency[]>();
+  readonly storages = input<readonly Storage[]>([]);
   readonly created = output<MoneyRecord>();
   readonly reloadRequested = output<void>();
 
@@ -80,6 +61,7 @@ export class RecordForm {
       currency: (currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? currencies[0])?.code ?? '',
       direction: DEFAULT_DIRECTION,
       label: '',
+      storageId: '',
     }),
   });
 
@@ -92,11 +74,8 @@ export class RecordForm {
       value() ? undefined : { kind: 'date', message: 'Choose a date.' },
     );
     validate(path.amount, ({ value }) => {
-      if (!value().trim()) return { kind: 'amount', message: 'Enter an amount.' };
-      const parsed = parseAmount(value(), this.#exponent());
-      return parsed.ok
-        ? undefined
-        : { kind: 'amount', message: amountFailureText(parsed, this.#exponent()) };
+      const message = amountErrorText(value(), this.#exponent());
+      return message === undefined ? undefined : { kind: 'amount', message };
     });
     validate(path.label, ({ value }) =>
       value().trim().length > MAX_LABEL_LENGTH
@@ -106,6 +85,12 @@ export class RecordForm {
   });
 
   readonly #problem = signal<ApiProblem | undefined>(undefined);
+
+  protected readonly showStorage = computed(() =>
+    STORAGE_DIRECTIONS.includes(this.#model().direction),
+  );
+  protected readonly noStorageChosen = computed(() => this.#model().storageId === '');
+  protected readonly isTransfer = computed(() => this.#model().direction === 'transfer');
 
   protected readonly dateError = this.#firstError(() => this.form.occurredOn());
   protected readonly amountError = this.#firstError(() => this.form.amount());
@@ -143,7 +128,7 @@ export class RecordForm {
   }
 
   #newRecord(): NewRecord {
-    const { occurredOn, amount, refund, currency, direction, label } = this.#model();
+    const { occurredOn, amount, refund, currency, direction, label, storageId } = this.#model();
     const parsed = parseAmount(amount, this.#exponent());
     if (!parsed.ok) throw new Error('amount validated before submit');
     const record: NewRecord = {
@@ -151,6 +136,7 @@ export class RecordForm {
       amountMinor: refund ? -parsed.minor : parsed.minor,
       currency,
       direction,
+      ...(this.showStorage() && storageId !== '' ? { storageId: Number(storageId) } : {}),
     };
     const trimmed = label.trim();
     return trimmed ? { ...record, label: trimmed } : record;
