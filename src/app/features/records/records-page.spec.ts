@@ -218,6 +218,28 @@ describe('RecordsPage', () => {
     });
   });
 
+  it('offers only storages not archived in the form but still names archived ones in the list', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/?month=2026-03', RecordsPage);
+    TestBed.tick();
+    getOne('/api/currencies').flush({ items: CURRENCIES });
+    getOne('/api/storages').flush({
+      items: [
+        aStorage({ id: 2, name: 'Bank' }),
+        aStorage({ id: 3, name: 'Closed bank', archived: true }),
+      ],
+    });
+    getOne(MARCH_URL).flush(page([aRecord({ id: 1, storageId: 3 })]));
+    getOne(TOTALS_URL).flush(YEAR);
+    await settle();
+    expect(
+      component(RecordForm)
+        .storages()
+        .map((s) => s.name),
+    ).toEqual(['Bank']);
+    expect(root().querySelector('app-record-list .storage')?.textContent).toContain('Closed bank');
+  });
+
   it('renders the rows once currencies and the first page arrive', async () => {
     await open(
       '/?month=2026-03',

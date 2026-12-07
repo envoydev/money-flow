@@ -87,6 +87,9 @@ export class RecordsPage {
   protected readonly storageItems = computed(() =>
     this.storages.hasValue() ? this.storages.value().items : [],
   );
+  protected readonly activeStorages = computed(() =>
+    this.storageItems().filter((storage) => !storage.archived),
+  );
   protected readonly storageNames = computed(
     () => new Map(this.storageItems().map((storage) => [storage.id, storage.name])),
   );

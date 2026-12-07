@@ -63,6 +63,7 @@ export interface Storage {
   id: number;
   name: string;
   kind: StorageKind;
+  archived: boolean;
   balances: Balance[];
 }
 

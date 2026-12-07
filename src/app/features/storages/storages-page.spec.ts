@@ -7,6 +7,7 @@ import type { Storage } from '../../core/api/api-types';
 import { CURRENCIES, aRecord, aStorage } from '../../../testing/api-fixtures';
 import { MoveForm } from './move-form';
 import { StorageForm } from './storage-form';
+import { StorageItem } from './storage-item';
 import { StoragesPage } from './storages-page';
 
 const STORAGES: Storage[] = [
@@ -105,6 +106,29 @@ describe('StoragesPage', () => {
       .componentInstance.moved.emit({ id: 1, records: [aRecord(), aRecord()] });
     await expectReload();
     expect(text()).toContain('Money moved.');
+  });
+
+  it('lists archived storages apart and leaves them out of the move form', async () => {
+    await load([...STORAGES, aStorage({ id: 9, name: 'Closed bank', archived: true })]);
+    const archived = root().querySelector('[aria-labelledby="archived-heading"]');
+    expect(archived?.textContent).toContain('Closed bank');
+    expect(root().querySelector('.balances')?.textContent).not.toContain('Closed bank');
+    const moveForm = fixture.debugElement.query(By.directive(MoveForm))
+      .componentInstance as MoveForm;
+    expect(moveForm.storages().map((s) => s.name)).toEqual(['Bank', 'Home vault', 'Wallet']);
+  });
+
+  it('reloads the storages after a storage is renamed or deleted', async () => {
+    await load();
+    const items = fixture.debugElement.queryAll(By.directive(StorageItem));
+    expect(items.map((item) => item.componentInstance.storage().name)).toEqual([
+      'Bank',
+      'Home vault',
+      'Wallet',
+    ]);
+    items[0]?.componentInstance.changed.emit('Storage renamed.');
+    await expectReload();
+    expect(text()).toContain('Storage renamed.');
   });
 
   it('shows the problem with a way to try again when the list fails', async () => {

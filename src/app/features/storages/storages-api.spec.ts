@@ -59,6 +59,54 @@ describe('StoragesApi', () => {
     });
   });
 
+  it('renames a storage with the trimmed name', async () => {
+    const result = api.rename(7, '  Vault ');
+    const req = httpMock.expectOne('/api/storages/7');
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ name: 'Vault' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    await result;
+  });
+
+  it('archives and restores a storage', async () => {
+    const archived = api.setArchived(7, true);
+    const req = httpMock.expectOne('/api/storages/7');
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ archived: true });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    await archived;
+    const restored = api.setArchived(7, false);
+    const second = httpMock.expectOne('/api/storages/7');
+    expect(second.request.body).toEqual({ archived: false });
+    second.flush(null, { status: 204, statusText: 'No Content' });
+    await restored;
+  });
+
+  it('deletes a storage', async () => {
+    const result = api.remove(7);
+    const req = httpMock.expectOne('/api/storages/7');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    await result;
+  });
+
+  it('rejects a delete refused while records use the storage with the conflict problem', async () => {
+    const result = api.remove(7);
+    httpMock.expectOne('/api/storages/7').flush(
+      {
+        error: {
+          code: 'conflict',
+          message: 'Records still use this storage. Delete them first.',
+        },
+      },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await expect(result).rejects.toEqual({
+      code: 'conflict',
+      message: 'Records still use this storage. Delete them first.',
+    });
+  });
+
   it('posts a move and returns both legs', async () => {
     const input: NewMove = {
       occurredOn: '2026-03-14',

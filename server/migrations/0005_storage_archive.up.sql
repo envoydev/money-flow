@@ -1,0 +1,1 @@
+ALTER TABLE storages ADD COLUMN archived_at TIMESTAMPTZ;

@@ -1,0 +1,86 @@
+@let row = storage();
+@if (mode() === 'renaming') {
+  <form class="rename" novalidate (submit)="onRename($event)">
+    <label [for]="'storage-name-' + row.id">New name for {{ row.name }}</label>
+    <input
+      #nameInput
+      type="text"
+      autocomplete="off"
+      [id]="'storage-name-' + row.id"
+      [formField]="form.name"
+      [attr.aria-invalid]="nameError() ? 'true' : null"
+      [attr.aria-describedby]="nameError() ? 'storage-name-error-' + row.id : null"
+    />
+    @if (nameError(); as text) {
+      <p class="field-error" [id]="'storage-name-error-' + row.id">{{ text }}</p>
+    }
+    <div class="actions">
+      <button type="submit" [disabled]="busy()">Save</button>
+      <button type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+    </div>
+  </form>
+} @else {
+  <h3>{{ row.name }}</h3>
+}
+<p class="kind">{{ row.kind }}</p>
+@if (row.balances.length === 0) {
+  <p class="none">No money recorded yet</p>
+} @else {
+  <ul class="amounts">
+    @for (balance of row.balances; track balance.currency) {
+      <li>{{ balance.text }}</li>
+    }
+  </ul>
+}
+@if (mode() === 'confirming') {
+  <div class="actions confirm">
+    <span>Delete {{ row.name }}?</span>
+    <button
+      #confirmButton
+      type="button"
+      [attr.aria-label]="'Yes, delete ' + row.name"
+      [disabled]="busy()"
+      (click)="onDelete()"
+    >
+      Yes, delete
+    </button>
+    <button
+      type="button"
+      [attr.aria-label]="'Cancel deleting ' + row.name"
+      [disabled]="busy()"
+      (click)="cancel()"
+    >
+      Cancel
+    </button>
+  </div>
+} @else if (mode() === 'view') {
+  <div class="actions">
+    <button
+      #renameButton
+      type="button"
+      [attr.aria-label]="'Rename ' + row.name"
+      (click)="startRename()"
+    >
+      Rename
+    </button>
+    <button
+      type="button"
+      [attr.aria-label]="(row.archived ? 'Restore ' : 'Archive ') + row.name"
+      [disabled]="busy()"
+      (click)="onArchive()"
+    >
+      {{ row.archived ? 'Restore' : 'Archive' }}
+    </button>
+    <button
+      #deleteButton
+      type="button"
+      [attr.aria-label]="'Delete ' + row.name"
+      (click)="askToDelete()"
+    >
+      Delete
+    </button>
+  </div>
+}
+@if (problemText(); as text) {
+  <p role="alert" class="problem">{{ text }}</p>
+}

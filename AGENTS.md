@@ -40,8 +40,8 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - `server/src/http/base.ts` - `createBaseApp`: the error envelope, JSON-only 16 KiB bodies, no Ajv coercion or stripping, security headers, log redaction.
 - `server/src/auth/` - scrypt password hashes, sessions (only SHA-256 token hashes are stored), the guard decorator and the XSRF check.
 - `server/src/records/` - the records repository (keyset paging, every query scoped to the session's user) and its routes.
-- `server/src/storages/`, `server/src/moves/`, `server/src/totals/` - storages with balances computed from records, moves (two `transfer` legs in one transaction) and per-month totals per currency; `server/src/http/validation.ts` holds the shared day, amount and PostgreSQL-error helpers.
-- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages.
+- `server/src/storages/`, `server/src/moves/`, `server/src/totals/` - storages with balances computed from records (rename, archive, and delete while no record names one), moves (two `transfer` legs in one transaction) and per-month totals per currency; `server/src/http/validation.ts` holds the shared day, amount and PostgreSQL-error helpers.
+- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages, 0005 storage archive.
 - `src/app/core/api/` - the API types and `toApiProblem`; `src/app/core/auth/` - session state, guards and the 401 interceptor.
 - `compose.yaml`, `Dockerfile`, `docker/` - the home stack: a hardened server container plus PostgreSQL on an internal network.
 

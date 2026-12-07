@@ -16,14 +16,9 @@
 
 h1,
 h2,
-h3,
 p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-h3 {
-  font-size: 1.125rem;
 }
 
 .storage-list {
@@ -42,24 +37,14 @@ h3 {
 }
 
 .storage-list > li {
-  display: grid;
-  gap: var(--space-1);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-2);
   min-width: 0;
 }
 
-.kind,
-.none {
+.hint {
   font-size: 0.875rem;
-}
-
-.amounts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-variant-numeric: tabular-nums;
 }
 
 .notice:empty {

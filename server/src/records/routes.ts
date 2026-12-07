@@ -2,7 +2,7 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import { ID_PATTERN, isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import {
   createRecord,
   deleteRecord,
@@ -20,7 +20,6 @@ export interface RecordsPluginOptions {
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_LABEL = 200;
-const ID_PATTERN = '^[1-9][0-9]{0,14}$';
 const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 const MONTH_PATTERN = /^([0-9]{4})-(0[1-9]|1[0-2])$/;
 const FOREIGN_KEY_VIOLATION = '23503';

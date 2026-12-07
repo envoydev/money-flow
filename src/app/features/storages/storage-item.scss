@@ -1,0 +1,49 @@
+:host {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+h3,
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  font-size: 1.125rem;
+}
+
+.kind,
+.none {
+  font-size: 0.875rem;
+}
+
+.amounts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.rename {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.rename input {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.problem::before {
+  content: 'Error: ';
+  font-weight: 600;
+}

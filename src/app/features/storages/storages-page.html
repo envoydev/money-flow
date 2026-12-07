@@ -6,21 +6,17 @@
   @if (storages.hasValue() && currencies.hasValue()) {
     @if (rows().length === 0) {
       <p>No storages yet - add one below.</p>
+    } @else if (activeRows().length === 0) {
+      <p>All storages are archived - restore one below or add a new one.</p>
     } @else {
       <ul class="storage-list">
-        @for (row of rows(); track row.id) {
+        @for (row of activeRows(); track row.id) {
           <li>
-            <h3>{{ row.name }}</h3>
-            <p class="kind">{{ row.kind }}</p>
-            @if (row.balances.length === 0) {
-              <p class="none">No money recorded yet</p>
-            } @else {
-              <ul class="amounts">
-                @for (balance of row.balances; track balance.currency) {
-                  <li>{{ balance.text }}</li>
-                }
-              </ul>
-            }
+            <app-storage-item
+              [storage]="row"
+              (changed)="onChanged($event)"
+              (reloadRequested)="onReloadRequested()"
+            />
           </li>
         }
       </ul>
@@ -37,7 +33,7 @@
   <section class="panel" aria-labelledby="move-heading">
     <h2 id="move-heading">Move money</h2>
     <app-move-form
-      [storages]="storageItems()"
+      [storages]="activeStorages()"
       [currencies]="currencyItems()"
       (moved)="onChanged('Money moved.')"
       (reloadRequested)="onReloadRequested()"
@@ -52,4 +48,22 @@
       (reloadRequested)="onReloadRequested()"
     />
   </section>
+
+  @if (archivedRows().length > 0) {
+    <section class="panel" aria-labelledby="archived-heading">
+      <h2 id="archived-heading">Archived</h2>
+      <p class="hint">Kept for history; not offered when you add a record or move money.</p>
+      <ul class="storage-list">
+        @for (row of archivedRows(); track row.id) {
+          <li>
+            <app-storage-item
+              [storage]="row"
+              (changed)="onChanged($event)"
+              (reloadRequested)="onReloadRequested()"
+            />
+          </li>
+        }
+      </ul>
+    </section>
+  }
 }

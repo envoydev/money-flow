@@ -21,6 +21,18 @@ export class StoragesApi {
     return this.#send(this.#http.post<Storage>(STORAGES_URL, body));
   }
 
+  async rename(id: number, name: string): Promise<void> {
+    await this.#send(this.#http.patch<null>(`${STORAGES_URL}/${id}`, { name: name.trim() }));
+  }
+
+  async setArchived(id: number, archived: boolean): Promise<void> {
+    await this.#send(this.#http.patch<null>(`${STORAGES_URL}/${id}`, { archived }));
+  }
+
+  async remove(id: number): Promise<void> {
+    await this.#send(this.#http.delete<null>(`${STORAGES_URL}/${id}`));
+  }
+
   move(input: NewMove): Promise<Move> {
     return this.#send(this.#http.post<Move>(MOVES_URL, input));
   }

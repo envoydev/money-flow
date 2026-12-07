@@ -22,7 +22,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
 }
 
 export function aStorage(overrides: Partial<Storage> = {}): Storage {
-  return { id: 1, name: 'Bank', kind: 'bank_account', balances: [], ...overrides };
+  return { id: 1, name: 'Bank', kind: 'bank_account', archived: false, balances: [], ...overrides };
 }
 
 export function aTotal(overrides: Partial<Total> = {}): Total {

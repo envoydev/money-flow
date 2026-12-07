@@ -2,13 +2,16 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import { ID_PATTERN, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import {
   createStorage,
+  deleteStorage,
   listStorages,
   MAX_STORAGES,
   STORAGE_KINDS,
+  type StorageChange,
   type StorageKind,
+  updateStorage,
 } from './repository.ts';
 
 export interface StoragesPluginOptions {
@@ -19,6 +22,8 @@ const MAX_NAME = 100;
 const MAX_OPENINGS = 10;
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
+const RESTRICT_VIOLATION = '23001';
+const NAME_TAKEN = 'A storage with this name already exists.';
 
 interface CreateBody {
   readonly name: string;
@@ -56,6 +61,40 @@ const createSchema = {
   },
 } as const;
 
+const idParams = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id'],
+  properties: { id: { type: 'string', pattern: ID_PATTERN } },
+} as const;
+
+const updateSchema = {
+  params: idParams,
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    minProperties: 1,
+    properties: {
+      name: { type: 'string', maxLength: 1000 },
+      archived: { type: 'boolean' },
+    },
+  },
+} as const;
+
+const deleteSchema = { params: idParams } as const;
+
+function validName(raw: string): string {
+  const name = raw.trim();
+  if (name.length < 1 || name.length > MAX_NAME) {
+    throw invalid(`name must be 1 to ${MAX_NAME} characters.`);
+  }
+  return name;
+}
+
+function notFound(): AppError {
+  return new AppError(404, 'not_found', 'No such storage.');
+}
+
 function invalid(message: string): AppError {
   return new AppError(400, 'validation_failed', message);
 }
@@ -72,10 +111,7 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
       { schema: createSchema, onRequest: app.requireAuth },
       async (request, reply) => {
         const { user } = authOf(request);
-        const name = request.body.name.trim();
-        if (name.length < 1 || name.length > MAX_NAME) {
-          throw invalid(`name must be 1 to ${MAX_NAME} characters.`);
-        }
+        const name = validName(request.body.name);
         const openings = request.body.openings ?? [];
         if (new Set(openings.map((o) => o.currency)).size !== openings.length) {
           throw invalid('Each currency may have one opening amount.');
@@ -86,7 +122,7 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
         } catch (error) {
           const pgError = pgErrorOf(error);
           if (pgError?.code === UNIQUE_VIOLATION) {
-            throw new AppError(409, 'conflict', 'A storage with this name already exists.');
+            throw new AppError(409, 'conflict', NAME_TAKEN);
           }
           if (pgError?.code === FOREIGN_KEY_VIOLATION) throw invalid('Unknown currency.');
           throw error;
@@ -94,6 +130,66 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
         if (!result.ok) throw invalid(`You can keep at most ${MAX_STORAGES} storages.`);
         request.log.info({ userId: user.id, storageId: result.storage.id }, 'storage created');
         return reply.code(201).send(result.storage);
+      },
+    );
+
+    app.patch<{ Params: { id: string }; Body: StorageChange }>(
+      '/api/storages/:id',
+      { schema: updateSchema, onRequest: app.requireAuth },
+      async (request, reply) => {
+        const { user } = authOf(request);
+        const id = Number(request.params.id);
+        const { name, archived } = request.body;
+        const change: StorageChange = {
+          ...(name === undefined ? {} : { name: validName(name) }),
+          ...(archived === undefined ? {} : { archived }),
+        };
+        let updated: boolean;
+        try {
+          updated = await updateStorage(pool, user.id, id, change);
+        } catch (error) {
+          if (pgErrorOf(error)?.code === UNIQUE_VIOLATION) {
+            throw new AppError(409, 'conflict', NAME_TAKEN);
+          }
+          throw error;
+        }
+        if (!updated) throw notFound();
+        request.log.info(
+          {
+            userId: user.id,
+            storageId: id,
+            renamed: change.name !== undefined,
+            ...(change.archived === undefined ? {} : { archived: change.archived }),
+          },
+          'storage updated',
+        );
+        return reply.code(204).send();
+      },
+    );
+
+    app.delete<{ Params: { id: string } }>(
+      '/api/storages/:id',
+      { schema: deleteSchema, onRequest: app.requireAuth },
+      async (request, reply) => {
+        const { user } = authOf(request);
+        const id = Number(request.params.id);
+        let deleted: boolean;
+        try {
+          deleted = await deleteStorage(pool, user.id, id);
+        } catch (error) {
+          if (pgErrorOf(error)?.code === RESTRICT_VIOLATION) {
+            request.log.info({ userId: user.id, storageId: id }, 'storage delete refused');
+            throw new AppError(
+              409,
+              'conflict',
+              'Records still use this storage. Delete them first.',
+            );
+          }
+          throw error;
+        }
+        if (!deleted) throw notFound();
+        request.log.info({ userId: user.id, storageId: id }, 'storage deleted');
+        return reply.code(204).send();
       },
     );
   },

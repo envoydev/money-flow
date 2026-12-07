@@ -47,7 +47,7 @@
   @if (currencies.hasValue()) {
     <app-record-form
       [currencies]="currencyItems()"
-      [storages]="storageItems()"
+      [storages]="activeStorages()"
       (created)="onCreated($event)"
       (reloadRequested)="onReloadRequested()"
     />

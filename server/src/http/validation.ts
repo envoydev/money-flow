@@ -1,4 +1,5 @@
 export const MAX_AMOUNT = 999_999_999_999_999;
+export const ID_PATTERN = '^[1-9][0-9]{0,14}$';
 
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 

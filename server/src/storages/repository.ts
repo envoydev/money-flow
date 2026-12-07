@@ -21,6 +21,7 @@ export interface Storage {
   readonly id: number;
   readonly name: string;
   readonly kind: StorageKind;
+  readonly archived: boolean;
   readonly balances: readonly Balance[];
 }
 
@@ -38,13 +39,14 @@ interface BalanceRow {
   id: number;
   name: string;
   kind: StorageKind;
+  archived: boolean;
   currency: string | null;
   amount_minor: number | null;
 }
 
 const LIST_SQL = `
   WITH mine AS (
-    SELECT id, name, kind FROM storages
+    SELECT id, name, kind, archived_at IS NOT NULL AS archived FROM storages
      WHERE user_id = $1
      ORDER BY name, id
      LIMIT ${MAX_STORAGES}
@@ -60,7 +62,7 @@ const LIST_SQL = `
       FROM movements
      GROUP BY storage_id, currency
   )
-  SELECT m.id, m.name, m.kind, s.currency, s.amount_minor
+  SELECT m.id, m.name, m.kind, m.archived, s.currency, s.amount_minor
     FROM mine m
     LEFT JOIN sums s ON s.storage_id = m.id
    ORDER BY m.name, m.id, s.currency`;
@@ -71,7 +73,10 @@ export async function listStorages(pool: pg.Pool, userId: number): Promise<Stora
   for (const row of rows) {
     let entry = byId.get(row.id);
     if (!entry) {
-      entry = { storage: { id: row.id, name: row.name, kind: row.kind }, balances: [] };
+      entry = {
+        storage: { id: row.id, name: row.name, kind: row.kind, archived: row.archived },
+        balances: [],
+      };
       byId.set(row.id, entry);
     }
     if (row.currency !== null && row.amount_minor !== null) {
@@ -118,11 +123,49 @@ export async function createStorage(
     }
     await client.query('COMMIT');
     const balances = [...input.openings].sort((a, b) => a.currency.localeCompare(b.currency));
-    return { ok: true, storage: { id, name: input.name, kind: input.kind, balances } };
+    return {
+      ok: true,
+      storage: { id, name: input.name, kind: input.kind, archived: false, balances },
+    };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+}
+
+export interface StorageChange {
+  readonly name?: string;
+  readonly archived?: boolean;
+}
+
+export async function updateStorage(
+  pool: pg.Pool,
+  userId: number,
+  id: number,
+  change: StorageChange,
+): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    `UPDATE storages
+        SET name = COALESCE($3, name),
+            archived_at = CASE
+              WHEN $4::boolean IS NULL THEN archived_at
+              WHEN $4::boolean THEN COALESCE(archived_at, now())
+              ELSE NULL
+            END,
+            updated_at = now(),
+            version = version + 1
+      WHERE user_id = $1 AND id = $2`,
+    [userId, id, change.name ?? null, change.archived ?? null],
+  );
+  return rowCount === 1;
+}
+
+export async function deleteStorage(pool: pg.Pool, userId: number, id: number): Promise<boolean> {
+  const { rowCount } = await pool.query('DELETE FROM storages WHERE user_id = $1 AND id = $2', [
+    userId,
+    id,
+  ]);
+  return rowCount === 1;
 }
