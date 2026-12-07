@@ -21,6 +21,8 @@ import { StorageItem, type StorageRow } from './storage-item';
 import { STORAGE_KIND_LABELS } from './storage-kinds';
 import { STORAGES_URL } from './storages-api';
 
+const STALE_TEXT = 'Could not refresh - these balances may be out of date.';
+
 @Component({
   selector: 'app-storages-page',
   imports: [StorageForm, MoveForm, StorageItem, MatButtonModule],
@@ -76,9 +78,11 @@ export class StoragesPage {
     return [...counts].sort((a, b) => b[1] - a[1]).map(([code]) => code);
   });
 
-  protected readonly storagesError = computed(() =>
-    this.storages.error() ? problemText(toApiProblem(this.storages.error()).code) : '',
-  );
+  protected readonly storagesError = computed(() => {
+    const error = this.storages.error();
+    if (!error) return '';
+    return this.listVersion() === undefined ? problemText(toApiProblem(error).code) : STALE_TEXT;
+  });
   protected readonly currenciesError = computed(() =>
     this.currencies.error() ? problemText(toApiProblem(this.currencies.error()).code) : '',
   );

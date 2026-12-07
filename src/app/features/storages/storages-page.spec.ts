@@ -158,7 +158,7 @@ describe('StoragesPage', () => {
     expect(fixture.debugElement.query(By.directive(MoveForm))?.componentInstance).toBe(moveForm);
     expect(fixture.debugElement.query(By.directive(StorageForm))).not.toBeNull();
     expect(root().querySelector('.balances [role="alert"]')?.textContent).toBe(
-      problemText('network'),
+      'Could not refresh - these balances may be out of date.',
     );
     expect(
       Array.from(root().querySelectorAll('button')).some(
