@@ -1,4 +1,36 @@
+@use '@angular/material' as mat;
+
 @layer reset, tokens, base;
+
+html {
+  color-scheme: light dark;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+      ),
+      typography: (
+        plain-family: (
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif,
+        ),
+        brand-family: (
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif,
+        ),
+      ),
+      density: 0,
+    )
+  );
+}
+
+@include mat.strong-focus-indicators();
 
 @layer reset {
   *,
@@ -14,38 +46,15 @@
 
 @layer tokens {
   :root {
-    color-scheme: light dark;
-    --space-2: 0.5rem;
-    --space-3: 0.75rem;
-    --space-4: 1rem;
-    --space-5: 1.5rem;
-    --radius-1: 0.5rem;
-    --radius-2: 0.75rem;
-    --color-bg: #f5f6f8;
-    --color-surface: #ffffff;
-    --color-surface-hover: #eef0f4;
-    --color-text: #1b1d22;
-    --color-text-muted: #4a4f5a;
-    --color-border: #d6d9e0;
-    --color-border-strong: #8a909c;
-    --color-primary: #1d5bd8;
-    --color-on-primary: #ffffff;
-    --color-focus: #1d5bd8;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --color-bg: #15171c;
-      --color-surface: #1e2128;
-      --color-surface-hover: #2a2e37;
-      --color-text: #eceef2;
-      --color-text-muted: #b3b8c3;
-      --color-border: #343944;
-      --color-border-strong: #6e7584;
-      --color-primary: #7aa7ff;
-      --color-on-primary: #0b1530;
-      --color-focus: #7aa7ff;
-    }
+    --radius-1: var(--mat-sys-corner-small);
+    --radius-2: var(--mat-sys-corner-medium);
+    --color-bg: var(--mat-sys-surface);
+    --color-surface: var(--mat-sys-surface-container-low);
+    --color-text: var(--mat-sys-on-surface);
+    --color-text-muted: var(--mat-sys-on-surface-variant);
+    --color-border: var(--mat-sys-outline-variant);
+    --color-border-strong: var(--mat-sys-outline);
+    --color-primary: var(--mat-sys-primary);
   }
 }
 
@@ -53,84 +62,15 @@
   body {
     background: var(--color-bg);
     color: var(--color-text);
-    font-family:
-      system-ui,
-      -apple-system,
-      'Segoe UI',
-      Roboto,
-      sans-serif;
-    line-height: 1.5;
+    font: var(--mat-sys-body-large);
   }
 
-  button {
-    min-block-size: 2.75rem;
-    padding: 0 var(--space-4);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-1);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font: inherit;
-    cursor: pointer;
-
-    &:hover:not(:disabled) {
-      background: var(--color-surface-hover);
-    }
-
-    &:focus-visible {
-      outline: 3px solid var(--color-focus);
-      outline-offset: 2px;
-    }
-
-    &:disabled {
-      cursor: not-allowed;
-      opacity: 0.55;
-    }
-
-    &.primary {
-      border-color: var(--color-primary);
-      background: var(--color-primary);
-      color: var(--color-on-primary);
-    }
+  a {
+    color: var(--mat-sys-primary);
   }
 
-  input:not([type='checkbox']),
-  select {
-    min-block-size: 2.75rem;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-1);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font: inherit;
-    font-size: 1rem;
-
-    &:disabled {
-      cursor: not-allowed;
-      opacity: 0.55;
-    }
-  }
-
-  input[type='checkbox'] {
-    inline-size: 1.25rem;
-    block-size: 1.25rem;
-    accent-color: var(--color-primary);
-  }
-
-  label {
-    color: var(--color-text);
-    font-weight: 500;
-  }
-
-  label:has(> input[type='checkbox']) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-block-size: 2.75rem;
-  }
-
-  input:focus-visible,
-  select:focus-visible {
-    outline: 3px solid var(--color-focus);
+  a:focus-visible {
+    outline: 3px solid var(--mat-sys-primary);
     outline-offset: 2px;
   }
 

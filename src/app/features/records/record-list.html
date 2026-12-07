@@ -20,6 +20,7 @@
             <span>{{ row.confirmText }}</span>
             <button
               #confirmButton
+              matButton="outlined"
               type="button"
               [attr.aria-label]="'Confirm delete ' + row.summary"
               [disabled]="deletingId() === row.id"
@@ -28,6 +29,7 @@
               Delete
             </button>
             <button
+              matButton
               type="button"
               [attr.aria-label]="'Cancel deleting ' + row.summary"
               [disabled]="deletingId() === row.id"
@@ -38,6 +40,7 @@
           </span>
         } @else {
           <button
+            matButton
             type="button"
             [attr.data-delete-for]="row.id"
             [attr.aria-label]="'Delete ' + row.summary"

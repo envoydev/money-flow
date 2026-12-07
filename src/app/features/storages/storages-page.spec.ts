@@ -1,6 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatCardHarness } from '@angular/material/card/testing';
 import { By } from '@angular/platform-browser';
 import { problemText } from '../../core/api/api-error';
 import type { Storage } from '../../core/api/api-types';
@@ -149,5 +152,24 @@ describe('StoragesPage', () => {
     retry?.click();
     await expectReload();
     expect(root().querySelectorAll('.storage-list > li')).toHaveLength(3);
+  });
+
+  it('offers Try again as a Material button that loads the storages again', async () => {
+    fixture = TestBed.createComponent(StoragesPage);
+    fixture.detectChanges();
+    http.expectOne('/api/currencies').flush({ items: CURRENCIES });
+    http
+      .expectOne('/api/storages')
+      .flush(
+        { error: { code: 'internal', message: 'x' } },
+        { status: 500, statusText: 'Server Error' },
+      );
+    await settle();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const retry = await loader.getHarness(MatButtonHarness.with({ text: 'Try again' }));
+    expect(await retry.getAppearance()).toBe('outlined');
+    (await retry.host()).dispatchEvent('click');
+    await expectReload();
+    expect(await loader.getAllHarnesses(MatCardHarness)).toHaveLength(3);
   });
 });

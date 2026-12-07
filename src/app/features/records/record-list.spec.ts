@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { MoneyRecord } from '../../core/api/api-types';
 import { aRecord } from '../../../testing/api-fixtures';
@@ -158,5 +160,19 @@ describe('RecordList', () => {
       await fixture.whenStable();
       expect(root().textContent).toContain('Delete this record?');
     });
+  });
+
+  it('renders Delete, the confirm and Cancel as Material buttons, the confirm never filled', async () => {
+    await render([aRecord({ id: 7 })]);
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    await (await loader.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
+    const confirm = await loader.getHarness(
+      MatButtonHarness.with({ selector: '[aria-label^="Confirm delete"]' }),
+    );
+    expect(await confirm.getAppearance()).toBe('outlined');
+    expect(document.activeElement).toBe(button(/^Confirm delete/));
+    await (await loader.getHarness(MatButtonHarness.with({ text: 'Cancel' }))).click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(button(/^Delete/));
   });
 });

@@ -8,6 +8,11 @@ import {
   signal,
 } from '@angular/core';
 import { FormField, applyEach, form, submit, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { Currency, NewStorage, Storage, StorageKind } from '../../core/api/api-types';
 import { amountErrorText, parseAmount } from '../../core/money';
@@ -37,7 +42,8 @@ function emptyModel(): StorageFormModel {
 
 @Component({
   selector: 'app-storage-form',
-  imports: [FormField],
+  imports: [FormField, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule],
+  providers: [provideFormFieldDefaults()],
   templateUrl: './storage-form.html',
   styleUrl: './storage-form.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

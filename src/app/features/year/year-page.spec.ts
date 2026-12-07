@@ -1,6 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatCardHarness } from '@angular/material/card/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { problemText } from '../../core/api/api-error';
@@ -125,5 +128,18 @@ describe('YearPage', () => {
     });
     await settle();
     expect(root().querySelectorAll('.months > li')).toHaveLength(12);
+  });
+
+  it('shows each month as a Material card and the year bar as Material buttons', async () => {
+    await open('/year?year=2026', '/api/totals?year=2026');
+    const loader = TestbedHarnessEnvironment.loader(harness.fixture);
+    expect(await loader.getAllHarnesses(MatCardHarness.with({ ancestor: '.months' }))).toHaveLength(
+      12,
+    );
+    const bar = await loader.getAllHarnesses(MatButtonHarness.with({ ancestor: '.year-bar' }));
+    expect(await Promise.all(bar.map((button) => button.getText()))).toEqual([
+      'Previous year',
+      'Next year',
+    ]);
   });
 });

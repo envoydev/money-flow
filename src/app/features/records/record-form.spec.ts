@@ -1,6 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
+import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { aRecord, aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import { RecordForm } from './record-form';
 
@@ -258,5 +262,35 @@ describe('RecordForm', () => {
         'To move money between storages, use Move on the Storages page.',
       );
     });
+  });
+
+  it('puts every field in a Material form field, the refund box in mat-checkbox and Add record as the one filled button', async () => {
+    await create();
+    fixture.componentRef.setInput('storages', [aStorage()]);
+    await tick();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const fields = await loader.getAllHarnesses(MatFormFieldHarness);
+    const labels = await Promise.all(fields.map((field) => field.getLabel()));
+    const looks = new Set(await Promise.all(fields.map((field) => field.getAppearance())));
+    expect(looks).toEqual(new Set(['outline']));
+    expect(labels).toEqual([
+      'Date',
+      'Amount',
+      'Currency',
+      'Direction',
+      'Storage',
+      'Label (optional)',
+    ]);
+    expect(await loader.getHarness(MatCheckboxHarness.with({ label: /Money back/ }))).toBeTruthy();
+    const filled = await loader.getAllHarnesses(MatButtonHarness.with({ appearance: 'filled' }));
+    expect(await Promise.all(filled.map((button) => button.getText()))).toEqual(['Add record']);
+  });
+
+  it('marks the empty amount invalid and points it at its error after a submit', async () => {
+    await create();
+    await submit();
+    const amount = control<HTMLInputElement>('Amount');
+    expect(amount.getAttribute('aria-invalid')).toBe('true');
+    expect(amount.getAttribute('aria-describedby')?.split(' ')).toContain('record-amount-error');
   });
 });

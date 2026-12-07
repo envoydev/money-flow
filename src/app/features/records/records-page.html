@@ -1,10 +1,12 @@
 <h1>Records</h1>
 
 <nav class="month-bar" aria-label="Month">
-  <a routerLink="/" [queryParams]="{ month: previousMonth() }">Previous month</a>
+  <a matButton="outlined" routerLink="/" [queryParams]="{ month: previousMonth() }"
+    >Previous month</a
+  >
   <h2 class="month-title">{{ monthTitle() }}</h2>
-  <a routerLink="/" [queryParams]="{ month: nextMonth() }">Next month</a>
-  <a routerLink="/year" [queryParams]="{ year: year() }">Year {{ year() }}</a>
+  <a matButton="outlined" routerLink="/" [queryParams]="{ month: nextMonth() }">Next month</a>
+  <a matButton routerLink="/year" [queryParams]="{ year: year() }">Year {{ year() }}</a>
 </nav>
 
 <section class="totals" aria-labelledby="totals-heading">
@@ -13,30 +15,30 @@
     @if (monthTotals().length === 0) {
       <p>No income or spend this month</p>
     } @else {
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Currency</th>
-            <th scope="col">Income</th>
-            <th scope="col">Spend</th>
-            <th scope="col">Net</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of monthTotals(); track row.currency) {
-            <tr>
-              <th scope="row">{{ row.currency }}</th>
-              <td>{{ row.income }}</td>
-              <td>{{ row.spend }}</td>
-              <td>{{ row.net }}</td>
-            </tr>
-          }
-        </tbody>
+      <table mat-table [dataSource]="monthTotals()" [trackBy]="trackCurrency">
+        <ng-container matColumnDef="currency">
+          <th mat-header-cell *matHeaderCellDef scope="col">Currency</th>
+          <th class="row-header" *matCellDef="let row" scope="row">{{ row.currency }}</th>
+        </ng-container>
+        <ng-container matColumnDef="income">
+          <th mat-header-cell *matHeaderCellDef scope="col">Income</th>
+          <td mat-cell *matCellDef="let row">{{ row.income }}</td>
+        </ng-container>
+        <ng-container matColumnDef="spend">
+          <th mat-header-cell *matHeaderCellDef scope="col">Spend</th>
+          <td mat-cell *matCellDef="let row">{{ row.spend }}</td>
+        </ng-container>
+        <ng-container matColumnDef="net">
+          <th mat-header-cell *matHeaderCellDef scope="col">Net</th>
+          <td mat-cell *matCellDef="let row">{{ row.net }}</td>
+        </ng-container>
+        <tr mat-header-row *matHeaderRowDef="totalColumns"></tr>
+        <tr mat-row *matRowDef="let row; columns: totalColumns"></tr>
       </table>
     }
   } @else if (totalsError()) {
     <p role="alert" class="problem">{{ totalsError() }}</p>
-    <button type="button" (click)="retryTotals()">Try again</button>
+    <button matButton="outlined" type="button" (click)="retryTotals()">Try again</button>
   } @else {
     <p>Loading totals...</p>
   }
@@ -53,7 +55,7 @@
     />
   } @else if (currenciesError()) {
     <p role="alert">{{ currenciesError() }}</p>
-    <button type="button" (click)="retry()">Try again</button>
+    <button matButton="outlined" type="button" (click)="retry()">Try again</button>
   } @else {
     <p>Loading currencies...</p>
   }
@@ -83,6 +85,7 @@
     }
     @if (cursor() !== null) {
       <button
+        matButton="outlined"
         type="button"
         class="more"
         [disabled]="loadingMore() || first.isLoading()"
@@ -93,7 +96,7 @@
     }
   } @else if (firstError()) {
     <p role="alert" class="problem">{{ firstError() }}</p>
-    <button type="button" (click)="retry()">Try again</button>
+    <button matButton="outlined" type="button" (click)="retry()">Try again</button>
   } @else {
     <p>Loading records...</p>
   }

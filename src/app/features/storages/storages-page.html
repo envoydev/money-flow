@@ -23,7 +23,7 @@
     }
   } @else if (storagesError() || currenciesError()) {
     <p role="alert" class="problem">{{ storagesError() || currenciesError() }}</p>
-    <button type="button" (click)="retry()">Try again</button>
+    <button matButton="outlined" type="button" (click)="retry()">Try again</button>
   } @else {
     <p>Loading storages...</p>
   }

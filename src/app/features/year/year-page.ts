@@ -1,6 +1,8 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { problemText, toApiProblem } from '../../core/api/api-error';
 import type { CurrencyList, Total, YearTotals } from '../../core/api/api-types';
@@ -12,7 +14,7 @@ const MONTHS_IN_YEAR = 12;
 
 @Component({
   selector: 'app-year-page',
-  imports: [RouterLink],
+  imports: [RouterLink, MatButtonModule, MatCardModule],
   templateUrl: './year-page.html',
   styleUrl: './year-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

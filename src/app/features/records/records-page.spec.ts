@@ -1,4 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatTableHarness } from '@angular/material/table/testing';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -337,5 +340,23 @@ describe('RecordsPage', () => {
     component(RecordForm).reloadRequested.emit();
     await flushMonthReload(page([aRecord({ id: 1 }), aRecord({ id: 2 })]));
     expect(root().querySelectorAll('app-record-list li')).toHaveLength(2);
+  });
+
+  it('shows the month totals in a Material table and the month bar and Load more as Material buttons', async () => {
+    await open('/?month=2026-03', page([aRecord({ id: 1 })], 'c1'));
+    const loader = TestbedHarnessEnvironment.loader(harness.fixture);
+    const table = await loader.getHarness(MatTableHarness.with({ ancestor: '.totals' }));
+    const rows = await table.getRows();
+    expect(await Promise.all(rows.map(async (row) => (await row.host()).text()))).toEqual([
+      'UAH1000.00250.00750.00',
+      'USD0.0012.50-12.50',
+    ]);
+    const bar = await loader.getAllHarnesses(MatButtonHarness.with({ ancestor: '.month-bar' }));
+    expect(await Promise.all(bar.map((link) => link.getText()))).toEqual([
+      'Previous month',
+      'Next month',
+      'Year 2026',
+    ]);
+    expect(await loader.getHarness(MatButtonHarness.with({ text: 'Load more' }))).toBeTruthy();
   });
 });

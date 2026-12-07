@@ -1,15 +1,21 @@
 :host {
   display: grid;
-  gap: var(--space-5);
+  gap: 1.5rem;
   max-width: 64rem;
   margin: 0 auto;
-  padding: var(--space-4);
+  padding: 1rem 0;
   box-sizing: border-box;
+}
+
+@media (min-width: 40rem) {
+  :host {
+    padding-inline: 1rem;
+  }
 }
 
 section {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
   min-width: 0;
 }
 
@@ -22,18 +28,18 @@ p {
 }
 
 h3 {
-  font-size: 1.125rem;
+  font: var(--mat-sys-title-medium);
 }
 
 .year-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: 0.5rem;
 }
 
 .months {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
   grid-template-columns: 1fr;
   margin: 0;
   padding: 0;
@@ -47,13 +53,16 @@ h3 {
 }
 
 .months > li {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-2);
-  background: var(--color-surface);
   min-width: 0;
+}
+
+mat-card {
+  block-size: 100%;
+}
+
+.month {
+  display: grid;
+  gap: 0.25rem;
 }
 
 .lines {

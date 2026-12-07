@@ -2,6 +2,10 @@ import { Component } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatFormFieldHarness } from '@angular/material/form-field/testing';
+import { MatInputHarness } from '@angular/material/input/testing';
 import { Router, provideRouter } from '@angular/router';
 import { problemText } from '../../core/api/api-error';
 import { LoginPage } from './login-page';
@@ -156,5 +160,17 @@ describe('LoginPage', () => {
     await fillAndSubmit();
     httpMock.expectOne(LOGIN_URL).error(new ProgressEvent('error'));
     await settled(() => expect(alertText()).toContain(problemText('network')));
+  });
+
+  it('renders both fields as Material inputs and Sign in as the filled button', async () => {
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    expect(await loader.getAllHarnesses(MatInputHarness)).toHaveLength(2);
+    const fields = await loader.getAllHarnesses(MatFormFieldHarness);
+    expect(await Promise.all(fields.map((field) => field.getAppearance()))).toEqual([
+      'outline',
+      'outline',
+    ]);
+    const signIn = await loader.getHarness(MatButtonHarness.with({ text: 'Sign in' }));
+    expect(await signIn.getAppearance()).toBe('filled');
   });
 });

@@ -1,8 +1,8 @@
 <h1>Year {{ year() }}</h1>
 
 <nav class="year-bar" aria-label="Year">
-  <a routerLink="/year" [queryParams]="{ year: year() - 1 }">Previous year</a>
-  <a routerLink="/year" [queryParams]="{ year: year() + 1 }">Next year</a>
+  <a matButton="outlined" routerLink="/year" [queryParams]="{ year: year() - 1 }">Previous year</a>
+  <a matButton="outlined" routerLink="/year" [queryParams]="{ year: year() + 1 }">Next year</a>
 </nav>
 
 @if (totals.hasValue() && currencies.hasValue()) {
@@ -24,25 +24,29 @@
     <ul class="months">
       @for (row of months(); track row.month) {
         <li>
-          <h3>
-            <a routerLink="/" [queryParams]="{ month: row.month }">{{ row.title }}</a>
-          </h3>
-          @if (row.lines.length === 0) {
-            <p class="none">No records</p>
-          } @else {
-            <ul class="lines">
-              @for (line of row.lines; track line.currency) {
-                <li>{{ line.text }}</li>
+          <mat-card appearance="outlined">
+            <mat-card-content class="month">
+              <h3>
+                <a routerLink="/" [queryParams]="{ month: row.month }">{{ row.title }}</a>
+              </h3>
+              @if (row.lines.length === 0) {
+                <p class="none">No records</p>
+              } @else {
+                <ul class="lines">
+                  @for (line of row.lines; track line.currency) {
+                    <li>{{ line.text }}</li>
+                  }
+                </ul>
               }
-            </ul>
-          }
+            </mat-card-content>
+          </mat-card>
         </li>
       }
     </ul>
   </section>
 } @else if (error()) {
   <p role="alert" class="problem">{{ error() }}</p>
-  <button type="button" (click)="retry()">Try again</button>
+  <button matButton="outlined" type="button" (click)="retry()">Try again</button>
 } @else {
   <p>Loading totals...</p>
 }

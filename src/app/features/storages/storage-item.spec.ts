@@ -1,6 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatCardHarness } from '@angular/material/card/testing';
+import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { StorageItem, type StorageRow } from './storage-item';
 
 const BANK: StorageRow = {
@@ -203,5 +207,53 @@ describe('StorageItem', () => {
       expect(root().querySelector('[role="alert"]')?.textContent).toContain('Connection lost');
     });
     expect(reloads).toBe(1);
+  });
+
+  describe('as a Material card', () => {
+    const loader = () => TestbedHarnessEnvironment.loader(fixture);
+
+    it('wraps the storage in a card', async () => {
+      const card = await loader().getHarness(MatCardHarness);
+      expect(await card.getText()).toContain('Bank');
+    });
+
+    it('returns focus to Rename after Cancel, and makes Save the filled button', async () => {
+      await click('Rename');
+      expect(document.activeElement).toBe(nameInput());
+      const field = await loader().getHarness(MatFormFieldHarness);
+      expect(await field.getAppearance()).toBe('outline');
+      const save = await loader().getHarness(MatButtonHarness.with({ text: 'Save' }));
+      expect(await save.getAppearance()).toBe('filled');
+      await click('Cancel');
+      expect(document.activeElement).toBe(button('Rename'));
+    });
+
+    it('marks an empty name invalid', async () => {
+      await click('Rename');
+      await typeName('');
+      await click('Save');
+      expect(nameInput().getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('focuses the outlined Yes, delete on Delete, and Delete again after a refused delete', async () => {
+      await click('Delete');
+      expect(document.activeElement).toBe(button('Yes, delete'));
+      const confirm = await loader().getHarness(MatButtonHarness.with({ text: 'Yes, delete' }));
+      expect(await confirm.getAppearance()).toBe('outlined');
+      await click('Yes, delete');
+      http.expectOne('/api/storages/7').flush(
+        {
+          error: {
+            code: 'conflict',
+            message: 'Records still use this storage. Delete them first.',
+          },
+        },
+        { status: 409, statusText: 'Conflict' },
+      );
+      await vi.waitFor(async () => {
+        await settle();
+        expect(document.activeElement).toBe(button('Delete'));
+      });
+    });
   });
 });

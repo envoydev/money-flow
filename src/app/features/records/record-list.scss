@@ -4,7 +4,7 @@
 
 .records {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -12,8 +12,8 @@
 
 .record {
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-2);
   background: var(--color-surface);
@@ -31,7 +31,7 @@
 }
 
 .storage {
-  font-size: 0.875rem;
+  font: var(--mat-sys-body-medium);
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
@@ -44,14 +44,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0.5rem;
 }
 
 @media (min-width: 40rem) {
   .record {
     grid-template-columns: 9rem 6rem 8rem minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-4);
+    gap: 1rem;
   }
 
   .amount {

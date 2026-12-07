@@ -11,6 +11,7 @@ import {
   viewChild,
   ElementRef,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import type { MoneyRecord } from '../../core/api/api-types';
 import { DIRECTION_LABELS } from './directions';
 import { formatMinor } from '../../core/money';
@@ -33,6 +34,7 @@ function directionText(record: MoneyRecord): string {
 
 @Component({
   selector: 'app-record-list',
+  imports: [MatButtonModule],
   templateUrl: './record-list.html',
   styleUrl: './record-list.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,7 +47,10 @@ export class RecordList {
   readonly deleteConfirmed = output<number>();
 
   protected readonly confirmingId = signal<number | null>(null);
-  private readonly confirmButton = viewChild<ElementRef<HTMLButtonElement>>('confirmButton');
+  private readonly confirmButton = viewChild<string, ElementRef<HTMLButtonElement>>(
+    'confirmButton',
+    { read: ElementRef },
+  );
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 

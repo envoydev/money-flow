@@ -12,6 +12,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { StoragesApi } from './storages-api';
 
@@ -30,7 +35,8 @@ const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you try ag
 
 @Component({
   selector: 'app-storage-item',
-  imports: [FormField],
+  imports: [FormField, MatButtonModule, MatCardModule, MatFormFieldModule, MatInputModule],
+  providers: [provideFormFieldDefaults()],
   templateUrl: './storage-item.html',
   styleUrl: './storage-item.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,9 +65,18 @@ export class StorageItem {
   });
 
   private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
-  private readonly confirmButton = viewChild<ElementRef<HTMLButtonElement>>('confirmButton');
-  private readonly renameButton = viewChild<ElementRef<HTMLButtonElement>>('renameButton');
-  private readonly deleteButton = viewChild<ElementRef<HTMLButtonElement>>('deleteButton');
+  private readonly confirmButton = viewChild<string, ElementRef<HTMLButtonElement>>(
+    'confirmButton',
+    {
+      read: ElementRef,
+    },
+  );
+  private readonly renameButton = viewChild<string, ElementRef<HTMLButtonElement>>('renameButton', {
+    read: ElementRef,
+  });
+  private readonly deleteButton = viewChild<string, ElementRef<HTMLButtonElement>>('deleteButton', {
+    read: ElementRef,
+  });
 
   protected readonly nameError = computed(() => {
     const state = this.form.name();

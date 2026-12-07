@@ -1,4 +1,6 @@
 import { httpResource } from '@angular/common/http';
+import { MatButtonModule } from '@angular/material/button';
+import { MatTableModule } from '@angular/material/table';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -37,7 +39,7 @@ const startingPages = (first: RecordPage | undefined): MorePages => ({
 
 @Component({
   selector: 'app-records-page',
-  imports: [RecordForm, RecordList, RouterLink],
+  imports: [RecordForm, RecordList, RouterLink, MatButtonModule, MatTableModule],
   templateUrl: './records-page.html',
   styleUrl: './records-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -101,6 +103,8 @@ export class RecordsPage {
   );
   protected readonly cursor = computed(() => this.#more().cursor);
 
+  protected readonly totalColumns = ['currency', 'income', 'spend', 'net'] as const;
+  protected readonly trackCurrency = (_index: number, row: { currency: string }) => row.currency;
   protected readonly monthTotals = computed(() => {
     if (!this.totals.hasValue()) return [];
     const found = this.totals.value().months.find((m) => m.month === this.month());

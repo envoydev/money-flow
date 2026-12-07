@@ -9,6 +9,11 @@ import {
   signal,
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { Currency, Direction, MoneyRecord, NewRecord, Storage } from '../../core/api/api-types';
 import { localToday } from '../../core/dates';
@@ -34,7 +39,8 @@ const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you add it
 
 @Component({
   selector: 'app-record-form',
-  imports: [FormField],
+  imports: [FormField, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule],
+  providers: [provideFormFieldDefaults()],
   templateUrl: './record-form.html',
   styleUrl: './record-form.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

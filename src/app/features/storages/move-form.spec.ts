@@ -1,6 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { aRecord, aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import { Move, Storage } from '../../core/api/api-types';
 import { MoveForm } from './move-form';
@@ -157,5 +160,25 @@ describe('MoveForm', () => {
     });
     expect(reloads).toBe(1);
     expect(byId<HTMLInputElement>('move-from-amount').value).toBe('50');
+  });
+
+  it('puts the seven fields in Material form fields and Move money as the one filled button', async () => {
+    await create();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const fields = await loader.getAllHarnesses(MatFormFieldHarness);
+    const labels = await Promise.all(fields.map((field) => field.getLabel()));
+    const looks = new Set(await Promise.all(fields.map((field) => field.getAppearance())));
+    expect(looks).toEqual(new Set(['outline']));
+    expect(labels).toEqual([
+      'Date',
+      'Storage',
+      'Currency',
+      'Amount that leaves',
+      'Storage',
+      'Currency',
+      'Amount that arrives',
+    ]);
+    const filled = await loader.getAllHarnesses(MatButtonHarness.with({ appearance: 'filled' }));
+    expect(await Promise.all(filled.map((button) => button.getText()))).toEqual(['Move money']);
   });
 });

@@ -1,4 +1,5 @@
 import { httpResource } from '@angular/common/http';
+import { MatButtonModule } from '@angular/material/button';
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
 import { problemText, toApiProblem } from '../../core/api/api-error';
 import type { CurrencyList, StorageList } from '../../core/api/api-types';
@@ -11,7 +12,7 @@ import { STORAGES_URL } from './storages-api';
 
 @Component({
   selector: 'app-storages-page',
-  imports: [StorageForm, MoveForm, StorageItem],
+  imports: [StorageForm, MoveForm, StorageItem, MatButtonModule],
   templateUrl: './storages-page.html',
   styleUrl: './storages-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -4,14 +4,22 @@
 
 .record-form {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   align-items: start;
 }
 
 .field {
   display: grid;
-  gap: var(--space-1);
+  gap: 0.25rem;
+}
+
+mat-form-field {
+  inline-size: 100%;
+}
+
+.field-checkbox {
+  align-self: center;
 }
 
 .field-wide,
@@ -20,16 +28,21 @@ button {
   grid-column: 1 / -1;
 }
 
+button {
+  justify-self: start;
+}
+
 .hint {
   margin: 0;
-  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
 }
 
 .field-error,
 .form-error {
   margin: 0;
-  color: var(--color-text);
-  font-size: 0.875rem;
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-medium);
 }
 
 .field-error::before,

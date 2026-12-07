@@ -3,14 +3,17 @@
 } @else {
   <form class="move-form" novalidate (submit)="onSubmit($event)">
     <div class="field field-date">
-      <label for="move-date">Date</label>
-      <input
-        id="move-date"
-        type="date"
-        [formField]="form.occurredOn"
-        [attr.aria-invalid]="dateError() ? 'true' : null"
-        [attr.aria-describedby]="dateError() ? 'move-date-error' : null"
-      />
+      <mat-form-field>
+        <mat-label>Date</mat-label>
+        <input
+          matInput
+          id="move-date"
+          type="date"
+          [formField]="form.occurredOn"
+          [attr.aria-invalid]="dateError() ? 'true' : null"
+          [attr.aria-describedby]="dateError() ? 'move-date-error' : null"
+        />
+      </mat-form-field>
       @if (dateError(); as text) {
         <p class="field-error" id="move-date-error">{{ text }}</p>
       }
@@ -19,32 +22,39 @@
     <fieldset class="side">
       <legend>From</legend>
       <div class="field">
-        <label for="move-from-storage">Storage</label>
-        <select id="move-from-storage" [formField]="form.fromStorage">
-          @for (storage of storages(); track storage.id) {
-            <option [value]="storage.id">{{ storage.name }}</option>
-          }
-        </select>
+        <mat-form-field>
+          <mat-label>Storage</mat-label>
+          <select matNativeControl id="move-from-storage" [formField]="form.fromStorage">
+            @for (storage of storages(); track storage.id) {
+              <option [value]="storage.id">{{ storage.name }}</option>
+            }
+          </select>
+        </mat-form-field>
       </div>
       <div class="field">
-        <label for="move-from-currency">Currency</label>
-        <select id="move-from-currency" [formField]="form.fromCurrency">
-          @for (currency of currencies(); track currency.code) {
-            <option [value]="currency.code">{{ currency.code }}</option>
-          }
-        </select>
+        <mat-form-field>
+          <mat-label>Currency</mat-label>
+          <select matNativeControl id="move-from-currency" [formField]="form.fromCurrency">
+            @for (currency of currencies(); track currency.code) {
+              <option [value]="currency.code">{{ currency.code }}</option>
+            }
+          </select>
+        </mat-form-field>
       </div>
       <div class="field">
-        <label for="move-from-amount">Amount that leaves</label>
-        <input
-          id="move-from-amount"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          [formField]="form.fromAmount"
-          [attr.aria-invalid]="fromAmountError() ? 'true' : null"
-          [attr.aria-describedby]="fromAmountError() ? 'move-from-amount-error' : null"
-        />
+        <mat-form-field>
+          <mat-label>Amount that leaves</mat-label>
+          <input
+            matInput
+            id="move-from-amount"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            [formField]="form.fromAmount"
+            [attr.aria-invalid]="fromAmountError() ? 'true' : null"
+            [attr.aria-describedby]="fromAmountError() ? 'move-from-amount-error' : null"
+          />
+        </mat-form-field>
         @if (fromAmountError(); as text) {
           <p class="field-error" id="move-from-amount-error">{{ text }}</p>
         }
@@ -54,42 +64,54 @@
     <fieldset class="side">
       <legend>To</legend>
       <div class="field">
-        <label for="move-to-storage">Storage</label>
-        <select
-          id="move-to-storage"
-          [formField]="form.toStorage"
-          [attr.aria-invalid]="toStorageError() ? 'true' : null"
-          [attr.aria-describedby]="toStorageError() ? 'move-to-storage-error' : null"
-        >
-          @for (storage of storages(); track storage.id) {
-            <option [value]="storage.id">{{ storage.name }}</option>
-          }
-        </select>
+        <mat-form-field>
+          <mat-label>Storage</mat-label>
+          <select
+            matNativeControl
+            id="move-to-storage"
+            [formField]="form.toStorage"
+            [attr.aria-invalid]="toStorageError() ? 'true' : null"
+            [attr.aria-describedby]="toStorageError() ? 'move-to-storage-error' : null"
+          >
+            @for (storage of storages(); track storage.id) {
+              <option [value]="storage.id">{{ storage.name }}</option>
+            }
+          </select>
+        </mat-form-field>
         @if (toStorageError(); as text) {
           <p class="field-error" id="move-to-storage-error">{{ text }}</p>
         }
       </div>
       <div class="field">
-        <label for="move-to-currency">Currency</label>
-        <select id="move-to-currency" [formField]="form.toCurrency">
-          @for (currency of currencies(); track currency.code) {
-            <option [value]="currency.code">{{ currency.code }}</option>
-          }
-        </select>
+        <mat-form-field>
+          <mat-label>Currency</mat-label>
+          <select matNativeControl id="move-to-currency" [formField]="form.toCurrency">
+            @for (currency of currencies(); track currency.code) {
+              <option [value]="currency.code">{{ currency.code }}</option>
+            }
+          </select>
+        </mat-form-field>
       </div>
       <div class="field">
-        <label for="move-to-amount">Amount that arrives</label>
-        <input
-          id="move-to-amount"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          [formField]="form.toAmount"
-          [attr.aria-invalid]="toAmountError() ? 'true' : null"
-          [attr.aria-describedby]="
-            toAmountError() ? 'move-to-amount-error' : sameCurrency() ? 'move-to-amount-hint' : null
-          "
-        />
+        <mat-form-field>
+          <mat-label>Amount that arrives</mat-label>
+          <input
+            matInput
+            id="move-to-amount"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            [formField]="form.toAmount"
+            [attr.aria-invalid]="toAmountError() ? 'true' : null"
+            [attr.aria-describedby]="
+              toAmountError()
+                ? 'move-to-amount-error'
+                : sameCurrency()
+                  ? 'move-to-amount-hint'
+                  : null
+            "
+          />
+        </mat-form-field>
         @if (toAmountError(); as text) {
           <p class="field-error" id="move-to-amount-error">{{ text }}</p>
         } @else if (sameCurrency()) {
@@ -102,6 +124,6 @@
       <p class="form-error" role="alert">{{ text }}</p>
     }
 
-    <button type="submit" [disabled]="form().submitting()">Move money</button>
+    <button matButton="filled" type="submit" [disabled]="form().submitting()">Move money</button>
   </form>
 }

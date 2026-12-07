@@ -1,6 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormField, FormRoot, form, maxLength, required } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
 import { Router } from '@angular/router';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { AuthService } from '../../core/auth/auth';
 
@@ -16,7 +20,8 @@ const INVALID_SUBMIT_TEXT = 'Enter your username and password.';
 
 @Component({
   selector: 'app-login-page',
-  imports: [FormField, FormRoot],
+  imports: [FormField, FormRoot, MatButtonModule, MatFormFieldModule, MatInputModule],
+  providers: [provideFormFieldDefaults()],
   templateUrl: './login-page.html',
   styleUrl: './login-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

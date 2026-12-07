@@ -9,6 +9,10 @@ import {
   signal,
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { Currency, Move, NewMove, Storage } from '../../core/api/api-types';
 import { localToday } from '../../core/dates';
@@ -56,7 +60,8 @@ function stillValid(model: MoveFormModel, { storages }: Sources): boolean {
 
 @Component({
   selector: 'app-move-form',
-  imports: [FormField],
+  imports: [FormField, MatButtonModule, MatFormFieldModule, MatInputModule],
+  providers: [provideFormFieldDefaults()],
   templateUrl: './move-form.html',
   styleUrl: './move-form.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

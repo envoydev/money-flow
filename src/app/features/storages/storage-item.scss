@@ -1,7 +1,15 @@
 :host {
-  display: grid;
-  gap: var(--space-1);
+  display: block;
   min-width: 0;
+}
+
+mat-card {
+  block-size: 100%;
+}
+
+.item {
+  display: grid;
+  gap: 0.25rem;
 }
 
 h3,
@@ -11,12 +19,13 @@ p {
 }
 
 h3 {
-  font-size: 1.125rem;
+  font: var(--mat-sys-title-medium);
 }
 
 .kind,
 .none {
-  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
 }
 
 .amounts {
@@ -28,19 +37,25 @@ h3 {
 
 .rename {
   display: grid;
-  gap: var(--space-1);
+  gap: 0.25rem;
 }
 
-.rename input {
-  min-width: 0;
+mat-form-field {
+  inline-size: 100%;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
+  gap: 0.25rem 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.field-error,
+.problem {
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-medium);
 }
 
 .problem::before {

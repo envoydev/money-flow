@@ -1,6 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
+import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import { Storage } from '../../core/api/api-types';
 import { StorageForm } from './storage-form';
@@ -40,8 +44,12 @@ describe('StorageForm', () => {
     await tick();
   }
 
-  async function check(id: string) {
-    byId<HTMLInputElement>(id).click();
+  async function checkDebt(line: number) {
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const boxes = await loader.getAllHarnesses(
+      MatCheckboxHarness.with({ label: 'Debt or overdraft' }),
+    );
+    await boxes[line]?.check();
     await tick();
   }
 
@@ -86,7 +94,7 @@ describe('StorageForm', () => {
     await click('Add opening amount');
     await type('opening-currency-1', 'JPY');
     await type('opening-amount-1', '1200');
-    await check('opening-debt-1');
+    await checkDebt(1);
     await submit();
     const req = httpMock.expectOne('/api/storages');
     expect(req.request.body).toEqual({
@@ -176,5 +184,19 @@ describe('StorageForm', () => {
       );
     });
     expect(byId<HTMLInputElement>('storage-name').value).toBe('Bank');
+  });
+
+  it('puts the fields in Material form fields and keeps Add storage the one filled button', async () => {
+    await create();
+    await click('Add opening amount');
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const fields = await loader.getAllHarnesses(MatFormFieldHarness);
+    const labels = await Promise.all(fields.map((field) => field.getLabel()));
+    const looks = new Set(await Promise.all(fields.map((field) => field.getAppearance())));
+    expect(looks).toEqual(new Set(['outline']));
+    expect(labels).toEqual(['Name', 'Kind', 'Currency', 'Amount']);
+    expect(await loader.getAllHarnesses(MatCheckboxHarness)).toHaveLength(1);
+    const filled = await loader.getAllHarnesses(MatButtonHarness.with({ appearance: 'filled' }));
+    expect(await Promise.all(filled.map((button) => button.getText()))).toEqual(['Add storage']);
   });
 });

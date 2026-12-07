@@ -1,25 +1,32 @@
-<header class="bar">
-  <p class="brand">MoneyFlow</p>
-  @if (user(); as signedIn) {
-    <nav class="main-nav" aria-label="Main">
-      <a
-        routerLink="/"
-        routerLinkActive="active"
-        ariaCurrentWhenActive="page"
-        [routerLinkActiveOptions]="{
-          paths: 'exact',
-          queryParams: 'ignored',
-          matrixParams: 'ignored',
-          fragment: 'ignored',
-        }"
-        >Records</a
-      >
-      <a routerLink="/year" routerLinkActive="active" ariaCurrentWhenActive="page">Year</a>
-      <a routerLink="/storages" routerLinkActive="active" ariaCurrentWhenActive="page">Storages</a>
-    </nav>
-    <p class="user">{{ signedIn.name }}</p>
-    <button type="button" (click)="logOut()">Log out</button>
-  }
+<header>
+  <mat-toolbar class="bar">
+    <p class="brand">MoneyFlow</p>
+    @if (user(); as signedIn) {
+      <nav class="main-nav" aria-label="Main">
+        <a
+          matButton
+          routerLink="/"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          [routerLinkActiveOptions]="{
+            paths: 'exact',
+            queryParams: 'ignored',
+            matrixParams: 'ignored',
+            fragment: 'ignored',
+          }"
+          >Records</a
+        >
+        <a matButton routerLink="/year" routerLinkActive="active" ariaCurrentWhenActive="page"
+          >Year</a
+        >
+        <a matButton routerLink="/storages" routerLinkActive="active" ariaCurrentWhenActive="page"
+          >Storages</a
+        >
+      </nav>
+      <p class="user">{{ signedIn.name }}</p>
+      <button matButton="outlined" type="button" (click)="logOut()">Log out</button>
+    }
+  </mat-toolbar>
 </header>
 @if (logOutFailed()) {
   <p class="alert" role="alert">Log out failed - try again</p>
