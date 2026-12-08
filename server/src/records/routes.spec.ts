@@ -23,7 +23,7 @@ const valid = { occurredOn: '2026-03-14', amountMinor: 12345, currency: 'UAH', d
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 4 });
+  await migrate(pool);
 });
 
 beforeEach(async () => {
@@ -73,14 +73,17 @@ describe('POST /api/records', () => {
     expect(created).toEqual({
       id: expect.any(Number),
       occurredOn: '2026-03-14',
-      periodStart: '2026-03-14',
-      periodEnd: '2026-03-14',
+      periodStart: '2026-02-16',
+      periodEnd: '2026-03-15',
       amountMinor: 12345,
       currency: 'UAH',
       direction: 'spend',
       label: 'groceries',
       storageId: null,
       moveId: null,
+      unsettledCellId: null,
+      category: null,
+      labels: [],
       createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
     });
     expect((await page()).items).toEqual([created]);
@@ -151,13 +154,13 @@ describe('GET /api/records', () => {
   });
 
   it('pages newest first with a keyset cursor', async () => {
-    for (const day of ['2026-01-01', '2026-01-02', '2026-01-03'])
+    for (const day of ['2026-01-20', '2026-02-20', '2026-03-20'])
       await create({ ...valid, occurredOn: day });
     const first = await page('?limit=2');
-    expect(first.items.map((r) => r.periodStart)).toEqual(['2026-01-03', '2026-01-02']);
+    expect(first.items.map((r) => r.periodStart)).toEqual(['2026-03-16', '2026-02-16']);
     expect(first.nextCursor).toEqual(expect.any(String));
     const second = await page(`?limit=2&cursor=${first.nextCursor}`);
-    expect(second.items.map((r) => r.periodStart)).toEqual(['2026-01-01']);
+    expect(second.items.map((r) => r.periodStart)).toEqual(['2026-01-16']);
     expect(second.nextCursor).toBeNull();
   });
 
@@ -170,11 +173,11 @@ describe('GET /api/records', () => {
     );
     await create({ ...valid, occurredOn: '2026-04-30' });
     const first = await page('?limit=1');
-    expect(first.items.map((r) => r.periodStart)).toEqual(['2026-05-20']);
+    expect(first.items.map((r) => r.periodStart)).toEqual(['2026-05-16']);
     const second = await page(`?limit=1&cursor=${first.nextCursor}`);
     expect(second.items).toMatchObject([{ occurredOn: null, periodStart: '2026-05-01' }]);
     const third = await page(`?limit=1&cursor=${second.nextCursor}`);
-    expect(third.items.map((r) => r.periodStart)).toEqual(['2026-04-30']);
+    expect(third.items.map((r) => r.periodStart)).toEqual(['2026-04-16']);
   });
 
   it('never shows one user the records of another', async () => {
@@ -317,29 +320,220 @@ describe('records and storages', () => {
   });
 });
 
-describe('the month filter', () => {
-  it('returns only the records of that month and pages inside it', async () => {
-    for (const day of ['2026-02-28', '2026-03-01', '2026-03-15', '2026-03-31', '2026-04-01'])
-      await create({ ...valid, occurredOn: day });
-    const first = await page('?month=2026-03&limit=2');
-    expect(first.items.map((r) => r.periodStart)).toEqual(['2026-03-31', '2026-03-15']);
-    const second = await page(`?month=2026-03&limit=2&cursor=${first.nextCursor}`);
-    expect(second.items.map((r) => r.periodStart)).toEqual(['2026-03-01']);
-    expect(second.nextCursor).toBeNull();
+let cellNumber = 0;
+
+async function imported(
+  userId: number,
+  period: { start: string; end: string },
+  category: string | null = null,
+  tags: readonly string[] = [],
+): Promise<number> {
+  cellNumber += 1;
+  const file = await pool.query<{ id: number }>(
+    `INSERT INTO source_files (path, sha256, layout_group) VALUES ($1, 'ZZ-hash', 'L05')
+     ON CONFLICT (path) DO UPDATE SET path = EXCLUDED.path RETURNING id`,
+    ['ZZ-2026/ZZ-sheet.xlsx'],
+  );
+  const cell = await pool.query<{ id: number }>(
+    `INSERT INTO source_cells (source_file_id, sheet, cell_range, extract_id, kind)
+     VALUES ($1, 'ZZ-sheet', $2, $3, 'record') RETURNING id`,
+    [file.rows[0]!.id, `B${cellNumber}`, `ZZ-extract-${cellNumber}`],
+  );
+  let categoryId: number | null = null;
+  if (category !== null) {
+    const found = await pool.query<{ id: number }>(
+      `INSERT INTO categories (user_id, name) VALUES ($1, $2)
+       ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+      [userId, category],
+    );
+    categoryId = found.rows[0]!.id;
+  }
+  const record = await pool.query<{ id: number }>(
+    `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, category_id)
+     VALUES ($1, $2, $3, $3, $4, 100, 'UAH', 'spend', $5) RETURNING id`,
+    [userId, cell.rows[0]!.id, period.start, period.end, categoryId],
+  );
+  const recordId = record.rows[0]!.id;
+  for (const tag of tags) {
+    const found = await pool.query<{ id: number }>(
+      `INSERT INTO tags (user_id, name) VALUES ($1, $2)
+       ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+      [userId, tag],
+    );
+    await pool.query('INSERT INTO record_tags (user_id, record_id, tag_id) VALUES ($1, $2, $3)', [
+      userId,
+      recordId,
+      found.rows[0]!.id,
+    ]);
+  }
+  return recordId;
+}
+
+async function unsettledCell(userId: number): Promise<number> {
+  cellNumber += 1;
+  const { rows } = await pool.query<{ id: number }>(
+    `INSERT INTO unsettled_cells (user_id, file, sheet, cell_range, seen, question)
+     VALUES ($1, 'ZZ-2026/ZZ-sheet.xlsx', 'ZZ-sheet', $2, 'ZZ-seen', 'ZZ-question') RETURNING id`,
+    [userId, `C${cellNumber}`],
+  );
+  return rows[0]!.id;
+}
+
+function patch(id: number, payload: object, as: SignedIn = asAlice) {
+  return app.inject({
+    method: 'PATCH',
+    url: `/api/records/${id}`,
+    payload,
+    cookies: as.cookies,
+    headers: as.headers,
+  });
+}
+
+function getOne(id: number, as: SignedIn = asAlice) {
+  return app.inject({ method: 'GET', url: `/api/records/${id}`, cookies: as.cookies });
+}
+
+const NOVEMBER = { start: '2026-11-16', end: '2026-12-15' };
+
+describe('sheet periods', () => {
+  it('gives a new record the imported period that holds its day', async () => {
+    await imported(alice.id, NOVEMBER);
+
+    const res = await create({ ...valid, occurredOn: '2026-12-07' });
+
+    expect(res.json()).toMatchObject({ periodStart: '2026-11-16', periodEnd: '2026-12-15' });
   });
 
-  it('crosses the year end', async () => {
-    await create({ ...valid, occurredOn: '2026-12-31' });
-    await create({ ...valid, occurredOn: '2027-01-01' });
-    expect((await page('?month=2026-12')).items.map((r) => r.periodStart)).toEqual(['2026-12-31']);
+  it('computes a 16th-to-15th period when no sheet holds the day', async () => {
+    const res = await create({ ...valid, occurredOn: '2026-12-16' });
+
+    expect(res.json()).toMatchObject({ periodStart: '2026-12-16', periodEnd: '2027-01-15' });
   });
 
-  it.each(['2026-13', '2026-00', '2026-3', '26-03', 'march'])(
-    'refuses month %s with 400',
-    async (month) => {
-      expect((await list(`?month=${month}`)).statusCode).toBe(400);
+  it('lists one period, and one block in it, with the period and category filters', async () => {
+    await imported(alice.id, NOVEMBER, 'ZZ-daily');
+    await create({ ...valid, occurredOn: '2026-12-07', category: 'ZZ-daily' });
+    await create({ ...valid, occurredOn: '2026-12-08' });
+    await create({ ...valid, occurredOn: '2026-12-20', category: 'ZZ-daily' });
+
+    expect((await page('?period=2026-11-16')).items).toHaveLength(3);
+    expect((await page('?period=2026-11-16&category=ZZ-daily')).items).toHaveLength(2);
+    expect((await page('?period=2026-11-16&category=-')).items).toHaveLength(1);
+  });
+
+  it.each(['?month=2026-03', '?period=2026-13-01', '?period=march'])(
+    'refuses %s with 400',
+    async (query) => {
+      expect((await list(query)).statusCode).toBe(400);
     },
   );
+});
+
+describe('blocks and labels', () => {
+  it('creates a record with a block and labels', async () => {
+    const res = await create({ ...valid, category: 'ZZ-daily', labels: ['ZZ-food', 'ZZ-bread'] });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ category: 'ZZ-daily', labels: ['ZZ-bread', 'ZZ-food'] });
+  });
+
+  it('leaves out the label that repeats the block', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'ZZ-daily', ['ZZ-daily', 'ZZ-food']);
+
+    expect((await getOne(id)).json()).toMatchObject({ category: 'ZZ-daily', labels: ['ZZ-food'] });
+  });
+
+  it('changes the block and every label of an imported record', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'ZZ-daily', ['ZZ-daily', 'ZZ-food']);
+
+    const res = await patch(id, { category: 'ZZ-mandatory', labels: ['ZZ-rent'] });
+
+    expect(res.statusCode).toBe(200);
+    expect((await getOne(id)).json()).toMatchObject({
+      category: 'ZZ-mandatory',
+      labels: ['ZZ-rent'],
+    });
+    const tags = await pool.query<{ name: string }>(
+      'SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.id = rt.tag_id WHERE rt.record_id = $1',
+      [id],
+    );
+    expect(tags.rows).toEqual([{ name: 'ZZ-rent' }]);
+    const marked = await pool.query<{ marked: boolean }>(
+      'SELECT user_classified_at IS NOT NULL AS marked FROM records WHERE id = $1',
+      [id],
+    );
+    expect(marked.rows[0]!.marked).toBe(true);
+  });
+
+  it('stores trim-equal labels once', async () => {
+    const id = (await create(valid)).json().id;
+
+    await patch(id, { category: null, labels: ['ZZ-food', ' ZZ-food', 'ZZ-food '] });
+
+    expect((await getOne(id)).json()).toMatchObject({ category: null, labels: ['ZZ-food'] });
+  });
+
+  it.each([
+    ['the reserved name -', { category: '-', labels: [] }],
+    ['a label of 61 characters', { category: null, labels: ['x'.repeat(61)] }],
+    ['a blank label', { category: null, labels: ['  '] }],
+    ['21 labels', { category: null, labels: Array.from({ length: 21 }, (_, i) => `ZZ-${i}`) }],
+    ['no labels field', { category: null }],
+    ['an extra property', { category: null, labels: [], amountMinor: 5 }],
+  ])('refuses %s with 400', async (_name, payload) => {
+    const id = (await create(valid)).json().id;
+
+    const res = await patch(id, payload);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('validation_failed');
+  });
+
+  it("answers 404 for another user's record, on GET and PATCH", async () => {
+    const id = await imported(bob.id, NOVEMBER, 'ZZ-daily');
+
+    expect((await getOne(id)).statusCode).toBe(404);
+    expect((await patch(id, { category: null, labels: [] })).statusCode).toBe(404);
+  });
+
+  it('answers 403 for a PATCH without the XSRF header', async () => {
+    const id = (await create(valid)).json().id;
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/api/records/${id}`,
+      payload: { category: null, labels: [] },
+      cookies: asAlice.cookies,
+    });
+
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe('records made from sheet cells', () => {
+  it('links a record to an open cell, once', async () => {
+    const cell = await unsettledCell(alice.id);
+
+    const first = await create({ ...valid, unsettledCellId: cell });
+    const second = await create({ ...valid, unsettledCellId: cell });
+
+    expect(first.statusCode).toBe(201);
+    expect(first.json().unsettledCellId).toBe(cell);
+    expect(second.statusCode).toBe(409);
+  });
+
+  it('refuses a dismissed cell with 409', async () => {
+    const cell = await unsettledCell(alice.id);
+    await pool.query('UPDATE unsettled_cells SET dismissed_at = now() WHERE id = $1', [cell]);
+
+    expect((await create({ ...valid, unsettledCellId: cell })).statusCode).toBe(409);
+  });
+
+  it("answers another user's cell with 404", async () => {
+    const cell = await unsettledCell(bob.id);
+
+    expect((await create({ ...valid, unsettledCellId: cell })).statusCode).toBe(404);
+  });
 });
 
 describe('deleting a move leg', () => {

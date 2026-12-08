@@ -110,6 +110,7 @@ function summaryOf(report: CheckReport): string[] {
     `missing labels: ${report.missingLabels.length} daily or mandatory records with no label`,
     `kept whole: ${report.keptWhole.length} many-item rows`,
     `labels with no record: ${report.tagsWithNoRecord.length}`,
+    `classified by you: ${report.classifiedByYou} records keep the block and labels you set`,
   ];
 }
 

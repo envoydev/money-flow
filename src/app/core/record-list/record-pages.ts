@@ -1,0 +1,65 @@
+import { computed, inject, linkedSignal, resource, signal, type Signal } from '@angular/core';
+import type { MoneyRecord, RecordPage } from '../api/api-types';
+import { asApiProblem } from '../api/api-error';
+import { RecordsQuery, type RecordsFilter } from '../api/records-query';
+
+export interface RecordPages {
+  readonly records: Signal<readonly MoneyRecord[]>;
+  readonly loaded: Signal<boolean>;
+  readonly failed: Signal<boolean>;
+  readonly hasMore: Signal<boolean>;
+  readonly loadingMore: Signal<boolean>;
+  readonly moreError: Signal<string>;
+  showMore(): Promise<void>;
+}
+
+interface More {
+  readonly items: readonly MoneyRecord[];
+  readonly cursor: string | null;
+  readonly error: string;
+}
+
+/** Records for a filter, 50 at a time; a new filter starts again from the first page. */
+export function injectRecordPages(filter: () => RecordsFilter | undefined): RecordPages {
+  const query = inject(RecordsQuery);
+  const first = resource({ params: filter, loader: ({ params }) => query.listRecords(params) });
+  const firstPage = computed<RecordPage | undefined>(() =>
+    first.hasValue() ? first.value() : undefined,
+  );
+  const more = linkedSignal<RecordPage | undefined, More>({
+    source: firstPage,
+    computation: (page) => ({ items: [], cursor: page?.nextCursor ?? null, error: '' }),
+  });
+  const loadingMore = signal(false);
+
+  return {
+    records: computed(() => [...(firstPage()?.items ?? []), ...more().items]),
+    loaded: computed(() => firstPage() !== undefined),
+    failed: computed(() => first.error() !== undefined),
+    hasMore: computed(() => more().cursor !== null),
+    loadingMore,
+    moreError: computed(() => more().error),
+    async showMore(): Promise<void> {
+      const params = filter();
+      const cursor = more().cursor;
+      const from = firstPage();
+      if (params === undefined || cursor === null || loadingMore()) return;
+      loadingMore.set(true);
+      try {
+        const page = await query.listRecords({ ...params, cursor });
+        // A page asked for under another filter belongs to a list no longer shown.
+        if (firstPage() !== from) return;
+        more.update((current) => ({
+          items: [...current.items, ...page.items],
+          cursor: page.nextCursor,
+          error: '',
+        }));
+      } catch (error) {
+        if (firstPage() !== from) return;
+        more.update((current) => ({ ...current, error: asApiProblem(error).message }));
+      } finally {
+        loadingMore.set(false);
+      }
+    },
+  };
+}

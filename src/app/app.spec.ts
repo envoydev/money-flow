@@ -3,12 +3,21 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CURRENCIES } from '../testing/api-fixtures';
+import type { PeriodList } from './core/api/api-types';
+import { CURRENCIES, aPeriod } from '../testing/api-fixtures';
 import { App } from './app';
 import { appConfig } from './app.config';
 
 const ME_URL = '/api/auth/me';
 const USER = { id: 1, username: 'ada', name: 'Ada Lovelace' };
+const LIST: PeriodList = {
+  periods: [
+    aPeriod({ start: '2026-11-16', end: '2026-12-15' }),
+    aPeriod({ start: '2026-10-16', end: '2026-11-15' }),
+  ],
+  current: { start: '2026-11-16', end: '2026-12-15' },
+};
+const NO_CHECK = { files: [], changedInApp: 0 };
 
 describe('App', () => {
   let fixture: ComponentFixture<App>;
@@ -40,13 +49,21 @@ describe('App', () => {
     );
   }
 
-  const flushRecordsPageLoads = () =>
+  const flushPeriodLoads = (start: string) =>
     flushPageLoads({
+      [`/api/periods/${start}/blocks`]: [],
+      [`/api/periods/${start}/balances`]: [],
+      [`/api/periods/${start}/check`]: NO_CHECK,
+    });
+
+  const flushPeriodPageLoads = async () => {
+    await flushPageLoads({
+      '/api/periods': LIST,
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [] },
-      '/api/records': { items: [], nextCursor: null },
-      '/api/totals': { year: 2026, months: [], totals: [] },
     });
+    await flushPeriodLoads('2026-11-16');
+  };
 
   const navAnchors = () => Array.from(root().querySelectorAll<HTMLAnchorElement>('nav.main-nav a'));
   const navLinks = () => navAnchors().map((a) => a.textContent.trim());
@@ -71,7 +88,7 @@ describe('App', () => {
     const router = TestBed.inject(Router);
     void router.navigateByUrl(url);
     (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
-    await flushRecordsPageLoads();
+    await flushPeriodPageLoads();
     await settle();
     fixture.detectChanges();
     return router;
@@ -120,16 +137,28 @@ describe('App', () => {
     });
   });
 
-  it('leaves focus where it was when only the month changes', async () => {
+  it('opens the period of a month link and leaves focus where it was', async () => {
     const router = await openSignedIn('/?month=2026-12');
     const logOut = buttonNamed('Log out');
     logOut.focus();
-    void router.navigateByUrl('/?month=2026-11');
-    await flushPageLoads({ '/api/records': { items: [], nextCursor: null } });
-    for (const req of http.match('/api/totals')) req.flush({ year: 2026, months: [], totals: [] });
+    void router.navigateByUrl('/?month=2026-10');
+    await flushPeriodLoads('2026-10-16');
     await settle();
     fixture.detectChanges();
+    expect(heading()?.textContent).toContain('October 2026');
     expect(document.activeElement).toBe(logOut);
+  });
+
+  it('renders the period page at / and the settings page at /settings', async () => {
+    const router = await openSignedIn('/');
+    expect(heading()?.textContent).toContain('November 2026');
+
+    void router.navigateByUrl('/settings');
+    await flushPageLoads({ '/api/settings': { periodStartDay: 16 } });
+    await settle();
+    fixture.detectChanges();
+    expect(router.url).toBe('/settings');
+    expect(heading()?.textContent).toContain('Settings');
   });
 
   it('scrolls back to the top and focuses the heading from Back to top, on the same page', async () => {
@@ -162,16 +191,21 @@ describe('App', () => {
     expect(navLinks()).toEqual([]);
   });
 
-  it('shows the Records, Year and Storages links when signed in and opens the storages page', async () => {
-    const router = TestBed.inject(Router);
-    void router.navigateByUrl('/?month=2026-03');
-    (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
-    await flushRecordsPageLoads();
-    await settle();
-    fixture.detectChanges();
-    expect(navLinks()).toEqual(['Records', 'Year', 'Storages']);
+  it('shows the main links when signed in and opens the storages page', async () => {
+    const router = await openSignedIn('/');
+    expect(navLinks()).toEqual([
+      'Period',
+      'Income',
+      'Expected',
+      'History',
+      'Add',
+      'Check',
+      'Year',
+      'Storages',
+      'Settings',
+    ]);
     expect(root().querySelector('nav.main-nav a[aria-current="page"]')?.textContent.trim()).toBe(
-      'Records',
+      'Period',
     );
 
     navAnchors()
@@ -206,7 +240,7 @@ describe('App', () => {
     const router = TestBed.inject(Router);
     void router.navigateByUrl('/');
     (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
-    await flushRecordsPageLoads();
+    await flushPeriodPageLoads();
     await settle();
 
     expect(root().textContent).toContain('Ada Lovelace');
@@ -229,7 +263,7 @@ describe('App', () => {
     const router = TestBed.inject(Router);
     void router.navigateByUrl('/');
     (await vi.waitFor(() => http.expectOne(ME_URL))).flush({ user: USER });
-    await flushRecordsPageLoads();
+    await flushPeriodPageLoads();
     await settle();
     const urlBefore = router.url;
 

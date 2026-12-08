@@ -1,0 +1,37 @@
+:host {
+  display: block;
+}
+
+.page {
+  display: grid;
+  gap: 1rem;
+}
+
+h1,
+.period,
+p {
+  margin: 0;
+}
+
+.period {
+  color: var(--color-text-muted);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.notice:empty {
+  display: none;
+}
+
+.sum {
+  font-weight: 600;
+}
+
+.show-more {
+  justify-self: start;
+}

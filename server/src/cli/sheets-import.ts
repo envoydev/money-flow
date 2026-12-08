@@ -78,11 +78,21 @@ export async function runSheetsImport(
       deps.err('these sheets are imported for another user - nothing loaded');
       return 1;
     }
-    const { records, balances, flags } = result.counts;
+    const { records, balances, flags, ...settled } = result.counts;
     deps.out(
       `records ${records}, balances ${balances}, flags ${flags}, ` +
         `skipped cells ${extraction.skipped.length}, total mismatches ${extraction.mismatches.length} files`,
     );
+    deps.out(
+      `cells to settle: ${settled.cellsToSettle}, totals failing: ${settled.totalsFailing}, ` +
+        `classifications kept: ${settled.classificationsKept}, lost: ${settled.classificationsLost}`,
+    );
+    if (settled.classificationsLost > 0 || settled.settledCellsGone > 0) {
+      deps.err(
+        `warning: ${settled.classificationsLost} classifications and ` +
+          `${settled.settledCellsGone} settled cells are gone from the sheets`,
+      );
+    }
   } catch (error) {
     deps.err(failureLine(error));
     return 1;

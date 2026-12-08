@@ -1,0 +1,36 @@
+<ul class="records" role="list">
+  @for (row of rows(); track row.id) {
+    <li>
+      <a class="record" [routerLink]="['/records', row.id]">
+        <span class="when-cell">
+          <span class="when">{{ row.when }}</span>
+          @if (showPeriod()) {
+            <span class="period">{{ row.period }}</span>
+          }
+        </span>
+        <span class="direction">
+          {{ row.direction }}
+          @if (row.notPaid) {
+            <span class="not-paid">not paid</span>
+          }
+          @if (row.storage) {
+            <span class="storage">{{ row.storage }}</span>
+          }
+        </span>
+        <span class="amount">{{ row.amount }}</span>
+        <span class="text">
+          @if (row.label) {
+            <span class="label">{{ row.label }}</span>
+          }
+          @if (row.labels.length > 0) {
+            <span class="chips">
+              @for (name of row.labels; track name) {
+                <span class="chip">{{ name }}</span>
+              }
+            </span>
+          }
+        </span>
+      </a>
+    </li>
+  }
+</ul>

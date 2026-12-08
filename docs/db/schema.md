@@ -148,7 +148,7 @@ New family, L11-L14. A month sheet plus four side sheets:
 - Migration numbering: the server's own sequence in `server/migrations/`, tracked in `schema_migrations`; the browser app's SQLite migrations are removed.
 - Concurrency: the `version` column is in place; the API has no update route yet, so nothing increments it.
 - Sheets import (`npm run sheets:import`): it loads the extraction for one user in one transaction. A re-run deletes only that user's records and balances that have a `source_cell_id`, removes source cells and files nothing links to any more, and inserts the extraction again; records entered in the app (no `source_cell_id`) stay. Categories and tags are added, never deleted. Cells already linked to another user's rows stop the load.
-- Month of an imported record: the sheet's month. Records and totals group by `period_start`, so a record with no day shows in its sheet's period (16th to 15th), and a dated record keeps its sheet period too.
+- Month of an imported record: the sheet's month. Records and totals group by `period_start`, so a record with no day shows in its sheet's period (16th to 15th). A dated record keeps its sheet period, unless its day is after the period's end: then it moves to the period that holds its day - another sheet's period when one holds it, else one computed from its sheet's start day (`tools/sheets/periods.py`).
 - Known limit: migration 0002 adds `username` and `password_hash` as `NOT NULL` with no backfill, so it fails on a restored pre-0002 database that already holds users. Revisit if such a dump is ever restored: backfill both columns in a migration before 0002 runs.
 
 ## Open from the data

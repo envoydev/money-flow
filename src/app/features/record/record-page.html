@@ -1,0 +1,137 @@
+<section class="page" aria-labelledby="record-title">
+  <h1 id="record-title">{{ title() }}</h1>
+
+  @if (noSuchRecord()) {
+    <p role="alert">No such record.</p>
+  } @else if (failed()) {
+    <p role="alert">This page could not be loaded. Reload the page to try again.</p>
+  } @else if (mode() === 'record') {
+    @if (record(); as record) {
+      @if (shown(); as shown) {
+        <dl class="facts">
+          <div>
+            <dt>Amount</dt>
+            <dd class="amount">{{ shown.amount }}</dd>
+          </div>
+          <div>
+            <dt>Day</dt>
+            <dd>{{ shown.day }}</dd>
+          </div>
+          <div>
+            <dt>Period</dt>
+            <dd>{{ shown.period }}</dd>
+          </div>
+          <div>
+            <dt>Direction</dt>
+            <dd>{{ shown.direction }}</dd>
+          </div>
+          @if (shown.text) {
+            <div>
+              <dt>Text</dt>
+              <dd>{{ shown.text }}</dd>
+            </div>
+          }
+        </dl>
+
+        <form class="classify" novalidate (submit)="save($event)">
+          <div class="field">
+            <mat-form-field>
+              <mat-label>Block</mat-label>
+              <input
+                matInput
+                id="record-edit-block"
+                type="text"
+                autocomplete="off"
+                list="record-edit-block-names"
+                [formField]="classification.block"
+              />
+            </mat-form-field>
+            <datalist id="record-edit-block-names">
+              @for (name of blockNames(); track name) {
+                <option [value]="name"></option>
+              }
+            </datalist>
+          </div>
+          <app-labels-field
+            fieldId="record-edit-labels"
+            [labels]="labels()"
+            [suggestions]="labelNames()"
+            (labelsChange)="setLabels($event)"
+          />
+          @if (problem(); as text) {
+            <p class="form-error" role="alert">{{ text }}</p>
+          }
+          <div class="actions">
+            <button matButton="filled" type="submit" disabledInteractive [disabled]="saving()">
+              Save
+            </button>
+            <a
+              matButton
+              [routerLink]="['/block', record.category ?? '-']"
+              [queryParams]="{ period: record.periodStart }"
+              >Back to {{ blockTitle(record.category) }}</a
+            >
+          </div>
+        </form>
+
+        <div class="delete">
+          @if (confirming()) {
+            <p>{{ shown.confirmText }}</p>
+            <button
+              #confirmButton
+              matButton="outlined"
+              type="button"
+              [disabled]="deleting()"
+              (click)="confirmDelete()"
+            >
+              Yes, delete
+            </button>
+            <button matButton type="button" [disabled]="deleting()" (click)="cancelDelete()">
+              Cancel
+            </button>
+          } @else {
+            <button #deleteButton matButton type="button" (click)="askToDelete()">Delete</button>
+          }
+        </div>
+      }
+    } @else {
+      <p>Loading…</p>
+    }
+  } @else {
+    @if (mode() === 'cell') {
+      @if (cell(); as cell) {
+        <dl class="facts cell">
+          <div>
+            <dt>Workbook</dt>
+            <dd>{{ cell.file }}</dd>
+          </div>
+          <div>
+            <dt>Sheet and cell</dt>
+            <dd>{{ cell.sheet }} {{ cell.cell }}</dd>
+          </div>
+          <div>
+            <dt>What was seen</dt>
+            <dd>{{ cell.seen ?? 'nothing' }}</dd>
+          </div>
+          <div>
+            <dt>Question</dt>
+            <dd>{{ cell.question }}</dd>
+          </div>
+        </dl>
+      }
+    }
+    @if (start(); as start) {
+      <app-record-form
+        [currencies]="currencies()"
+        [storages]="storages()"
+        [blockNames]="blockNames()"
+        [labelNames]="labelNames()"
+        [start]="start"
+        [unsettledCellId]="cellId()"
+        (created)="onCreated($event)"
+      />
+    } @else {
+      <p>Loading…</p>
+    }
+  }
+</section>

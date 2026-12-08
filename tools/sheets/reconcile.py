@@ -208,6 +208,17 @@ def _overlaps(records: list, files: list[str]) -> list[tuple[str, str]]:
     return found
 
 
+def _number(value: Decimal | None) -> str | None:
+    return None if value is None else format(value.normalize(), "f")
+
+
+def _total_entry(total: TotalResult) -> dict:
+    return {"sheet": total.sheet, "cell": total.cell, "status": total.status,
+            "cached": None if total.cached in (None, "") else _number(total.rounded) if total.rounded is not None else str(total.cached),
+            "expected": _number(total.expected), "difference": _number(total.difference),
+            "left_out": total.excluded, "reason": total.reason}
+
+
 def write_reports(result: Reconciliation, out_dir: Path) -> None:
     counts = Counter(file.status for file in result.files.values())
     lines = [
@@ -233,7 +244,8 @@ def write_reports(result: Reconciliation, out_dir: Path) -> None:
         lines.append(f"| {relative} | {file.status} | {per['pass']} / {per['fail']} / {per['unverifiable']} | {details or '-'} |")
     (out_dir / "reconciliation.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     statuses = {"files": [
-        {"file": relative, "status": file.status, "failing": [f"{t.sheet}!{t.cell}" for t in file.totals if t.status == "fail"]}
+        {"file": relative, "status": file.status, "failing": [f"{t.sheet}!{t.cell}" for t in file.totals if t.status == "fail"],
+         "totals": [_total_entry(t) for t in file.totals]}
         for relative, file in result.files.items()
     ]}
     (out_dir / "reconciliation.json").write_text(json.dumps(statuses, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

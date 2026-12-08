@@ -1,0 +1,54 @@
+<section class="page" aria-labelledby="block-title">
+  <h1 id="block-title">{{ title() }}</h1>
+  <p class="period">{{ periodName() }}</p>
+  <p class="notice" role="status">{{ notice }}</p>
+
+  @if (selection.start(); as start) {
+    <app-period-header [periods]="selection.periods()" [start]="start" [path]="path()" />
+
+    <div class="summary">
+      <span>{{ count() }} records</span>
+      @for (line of sums(); track line) {
+        <span class="sum">{{ line }}</span>
+      }
+    </div>
+
+    <p>
+      <a matButton="filled" routerLink="/records/new" [queryParams]="addQuery()"
+        >Add to {{ title() }}</a
+      >
+    </p>
+
+    @if (pages.failed()) {
+      <p role="alert">The records could not be loaded. Reload the page to try again.</p>
+    } @else if (!pages.loaded()) {
+      <p>Loading…</p>
+    } @else if (pages.records().length === 0) {
+      <p>No records in this block for this period.</p>
+    } @else {
+      <app-record-list
+        [records]="pages.records()"
+        [exponents]="money.exponents()"
+        [storageNames]="money.storageNames()"
+      />
+      @if (pages.moreError()) {
+        <p role="alert">{{ pages.moreError() }}</p>
+      }
+      @if (pages.hasMore()) {
+        <button
+          class="show-more"
+          matButton="outlined"
+          type="button"
+          [disabled]="pages.loadingMore()"
+          (click)="pages.showMore()"
+        >
+          Show more
+        </button>
+      }
+    }
+  } @else if (selection.list.error()) {
+    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+  } @else {
+    <p>Loading…</p>
+  }
+</section>

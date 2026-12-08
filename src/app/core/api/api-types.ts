@@ -17,6 +17,9 @@ export interface MoneyRecord {
   label: string | null;
   storageId: number | null;
   moveId: number | null;
+  unsettledCellId: number | null;
+  category: string | null;
+  labels: string[];
   createdAt: string;
 }
 
@@ -41,6 +44,14 @@ export interface NewRecord {
   direction: Direction;
   label?: string;
   storageId?: number;
+  category?: string | null;
+  labels?: string[];
+  unsettledCellId?: number;
+}
+
+export interface Classification {
+  category: string | null;
+  labels: string[];
 }
 
 export const STORAGE_KINDS = [
@@ -125,3 +136,100 @@ export const API_ERROR_CODES = [
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+export interface PeriodRange {
+  start: string;
+  end: string;
+}
+
+export interface PeriodSummary extends PeriodRange {
+  records: number;
+}
+
+export interface PeriodList {
+  periods: PeriodSummary[];
+  current: PeriodRange;
+}
+
+export type BlockKind = 'sheet' | 'pot' | 'savings' | 'custom' | 'none';
+
+export interface BlockTotal {
+  currency: string;
+  income: number;
+  spend: number;
+  transfer: number;
+  carryOver: number;
+  planned: number;
+}
+
+export interface Block {
+  name: string | null;
+  kind: BlockKind;
+  records: number;
+  totals: BlockTotal[];
+}
+
+export interface PeriodBalance {
+  kind: string;
+  label: string | null;
+  amountMinor: number;
+  currency: string;
+}
+
+export interface Names {
+  blocks: string[];
+  labels: string[];
+}
+
+export interface Settings {
+  periodStartDay: number;
+}
+
+export interface StartDayChange extends Settings {
+  recordsMoved: number;
+}
+
+export interface FailingTotal {
+  sheet: string;
+  cell: string;
+  cached: string | null;
+  expected: string | null;
+  difference: string | null;
+  leftOut: number;
+  reason: string;
+}
+
+export interface FileCheck {
+  file: string;
+  totals: { pass: number; fail: number; unverifiable: number };
+  failing: FailingTotal[];
+  openCells: number;
+  movedLate: number;
+}
+
+export interface PeriodCheck {
+  files: FileCheck[];
+  changedInApp: number;
+}
+
+export const CELL_STATUSES = ['open', 'recorded', 'dismissed'] as const;
+
+export type CellStatus = (typeof CELL_STATUSES)[number];
+
+export interface UnsettledCell {
+  id: number;
+  file: string;
+  sheet: string;
+  cell: string;
+  seen: string | null;
+  question: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  status: CellStatus;
+  recordId: number | null;
+}
+
+export interface UnsettledPage {
+  items: UnsettledCell[];
+  nextCursor: string | null;
+}

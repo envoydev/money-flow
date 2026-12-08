@@ -4,12 +4,14 @@ import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
 import { ID_PATTERN, isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import {
+  type Classification,
+  classifyRecord,
   createRecord,
   deleteRecord,
   DIRECTIONS,
   type Direction,
+  findRecord,
   listRecords,
-  type MonthRange,
   type Position,
 } from './repository.ts';
 
@@ -21,7 +23,10 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_LABEL = 200;
 const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
-const MONTH_PATTERN = /^([0-9]{4})-(0[1-9]|1[0-2])$/;
+const MAX_NAME = 60;
+const MAX_LABELS = 20;
+/** The list filter's word for 'no block'; never a block name. */
+export const NO_BLOCK = '-';
 const FOREIGN_KEY_VIOLATION = '23503';
 const STORAGE_FOREIGN_KEY = 'records_storage_fkey';
 const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
@@ -29,7 +34,13 @@ const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
 interface ListQuery {
   readonly limit?: string;
   readonly cursor?: string;
-  readonly month?: string;
+  readonly period?: string;
+  readonly category?: string;
+}
+
+interface ClassifyBody {
+  readonly category: string | null;
+  readonly labels: readonly string[];
 }
 
 interface CreateBody {
@@ -39,7 +50,17 @@ interface CreateBody {
   readonly direction: Direction;
   readonly label?: string;
   readonly storageId?: number;
+  readonly category?: string | null;
+  readonly labels?: readonly string[];
+  readonly unsettledCellId?: number;
 }
+
+const categorySchema = { type: ['string', 'null'], maxLength: 200 } as const;
+const labelsSchema = {
+  type: 'array',
+  maxItems: 100,
+  items: { type: 'string', maxLength: 200 },
+} as const;
 
 const listSchema = {
   querystring: {
@@ -48,7 +69,8 @@ const listSchema = {
     properties: {
       limit: { type: 'string', pattern: '^[0-9]{1,3}$' },
       cursor: { type: 'string', minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_-]+$' },
-      month: { type: 'string', pattern: MONTH_PATTERN.source },
+      period: { type: 'string', pattern: DAY_PATTERN },
+      category: { type: 'string', minLength: 1, maxLength: MAX_NAME },
     },
   },
 } as const;
@@ -70,16 +92,29 @@ const createSchema = {
       direction: { type: 'string', enum: DIRECTIONS },
       label: { type: 'string', maxLength: 1000 },
       storageId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
+      category: categorySchema,
+      labels: labelsSchema,
+      unsettledCellId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
     },
   },
 } as const;
 
-const deleteSchema = {
+const idSchema = {
   params: {
     type: 'object',
     additionalProperties: false,
     required: ['id'],
     properties: { id: { type: 'string', pattern: ID_PATTERN } },
+  },
+} as const;
+
+const classifySchema = {
+  params: idSchema.params,
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['category', 'labels'],
+    properties: { category: categorySchema, labels: labelsSchema },
   },
 } as const;
 
@@ -118,19 +153,31 @@ function parseLimit(value: string | undefined): number {
   return limit;
 }
 
-function parseMonth(value: string | undefined): MonthRange | null {
-  if (value === undefined) return null;
-  const match = MONTH_PATTERN.exec(value);
-  if (!match) throw invalid('month must look like 2026-03.');
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  if (year < 1) throw invalid('month must look like 2026-03.');
-  const next = month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
-  const pad = (n: number, width: number): string => String(n).padStart(width, '0');
-  return {
-    from: `${pad(year, 4)}-${pad(month, 2)}-01`,
-    to: `${pad(next.year, 4)}-${pad(next.month, 2)}-01`,
-  };
+function parseName(value: string, what: string): string {
+  const name = value.trim();
+  if (name.length === 0) throw invalid(`${what} must not be blank.`);
+  if (name.length > MAX_NAME) throw invalid(`${what} must be at most ${MAX_NAME} characters.`);
+  return name;
+}
+
+function parseClassification(
+  category: string | null | undefined,
+  labels: readonly string[] | undefined,
+): Classification {
+  const block = category === undefined || category === null ? null : parseName(category, 'A block');
+  if (block === NO_BLOCK) throw invalid(`'${NO_BLOCK}' is kept for records with no block.`);
+  const names = [...new Set((labels ?? []).map((label) => parseName(label, 'A label')))];
+  if (names.length > MAX_LABELS) throw invalid(`A record takes at most ${MAX_LABELS} labels.`);
+  return { category: block, labels: names };
+}
+
+function parseFilterCategory(value: string | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  return value === NO_BLOCK ? null : value;
+}
+
+function notFound(): AppError {
+  return new AppError(404, 'not_found', 'No such record.');
 }
 
 export const recordsPlugin = fp<RecordsPluginOptions>(
@@ -143,8 +190,16 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const limit = parseLimit(request.query.limit);
         const after =
           request.query.cursor === undefined ? null : decodeCursor(request.query.cursor);
-        const month = parseMonth(request.query.month);
-        const rows = await listRecords(pool, user.id, limit + 1, after, month);
+        const period = request.query.period ?? null;
+        if (period !== null && !isRealDay(period)) throw invalid('period must be a real day.');
+        const category = parseFilterCategory(request.query.category);
+        const rows = await listRecords(
+          pool,
+          user.id,
+          limit + 1,
+          after,
+          category === undefined ? { period } : { period, category },
+        );
         const items = rows.slice(0, limit);
         const last = items.at(-1);
         const nextCursor =
@@ -169,19 +224,34 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         if (storageId !== null && !STORAGE_DIRECTIONS.includes(body.direction)) {
           throw invalid('Only a spend or an income can name a storage.');
         }
+        const unsettledCellId = body.unsettledCellId ?? null;
         try {
-          const record = await createRecord(pool, user.id, {
+          const result = await createRecord(pool, user.id, {
             occurredOn: body.occurredOn,
             amountMinor: body.amountMinor,
             currency: body.currency,
             direction: body.direction,
             label: label === '' ? null : label,
             storageId,
+            unsettledCellId,
+            ...parseClassification(body.category, body.labels),
           });
+          if (result.kind === 'no_cell')
+            throw new AppError(404, 'not_found', 'No such sheet cell.');
+          if (result.kind === 'cell_settled') {
+            throw new AppError(409, 'conflict', 'This sheet cell is already settled.');
+          }
+          const { record } = result;
           request.log.info(
             { userId: user.id, recordId: record.id, ...(storageId === null ? {} : { storageId }) },
             'record created',
           );
+          if (unsettledCellId !== null) {
+            request.log.info(
+              { userId: user.id, recordId: record.id, unsettledCellId },
+              'cell recorded',
+            );
+          }
           return reply.code(201).send(record);
         } catch (error) {
           const pgError = pgErrorOf(error);
@@ -195,16 +265,41 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
       },
     );
 
+    app.get<{ Params: { id: string } }>(
+      '/api/records/:id',
+      { schema: idSchema, onRequest: app.requireAuth },
+      async (request) => {
+        const { user } = authOf(request);
+        const record = await findRecord(pool, user.id, Number(request.params.id));
+        if (!record) throw notFound();
+        return record;
+      },
+    );
+
+    app.patch<{ Params: { id: string }; Body: ClassifyBody }>(
+      '/api/records/:id',
+      { schema: classifySchema, onRequest: app.requireAuth },
+      async (request) => {
+        const { user } = authOf(request);
+        const id = Number(request.params.id);
+        const classification = parseClassification(request.body.category, request.body.labels);
+        const record = await classifyRecord(pool, user.id, id, classification);
+        if (!record) throw notFound();
+        request.log.info({ userId: user.id, recordId: id }, 'record classified');
+        return record;
+      },
+    );
+
     app.delete<{ Params: { id: string } }>(
       '/api/records/:id',
-      { schema: deleteSchema, onRequest: app.requireAuth },
+      { schema: idSchema, onRequest: app.requireAuth },
       async (request, reply) => {
         const { user } = authOf(request);
         const id = Number(request.params.id);
         const result = await deleteRecord(pool, user.id, id);
         if (!result.deleted) {
           request.log.info({ userId: user.id }, 'record delete missed');
-          throw new AppError(404, 'not_found', 'No such record.');
+          throw notFound();
         }
         request.log.info(
           {

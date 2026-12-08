@@ -55,9 +55,33 @@ class ReconcileTests(unittest.TestCase):
 
         written = json.loads((out_dir / "reconciliation.json").read_text(encoding="utf-8"))
         by_file = {entry["file"]: entry for entry in written["files"]}
-        self.assertEqual(by_file["2020/01.xlsx"], {"file": "2020/01.xlsx", "status": "pass", "failing": []})
+        self.assertEqual({k: v for k, v in by_file["2020/01.xlsx"].items() if k != "totals"},
+                         {"file": "2020/01.xlsx", "status": "pass", "failing": []})
         failing = result.files["2020/02.xlsx"].totals[0]
-        self.assertEqual(by_file["2020/02.xlsx"], {"file": "2020/02.xlsx", "status": "fail", "failing": [f"{failing.sheet}!{failing.cell}"]})
+        self.assertEqual({k: v for k, v in by_file["2020/02.xlsx"].items() if k != "totals"},
+                         {"file": "2020/02.xlsx", "status": "fail", "failing": [f"{failing.sheet}!{failing.cell}"]})
+
+    def written_totals(self, **options):
+        result = self.run_reconcile(("2020/01.xlsx", [100, 50], "150", options))
+        out_dir = fixtures.temp_dir(self)
+        reconcile.write_reports(result, out_dir)
+        written = json.loads((out_dir / "reconciliation.json").read_text(encoding="utf-8"))
+        return {total["cell"]: total for total in written["files"][0]["totals"]}
+
+    def test_writes_every_total_with_its_verdict_to_reconciliation_json(self):
+        totals = self.written_totals(second=(30, "25"))
+
+        self.assertEqual(totals["B5"], {"sheet": "Sheet1", "cell": "B5", "status": "pass", "cached": "150",
+                                        "expected": "150", "difference": "0", "left_out": 0, "reason": ""})
+        self.assertEqual(totals["E4"], {"sheet": "Sheet1", "cell": "E4", "status": "fail", "cached": "25",
+                                        "expected": "30", "difference": "-5", "left_out": 0, "reason": ""})
+
+    def test_writes_an_unverifiable_total_with_its_reason(self):
+        totals = self.written_totals(second=(30, None))
+
+        self.assertEqual(totals["E4"]["status"], "unverifiable")
+        self.assertEqual(totals["E4"]["reason"], "no cached value")
+        self.assertIsNone(totals["E4"]["expected"])
 
     def test_fails_a_file_when_one_of_two_totals_fails(self):
         result = self.one([100, 50], "150", second=(30, "31"))

@@ -1,0 +1,21 @@
+:host {
+  display: block;
+}
+
+.page {
+  display: grid;
+  gap: 1rem;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+.intro {
+  color: var(--color-text-muted);
+}
+
+.show-more {
+  justify-self: start;
+}

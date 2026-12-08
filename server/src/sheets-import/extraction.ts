@@ -49,6 +49,21 @@ export interface RecordFlag {
 
 export interface SkippedCell extends Omit<SourceRef, 'item'> {
   readonly seen: string;
+  readonly question: string;
+}
+
+export const TOTAL_STATUSES = ['pass', 'fail', 'unverifiable'] as const;
+
+export interface SheetTotal {
+  readonly file: string;
+  readonly sheet: string;
+  readonly cell: string;
+  readonly status: (typeof TOTAL_STATUSES)[number];
+  readonly cached: string | null;
+  readonly expected: string | null;
+  readonly difference: string | null;
+  readonly leftOut: number;
+  readonly reason: string;
 }
 
 export interface SourceFile {
@@ -69,6 +84,7 @@ export interface Extraction {
   readonly skipped: readonly SkippedCell[];
   readonly files: readonly SourceFile[];
   readonly mismatches: readonly TotalMismatch[];
+  readonly totals: readonly SheetTotal[];
 }
 
 const AMOUNT = /^(-?)([0-9]+)(?:\.([0-9]+))?$/;
@@ -145,6 +161,10 @@ class Reader {
       return this.#fail(field);
     }
     return value;
+  }
+
+  has(field: string): boolean {
+    return this.#fields[field] !== undefined;
   }
 
   list(field: string): readonly unknown[] {
@@ -254,14 +274,26 @@ export async function readExtraction(dir: string): Promise<Extraction> {
 
   const recordIds = new Set(records.map((record) => record.id));
   const flags: RecordFlag[] = [];
-  const skipped: SkippedCell[] = [];
+  const skippedByCell = new Map<string, SkippedCell>();
   for (const [index, item] of (await readJsonLines(dir, 'unknowns.jsonl')).entries()) {
     const u = new Reader(`unknowns.jsonl line ${index + 1}`, item);
     const recordId = u.optionalText('record_id');
     const seen = u.text('seen');
     if (recordId === null) {
       const { file, sheet, range } = source(u);
-      skipped.push({ file, sheet, range, seen });
+      const question = u.text('unclear');
+      const key = JSON.stringify([file, sheet, range]);
+      const earlier = skippedByCell.get(key);
+      skippedByCell.set(
+        key,
+        earlier === undefined
+          ? { file, sheet, range, seen, question }
+          : {
+              ...earlier,
+              seen: `${earlier.seen}; ${seen}`,
+              question: `${earlier.question}; ${question}`,
+            },
+      );
     } else if (recordIds.has(recordId)) {
       flags.push({ recordId, flag: seen });
     } else {
@@ -270,6 +302,8 @@ export async function readExtraction(dir: string): Promise<Extraction> {
       );
     }
   }
+
+  const skipped = [...skippedByCell.values()];
 
   const groupOf = new Map<string, string>();
   const layouts = await readJson(
@@ -312,12 +346,36 @@ export async function readExtraction(dir: string): Promise<Extraction> {
     'reconciliation.json',
     'reconciliation.json is missing - run -m tools.sheets.reconcile first',
   );
-  const mismatches = reconciliation.list('files').flatMap((item, index): TotalMismatch[] => {
-    const entry = new Reader(`reconciliation.json file ${index + 1}`, item);
-    return entry.text('status') === 'fail'
+  const entries = reconciliation
+    .list('files')
+    .map((item, index) => new Reader(`reconciliation.json file ${index + 1}`, item));
+  const mismatches = entries.flatMap((entry): TotalMismatch[] =>
+    entry.text('status') === 'fail'
       ? [{ file: entry.text('file'), failing: entry.texts('failing') }]
-      : [];
+      : [],
+  );
+  const totals = entries.flatMap((entry, index): SheetTotal[] => {
+    if (!entry.has('totals')) {
+      throw new ExtractionError(
+        `reconciliation.json file ${index + 1}: no totals - run -m tools.sheets.reconcile again`,
+      );
+    }
+    const file = entry.text('file');
+    return entry.list('totals').map((item, at) => {
+      const t = new Reader(`reconciliation.json file ${index + 1} total ${at + 1}`, item);
+      return {
+        file,
+        sheet: t.text('sheet'),
+        cell: t.text('cell'),
+        status: t.oneOf('status', TOTAL_STATUSES),
+        cached: t.optionalText('cached'),
+        expected: t.optionalText('expected'),
+        difference: t.optionalText('difference'),
+        leftOut: t.optionalCount('left_out'),
+        reason: t.text('reason'),
+      };
+    });
   });
 
-  return { records, balances, flags, skipped, files, mismatches };
+  return { records, balances, flags, skipped, files, mismatches, totals };
 }

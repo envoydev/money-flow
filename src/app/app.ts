@@ -12,7 +12,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import {
+  type IsActiveMatchOptions,
+  NavigationEnd,
+  Router,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+} from '@angular/router';
 import { filter } from 'rxjs';
 
 import { AuthService } from './core/auth/auth';
@@ -45,6 +52,22 @@ export class App {
   #lastPath: string | undefined;
 
   protected readonly user = this.#session.user;
+  protected readonly exactPath: IsActiveMatchOptions = {
+    paths: 'exact',
+    queryParams: 'ignored',
+    matrixParams: 'ignored',
+    fragment: 'ignored',
+  };
+  protected readonly links = [
+    { path: '/block/income', name: 'Income' },
+    { path: '/expected', name: 'Expected' },
+    { path: '/history', name: 'History' },
+    { path: '/records/new', name: 'Add' },
+    { path: '/check', name: 'Check' },
+    { path: '/year', name: 'Year' },
+    { path: '/storages', name: 'Storages' },
+    { path: '/settings', name: 'Settings' },
+  ] as const;
   protected readonly checkingSession = computed(() => this.#session.state().kind === 'unknown');
 
   protected readonly logOutFailed = signal(false);

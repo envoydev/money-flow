@@ -41,13 +41,24 @@ export interface FixtureUnknown {
   record_id?: string;
 }
 
+export interface FixtureTotal {
+  sheet: string;
+  cell: string;
+  status: string;
+  cached: string | null;
+  expected: string | null;
+  difference: string | null;
+  left_out: number;
+  reason: string;
+}
+
 export interface FixtureExtraction {
   records: FixtureRecord[];
   balances: FixtureBalance[];
   unknowns: FixtureUnknown[];
   groups: { id: string; files: string[] }[];
   manifest: { file: string; sha256: string }[];
-  reconciliation: { file: string; status: string; failing: string[] }[];
+  reconciliation: { file: string; status: string; failing: string[]; totals: FixtureTotal[] }[];
 }
 
 const FILE_A = 'ZZ-2026/ZZ-march.xlsx';
@@ -66,6 +77,20 @@ export function aRecord(overrides: Partial<FixtureRecord> = {}): FixtureRecord {
     category: 'ZZ-food',
     tags: ['ZZ-daily'],
     source: { file: FILE_A, sheet: 'ZZ-sheet', range: 'B2:D2' },
+    ...overrides,
+  };
+}
+
+export function aTotal(overrides: Partial<FixtureTotal> = {}): FixtureTotal {
+  return {
+    sheet: 'ZZ-sheet',
+    cell: 'B30',
+    status: 'pass',
+    cached: '1000',
+    expected: '1000',
+    difference: '0',
+    left_out: 0,
+    reason: '',
     ...overrides,
   };
 }
@@ -128,8 +153,28 @@ export function anExtraction(): FixtureExtraction {
       { file: FILE_B, sha256: 'b'.repeat(64) },
     ],
     reconciliation: [
-      { file: FILE_A, status: 'pass', failing: [] },
-      { file: FILE_B, status: 'fail', failing: ['ZZ-sheet!D20'] },
+      {
+        file: FILE_A,
+        status: 'pass',
+        failing: [],
+        totals: [aTotal({ cell: 'B30' })],
+      },
+      {
+        file: FILE_B,
+        status: 'fail',
+        failing: ['ZZ-sheet!D20'],
+        totals: [
+          aTotal({ cell: 'D20', status: 'fail', expected: '1005', difference: '-5' }),
+          aTotal({
+            cell: 'E20',
+            status: 'unverifiable',
+            cached: null,
+            expected: null,
+            difference: null,
+            reason: 'ZZ-reason',
+          }),
+        ],
+      },
     ],
   };
 }

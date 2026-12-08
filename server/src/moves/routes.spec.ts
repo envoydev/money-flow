@@ -18,7 +18,7 @@ let vault: number;
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 4 });
+  await migrate(pool);
 });
 
 beforeEach(async () => {
@@ -83,11 +83,14 @@ describe('POST /api/moves', () => {
     const leg = {
       id: expect.any(Number),
       occurredOn: '2026-03-14',
-      periodStart: '2026-03-14',
-      periodEnd: '2026-03-14',
+      periodStart: '2026-02-16',
+      periodEnd: '2026-03-15',
       direction: 'transfer',
       label: null,
       moveId: body.id,
+      unsettledCellId: null,
+      category: null,
+      labels: [],
       createdAt: expect.any(String),
     };
     expect(body).toEqual({
@@ -98,6 +101,31 @@ describe('POST /api/moves', () => {
       ],
     });
     expect(await counts()).toEqual({ moves: 1, records: 2 });
+  });
+
+  it('gives both legs the imported sheet period that holds the day', async () => {
+    const file = await pool.query<{ id: number }>(
+      `INSERT INTO source_files (path, sha256, layout_group) VALUES ('ZZ-2026/ZZ-sheet.xlsx', 'ZZ-hash', 'L05')
+       ON CONFLICT (path) DO UPDATE SET path = EXCLUDED.path RETURNING id`,
+    );
+    const cell = await pool.query<{ id: number }>(
+      `INSERT INTO source_cells (source_file_id, sheet, cell_range, extract_id, kind)
+       VALUES ($1, 'ZZ-sheet', 'B2', 'ZZ-extract', 'record') RETURNING id`,
+      [file.rows[0]!.id],
+    );
+    await pool.query(
+      `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction)
+       VALUES ($1, $2, '2026-11-20', '2026-11-16', '2026-12-15', 100, 'UAH', 'spend')`,
+      [alice.id, cell.rows[0]!.id],
+    );
+
+    const res = await send({ ...exchange(), occurredOn: '2026-12-07' });
+
+    const legs = res.json<{ records: { periodStart: string; periodEnd: string }[] }>().records;
+    expect(legs.map((leg) => [leg.periodStart, leg.periodEnd])).toEqual([
+      ['2026-11-16', '2026-12-15'],
+      ['2026-11-16', '2026-12-15'],
+    ]);
   });
 
   it('moves another currency inside one storage', async () => {

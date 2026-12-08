@@ -1,0 +1,102 @@
+<section class="page" aria-labelledby="unsettled-title">
+  <h1 id="unsettled-title">Cells to settle</h1>
+  <p class="intro">
+    These workbook cells could not be read as records. Make a record from a cell, or mark it as not
+    money.
+  </p>
+
+  <mat-form-field class="filter">
+    <mat-label>Show</mat-label>
+    <select matNativeControl id="unsettled-status" [formField]="filter.status">
+      @for (status of statuses; track status.value) {
+        <option [value]="status.value">{{ status.name }}</option>
+      }
+    </select>
+  </mat-form-field>
+
+  <p class="undo-line" role="status">
+    @if (dismissed(); as last) {
+      <span>{{ last.cell.sheet }} {{ last.cell.cell }} moved.</span>
+      <button matButton type="button" [disabled]="busyId() !== null" (click)="undo()">Undo</button>
+    }
+  </p>
+
+  @if (failed()) {
+    <p role="alert">The cells could not be loaded. Reload the page to try again.</p>
+  } @else if (!loaded()) {
+    <p>Loading…</p>
+  } @else if (cells().length === 0) {
+    <p>No cells here.</p>
+  } @else {
+    <ul class="cells" role="list">
+      @for (cell of cells(); track cell.id) {
+        <li class="cell">
+          <dl>
+            <div>
+              <dt>Workbook</dt>
+              <dd>{{ cell.file }}</dd>
+            </div>
+            <div>
+              <dt>Sheet and cell</dt>
+              <dd>{{ cell.sheet }} {{ cell.cell }}</dd>
+            </div>
+            <div>
+              <dt>What was seen</dt>
+              <dd>{{ cell.seen ?? 'nothing' }}</dd>
+            </div>
+            <div>
+              <dt>Question</dt>
+              <dd>{{ cell.question }}</dd>
+            </div>
+          </dl>
+          <div class="actions">
+            @switch (cell.status) {
+              @case ('open') {
+                <button
+                  matButton="outlined"
+                  type="button"
+                  [disabled]="busyId() === cell.id"
+                  (click)="setDismissed(cell, true)"
+                >
+                  Not money
+                </button>
+                <a matButton="filled" routerLink="/records/new" [queryParams]="{ cell: cell.id }"
+                  >Make a record</a
+                >
+              }
+              @case ('recorded') {
+                @if (cell.recordId !== null) {
+                  <a matButton [routerLink]="['/records', cell.recordId]">Open its record</a>
+                }
+              }
+              @case ('dismissed') {
+                <button
+                  matButton="outlined"
+                  type="button"
+                  [disabled]="busyId() === cell.id"
+                  (click)="setDismissed(cell, false)"
+                >
+                  It is money
+                </button>
+              }
+            }
+          </div>
+        </li>
+      }
+    </ul>
+    @if (listError(); as text) {
+      <p role="alert">{{ text }}</p>
+    }
+    @if (hasMore()) {
+      <button
+        class="show-more"
+        matButton="outlined"
+        type="button"
+        [disabled]="loadingMore()"
+        (click)="showMore()"
+      >
+        Show more
+      </button>
+    }
+  }
+</section>

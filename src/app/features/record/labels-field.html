@@ -1,0 +1,45 @@
+<div class="labels-field">
+  @if (labels().length > 0) {
+    <ul class="chips" role="list" aria-label="Labels">
+      @for (label of labels(); track label) {
+        <li class="chip">
+          <span>{{ label }}</span>
+          <button
+            matIconButton
+            type="button"
+            class="remove"
+            [attr.aria-label]="'Remove label ' + label"
+            (click)="remove(label)"
+          >
+            ×
+          </button>
+        </li>
+      }
+    </ul>
+  }
+  <div class="add-row">
+    <mat-form-field>
+      <mat-label>Add a label</mat-label>
+      <input
+        matInput
+        type="text"
+        autocomplete="off"
+        [id]="fieldId()"
+        [attr.list]="fieldId() + '-names'"
+        [formField]="typed.text"
+        [attr.aria-invalid]="error() ? 'true' : null"
+        [attr.aria-describedby]="error() ? fieldId() + '-error' : null"
+        (keydown)="onKeydown($event)"
+      />
+    </mat-form-field>
+    <button matButton="outlined" type="button" (click)="add()">Add label</button>
+  </div>
+  <datalist [id]="fieldId() + '-names'">
+    @for (name of suggestions(); track name) {
+      <option [value]="name"></option>
+    }
+  </datalist>
+  @if (error(); as text) {
+    <p class="field-error" [id]="fieldId() + '-error'">{{ text }}</p>
+  }
+</div>

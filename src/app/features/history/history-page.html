@@ -1,0 +1,33 @@
+<section class="page" aria-labelledby="history-title">
+  <h1 id="history-title">History</h1>
+  <p class="intro">Every record of every period, newest first.</p>
+
+  @if (pages.failed()) {
+    <p role="alert">The records could not be loaded. Reload the page to try again.</p>
+  } @else if (!pages.loaded()) {
+    <p>Loading…</p>
+  } @else if (pages.records().length === 0) {
+    <p>No records yet.</p>
+  } @else {
+    <app-record-list
+      [records]="pages.records()"
+      [exponents]="money.exponents()"
+      [storageNames]="money.storageNames()"
+      [showPeriod]="true"
+    />
+    @if (pages.moreError()) {
+      <p role="alert">{{ pages.moreError() }}</p>
+    }
+    @if (pages.hasMore()) {
+      <button
+        class="show-more"
+        matButton="outlined"
+        type="button"
+        [disabled]="pages.loadingMore()"
+        (click)="pages.showMore()"
+      >
+        Show more
+      </button>
+    }
+  }
+</section>

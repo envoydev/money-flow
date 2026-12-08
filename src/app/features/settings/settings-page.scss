@@ -1,0 +1,38 @@
+:host {
+  display: block;
+}
+
+.page,
+form {
+  display: grid;
+  gap: 1rem;
+  max-inline-size: 32rem;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+button {
+  justify-self: start;
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
+}
+
+.saved:empty {
+  display: none;
+}
+
+.form-error {
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-medium);
+}
+
+.form-error::before {
+  content: 'Error: ';
+  font-weight: 600;
+}

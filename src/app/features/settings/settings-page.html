@@ -1,0 +1,36 @@
+<section class="page" aria-labelledby="settings-title">
+  <h1 id="settings-title">Settings</h1>
+
+  @if (loadFailed()) {
+    <p role="alert">The settings could not be loaded. Reload the page to try again.</p>
+  } @else if (!loaded()) {
+    <p>Loading…</p>
+  } @else {
+    <form novalidate (submit)="onSubmit($event)">
+      <mat-form-field>
+        <mat-label>A period starts on day</mat-label>
+        <select
+          matNativeControl
+          id="settings-start-day"
+          aria-describedby="settings-start-day-hint"
+          [formField]="form.day"
+        >
+          @for (day of days; track day) {
+            <option [value]="day">{{ day }}</option>
+          }
+        </select>
+      </mat-form-field>
+      <p class="hint" id="settings-start-day-hint">
+        This sets the periods of records you add in the app. Periods imported from your workbooks
+        keep their sheet dates.
+      </p>
+      @if (error(); as text) {
+        <p class="form-error" role="alert">{{ text }}</p>
+      }
+      <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+        Save
+      </button>
+      <p class="saved" role="status">{{ saved() }}</p>
+    </form>
+  }
+</section>

@@ -13,6 +13,8 @@ export interface ImportedRecord {
   readonly label: string | null;
   readonly category: string | null;
   readonly tags: readonly string[];
+  /** The user set this record's block and labels in the app, so those differ from the sheet on purpose. */
+  readonly classifiedByYou?: boolean;
 }
 
 export interface ImportedBalance {
@@ -93,6 +95,7 @@ export interface CheckReport {
   readonly missingLabels: readonly ExtractedRecord[];
   readonly keptWhole: readonly ExtractedRecord[];
   readonly tagsWithNoRecord: readonly string[];
+  readonly classifiedByYou: number;
   readonly passed: boolean;
 }
 
@@ -282,11 +285,17 @@ export function compareImport(
   exponents: ReadonlyMap<string, number>,
 ): CheckReport {
   const expected = expectedOf(extraction, exponents);
-  const records = compareById('record', expected.records, imported.records, recordDifferences);
+  const sheetRecords = new Map(expected.records.map((r) => [r.extractId, r]));
+  // A classified record is compared, and summed, with the block and labels the sheet gave it.
+  const asSheet = imported.records.map((r) => {
+    const sheet = r.classifiedByYou ? sheetRecords.get(r.extractId) : undefined;
+    return sheet === undefined ? r : { ...r, category: sheet.category, tags: sheet.tags };
+  });
+  const records = compareById('record', expected.records, asSheet, recordDifferences);
   const balances = compareById('balance', expected.balances, imported.balances, balanceDifferences);
   const flags = compareFlags(expected.flags, imported.flags);
-  const categoryTotals = compareTotals(byCategory(expected.records), byCategory(imported.records));
-  const tagTotals = compareTotals(byTag(expected.records), byTag(imported.records));
+  const categoryTotals = compareTotals(byCategory(expected.records), byCategory(asSheet));
+  const tagTotals = compareTotals(byTag(expected.records), byTag(asSheet));
   const keptWholeIds = new Set(
     extraction.flags.filter((f) => f.flag === KEPT_WHOLE).map((f) => f.recordId),
   );
@@ -303,6 +312,7 @@ export function compareImport(
     ),
     keptWhole: extraction.records.filter((r) => keptWholeIds.has(r.id)),
     tagsWithNoRecord: imported.tagsWithNoRecord,
+    classifiedByYou: imported.records.filter((r) => r.classifiedByYou).length,
     passed:
       differences.length === 0 &&
       categoryTotals.differing.length === 0 &&
@@ -324,7 +334,8 @@ export async function readImported(client: pg.ClientBase, userId: number): Promi
             r.period_start AS "periodStart", r.period_end AS "periodEnd",
             r.amount_minor AS "amountMinor", r.currency, r.direction, r.label,
             cat.name AS category,
-            COALESCE(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags
+            COALESCE(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags,
+            r.user_classified_at IS NOT NULL AS "classifiedByYou"
      FROM records r
      JOIN source_cells c ON c.id = r.source_cell_id
      LEFT JOIN categories cat ON cat.id = r.category_id

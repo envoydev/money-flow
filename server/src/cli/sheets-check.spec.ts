@@ -89,6 +89,20 @@ describe('runSheetsCheck', () => {
     expect(out.find((line) => line.startsWith('differences:'))).toContain('amount 1');
   });
 
+  it('passes with a classified record and prints how many you classified', async () => {
+    const dir = await importedDir();
+    await pool.query(
+      `UPDATE records SET user_classified_at = now(), category_id = NULL
+        WHERE source_cell_id = (SELECT id FROM source_cells WHERE extract_id = 'aaaaaaaaaaaaaaa1')`,
+    );
+    const { out, deps } = io();
+
+    const code = await runSheetsCheck(['alice', dir], deps);
+
+    expect(code).toBe(0);
+    expect(out).toContain('classified by you: 1 records keep the block and labels you set');
+  });
+
   it('says so for an unknown user and checks nothing', async () => {
     const dir = await importedDir();
     const { err, deps } = io();

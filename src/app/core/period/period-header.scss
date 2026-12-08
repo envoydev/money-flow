@@ -1,0 +1,29 @@
+:host {
+  display: block;
+}
+
+.period-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.current {
+  display: grid;
+}
+
+.title {
+  font: var(--mat-sys-title-large);
+}
+
+.range {
+  color: var(--color-text-muted);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}

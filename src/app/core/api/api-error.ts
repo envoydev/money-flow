@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { Observable, firstValueFrom } from 'rxjs';
 import { API_ERROR_CODES, ApiErrorCode } from './api-types';
 
 export type ApiProblemCode = ApiErrorCode | 'network';
@@ -52,6 +53,13 @@ function readEnvelope(body: unknown): { code: ApiErrorCode; message: string } | 
   return { code, message };
 }
 
+/** The server's own words for a request it refused, else the fixed text for the code. */
+export function problemMessage(problem: ApiProblem): string {
+  return problem.code === 'validation_failed' || problem.code === 'conflict'
+    ? problem.message
+    : problemText(problem.code);
+}
+
 export function asApiProblem(error: unknown): ApiProblem {
   return isApiProblem(error) ? error : toApiProblem(error);
 }
@@ -68,4 +76,13 @@ export function toApiProblem(error: unknown): ApiProblem {
     return { code: 'internal', message: problemText('internal') };
   }
   return envelope;
+}
+
+/** Runs one request and turns its failure into an ApiProblem. */
+export async function sendApi<T>(request: Observable<T>): Promise<T> {
+  try {
+    return await firstValueFrom(request);
+  } catch (error) {
+    throw toApiProblem(error);
+  }
 }

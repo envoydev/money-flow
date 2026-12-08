@@ -30,10 +30,18 @@ describe('App smoke (real appConfig with Material)', () => {
     expect(await loader.getHarness(MatToolbarHarness)).toBeTruthy();
     expect(await loader.getHarness(MatButtonHarness.with({ text: 'Log out' }))).toBeTruthy();
     const nav = await Promise.all(
-      ['Records', 'Year', 'Storages'].map((text) =>
-        loader.getHarness(MatButtonHarness.with({ ancestor: 'nav.main-nav', text })),
-      ),
+      [
+        'Period',
+        'Income',
+        'Expected',
+        'History',
+        'Add',
+        'Check',
+        'Year',
+        'Storages',
+        'Settings',
+      ].map((text) => loader.getHarness(MatButtonHarness.with({ ancestor: 'nav.main-nav', text }))),
     );
-    expect(nav).toHaveLength(3);
+    expect(nav).toHaveLength(9);
   });
 });

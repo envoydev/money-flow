@@ -1,0 +1,142 @@
+<form class="record-form" novalidate (submit)="onSubmit($event)">
+  <div class="field">
+    <mat-form-field>
+      <mat-label>Date</mat-label>
+      <input
+        matInput
+        id="record-date"
+        type="date"
+        [formField]="form.occurredOn"
+        [attr.aria-invalid]="dateError() ? 'true' : null"
+        [attr.aria-describedby]="dateError() ? 'record-date-error' : null"
+      />
+    </mat-form-field>
+    @if (dateError(); as text) {
+      <p class="field-error" id="record-date-error">{{ text }}</p>
+    }
+  </div>
+
+  <div class="field">
+    <mat-form-field>
+      <mat-label>Amount</mat-label>
+      <input
+        matInput
+        id="record-amount"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        [formField]="form.amount"
+        [attr.aria-invalid]="amountError() ? 'true' : null"
+        [attr.aria-describedby]="amountError() ? 'record-amount-error' : null"
+      />
+    </mat-form-field>
+    @if (amountError(); as text) {
+      <p class="field-error" id="record-amount-error">{{ text }}</p>
+    }
+  </div>
+
+  <div class="field field-checkbox">
+    <mat-checkbox id="record-refund" [formField]="form.refund"
+      >Money back (refund or correction)</mat-checkbox
+    >
+  </div>
+
+  <div class="field">
+    <mat-form-field>
+      <mat-label>Currency</mat-label>
+      <select matNativeControl id="record-currency" [formField]="form.currency">
+        @for (currency of currencies(); track currency.code) {
+          <option [value]="currency.code">{{ currency.code }}</option>
+        }
+      </select>
+    </mat-form-field>
+  </div>
+
+  <div class="field">
+    <mat-form-field>
+      <mat-label>Direction</mat-label>
+      <select matNativeControl id="record-direction" [formField]="form.direction">
+        @for (direction of directions; track direction.value) {
+          <option [value]="direction.value">{{ direction.label }}</option>
+        }
+      </select>
+    </mat-form-field>
+  </div>
+
+  @if (showStorage()) {
+    <div class="field">
+      <mat-form-field>
+        <mat-label>Storage</mat-label>
+        <select matNativeControl id="record-storage" [formField]="form.storageId">
+          <option value="">No storage</option>
+          @for (storage of storages(); track storage.id) {
+            <option [value]="storage.id">{{ storage.name }}</option>
+          }
+        </select>
+      </mat-form-field>
+    </div>
+  } @else if (isTransfer()) {
+    <p class="hint field-wide">To move money between storages, use Move on the Storages page.</p>
+  }
+
+  <div class="field">
+    <mat-form-field>
+      <mat-label>Block</mat-label>
+      <input
+        matInput
+        id="record-block"
+        type="text"
+        autocomplete="off"
+        list="record-block-names"
+        [formField]="form.block"
+        [attr.aria-invalid]="blockError() ? 'true' : null"
+        [attr.aria-describedby]="blockError() ? 'record-block-error' : 'record-block-hint'"
+      />
+    </mat-form-field>
+    <datalist id="record-block-names">
+      @for (name of blockNames(); track name) {
+        <option [value]="name"></option>
+      }
+    </datalist>
+    @if (blockError(); as text) {
+      <p class="field-error" id="record-block-error">{{ text }}</p>
+    } @else {
+      <p class="hint" id="record-block-hint">Pick a sheet block or type a new one.</p>
+    }
+  </div>
+
+  <div class="field field-wide">
+    <app-labels-field
+      fieldId="record-labels"
+      [labels]="labels()"
+      [suggestions]="labelNames()"
+      (labelsChange)="setLabels($event)"
+    />
+  </div>
+
+  <div class="field field-wide">
+    <mat-form-field>
+      <mat-label>Text (optional)</mat-label>
+      <input
+        matInput
+        id="record-label"
+        type="text"
+        autocomplete="off"
+        [formField]="form.label"
+        [attr.aria-invalid]="labelError() ? 'true' : null"
+        [attr.aria-describedby]="labelError() ? 'record-label-error' : null"
+      />
+    </mat-form-field>
+    @if (labelError(); as text) {
+      <p class="field-error" id="record-label-error">{{ text }}</p>
+    }
+  </div>
+
+  @if (formError(); as text) {
+    <p class="form-error" role="alert">{{ text }}</p>
+  }
+
+  <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+    Add record
+  </button>
+</form>

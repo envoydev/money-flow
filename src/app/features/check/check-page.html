@@ -1,0 +1,69 @@
+<section class="page" aria-labelledby="check-title">
+  <h1 id="check-title">Workbook check</h1>
+  <p class="period">{{ periodName() }}</p>
+
+  @if (selection.start(); as start) {
+    <app-period-header [periods]="selection.periods()" [start]="start" path="/check" />
+
+    @if (failed()) {
+      <p role="alert">The check could not be loaded. Reload the page to try again.</p>
+    } @else if (!loaded()) {
+      <p>Loading…</p>
+    } @else {
+      <p class="summary">
+        <a class="settle" routerLink="/unsettled">{{ openCells() }} cells to settle</a>
+        <span>changed in the app on purpose: {{ changedInApp() }}</span>
+      </p>
+
+      @for (file of files(); track file.file) {
+        <section class="file" [attr.aria-label]="file.file">
+          <h2>{{ file.file }}</h2>
+          <p>
+            {{ file.totals.pass }} of {{ file.total }} totals match
+            @if (file.totals.unverifiable > 0) {
+              <span class="muted">({{ file.totals.unverifiable }} cannot be checked)</span>
+            }
+          </p>
+          <p>moved to the period of their date: {{ file.movedLate }}</p>
+          @if (file.failing.length > 0) {
+            <div class="table-scroll">
+              <table>
+                <caption>
+                  Totals that differ
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Sheet</th>
+                    <th scope="col">Cell</th>
+                    <th scope="col">Workbook value</th>
+                    <th scope="col">Computed value</th>
+                    <th scope="col">Difference</th>
+                    <th scope="col">Cells left out</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (total of file.failing; track total.sheet + total.cell) {
+                    <tr>
+                      <td>{{ total.sheet }}</td>
+                      <td>{{ total.cell }}</td>
+                      <td class="number">{{ total.cached ?? '-' }}</td>
+                      <td class="number">{{ total.expected ?? '-' }}</td>
+                      <td class="number">{{ total.difference ?? '-' }}</td>
+                      <td class="number">{{ total.leftOut }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+      } @empty {
+        <p>No workbook belongs to this period.</p>
+      }
+    }
+  } @else if (selection.list.error()) {
+    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+  } @else {
+    <p>Loading…</p>
+  }
+</section>

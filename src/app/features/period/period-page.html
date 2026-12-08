@@ -1,0 +1,83 @@
+<section class="page" aria-labelledby="period-title">
+  <h1 id="period-title">{{ title() }}</h1>
+  @if (range()) {
+    <p class="range">{{ range() }}</p>
+  }
+
+  @if (selection.start(); as start) {
+    <app-period-header [periods]="selection.periods()" [start]="start" path="/" />
+
+    <nav class="actions" aria-label="This period">
+      <a matButton="filled" routerLink="/records/new" [queryParams]="{ period: start }"
+        >Add a record</a
+      >
+      <a matButton="outlined" [routerLink]="['/block', 'income']" [queryParams]="{ period: start }"
+        >Income</a
+      >
+      <a matButton="outlined" routerLink="/expected" [queryParams]="{ period: start }">Expected</a>
+    </nav>
+
+    <section aria-labelledby="blocks-title">
+      <h2 id="blocks-title">Blocks</h2>
+      @if (failed()) {
+        <p role="alert">This period could not be loaded. Reload the page to try again.</p>
+      } @else if (!loaded()) {
+        <p>Loading…</p>
+      } @else if (blocks().length === 0) {
+        <p class="empty">No records in this period yet</p>
+      } @else {
+        <ul class="blocks" role="list">
+          @for (block of blocks(); track block.key) {
+            <li class="block">
+              <a class="block-name" [routerLink]="block.link" [queryParams]="{ period: start }">{{
+                block.title
+              }}</a>
+              <span class="count">{{ block.records }} records</span>
+              <span class="sums">
+                @for (line of block.sums; track line) {
+                  <span>{{ line }}</span>
+                }
+              </span>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+
+    @if (balances().length > 0) {
+      <section aria-labelledby="balances-title">
+        <h2 id="balances-title">Balances</h2>
+        <ul class="balances" role="list">
+          @for (balance of balances(); track balance.key) {
+            <li>
+              <span class="kind">{{ balance.kind }}</span>
+              <span>{{ balance.label }}</span>
+              <span class="amount">{{ balance.amount }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (check(); as checked) {
+      <section aria-labelledby="check-title">
+        <h2 id="check-title">Workbook check</h2>
+        <p>
+          <a class="check-link" routerLink="/check" [queryParams]="{ period: start }">{{
+            checked.line
+          }}</a>
+        </p>
+        @if (checked.movedLate > 0) {
+          <p>
+            {{ checked.movedLate }} records dated after this sheet's end are shown in the period of
+            their date
+          </p>
+        }
+      </section>
+    }
+  } @else if (failed()) {
+    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+  } @else {
+    <p>Loading…</p>
+  }
+</section>

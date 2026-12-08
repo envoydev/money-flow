@@ -78,6 +78,42 @@ describe('readExtraction', () => {
         sheet: 'ZZ-sheet',
         range: 'H9',
         seen: 'text in an amount cell',
+        question: 'not a number, so no record was made',
+      },
+    ]);
+    expect(extraction.totals).toEqual([
+      {
+        file: 'ZZ-2026/ZZ-march.xlsx',
+        sheet: 'ZZ-sheet',
+        cell: 'B30',
+        status: 'pass',
+        cached: '1000',
+        expected: '1000',
+        difference: '0',
+        leftOut: 0,
+        reason: '',
+      },
+      {
+        file: 'ZZ-2026/ZZ-april.xlsx',
+        sheet: 'ZZ-sheet',
+        cell: 'D20',
+        status: 'fail',
+        cached: '1000',
+        expected: '1005',
+        difference: '-5',
+        leftOut: 0,
+        reason: '',
+      },
+      {
+        file: 'ZZ-2026/ZZ-april.xlsx',
+        sheet: 'ZZ-sheet',
+        cell: 'E20',
+        status: 'unverifiable',
+        cached: null,
+        expected: null,
+        difference: null,
+        leftOut: 0,
+        reason: 'ZZ-reason',
       },
     ]);
     expect(extraction.files).toEqual([
@@ -99,6 +135,36 @@ describe('readExtraction', () => {
     const error = await readError(await dirFor(anExtraction(), [name]));
 
     expect(error.message).toContain(name);
+  });
+
+  it('makes one cell of two skipped rows on one range, with both questions', async () => {
+    const fixture = anExtraction();
+    fixture.unknowns.push({
+      source: { file: 'ZZ-2026/ZZ-april.xlsx', sheet: 'ZZ-sheet', range: 'H9' },
+      seen: 'ZZ-second-seen',
+      unclear: 'ZZ-second-question',
+    });
+
+    const extraction = await readExtraction(await dirFor(fixture));
+
+    expect(extraction.skipped).toEqual([
+      {
+        file: 'ZZ-2026/ZZ-april.xlsx',
+        sheet: 'ZZ-sheet',
+        range: 'H9',
+        seen: 'text in an amount cell; ZZ-second-seen',
+        question: 'not a number, so no record was made; ZZ-second-question',
+      },
+    ]);
+  });
+
+  it('tells to run reconcile again when reconciliation.json has no totals', async () => {
+    const fixture = anExtraction();
+    for (const file of fixture.reconciliation) delete (file as { totals?: unknown }).totals;
+
+    const error = await readError(await dirFor(fixture));
+
+    expect(error.message).toContain('run -m tools.sheets.reconcile again');
   });
 
   it('tells to run reconcile first when reconciliation.json is missing', async () => {

@@ -13,6 +13,7 @@ import { createTestUser, type TestUser } from '../../test/users.ts';
 import { authPlugin } from '../auth/routes.ts';
 import { migrate } from '../db/migrate.ts';
 import { createBaseApp } from '../http/base.ts';
+import { classifyRecord } from '../records/repository.ts';
 import { recordsPlugin } from '../records/routes.ts';
 import { totalsPlugin } from '../totals/routes.ts';
 import { readExtraction, type Extraction } from './extraction.ts';
@@ -67,7 +68,18 @@ async function rowCounts(): Promise<Record<string, number>> {
 
 const LOADED = {
   kind: 'loaded',
-  counts: { records: 3, balances: 1, flags: 2, categories: 2, tags: 2 },
+  counts: {
+    records: 3,
+    balances: 1,
+    flags: 2,
+    categories: 2,
+    tags: 2,
+    cellsToSettle: 1,
+    totalsFailing: 1,
+    classificationsKept: 0,
+    classificationsLost: 0,
+    settledCellsGone: 0,
+  },
 } as const;
 
 async function addAppRecord(userId: number): Promise<number> {
@@ -215,7 +227,7 @@ describe('an imported record with no day', () => {
     await app.close();
   });
 
-  it('is listed in its sheet month and counted in the month and year totals', async () => {
+  it('is listed in its sheet period and counted in the month and year totals', async () => {
     const fixture = anExtraction();
     fixture.records = [fixture.records[1]!];
     fixture.unknowns = [];
@@ -224,7 +236,7 @@ describe('an imported record with no day', () => {
 
     const list = await app.inject({
       method: 'GET',
-      url: '/api/records?month=2026-03',
+      url: '/api/records?period=2026-03-16',
       cookies: asAlice.cookies,
     });
     const totals = await app.inject({
@@ -242,5 +254,152 @@ describe('an imported record with no day', () => {
       months: [{ month: '2026-03', totals: spend }],
       totals: spend,
     });
+  });
+});
+
+const FILE_B = 'ZZ-2026/ZZ-april.xlsx';
+
+function withSecondCell(fixture: FixtureExtraction = anExtraction()): FixtureExtraction {
+  fixture.unknowns.push({
+    source: { file: FILE_B, sheet: 'ZZ-sheet', range: 'H10' },
+    seen: 'ZZ-seen',
+    unclear: 'ZZ-question',
+  });
+  return fixture;
+}
+
+async function load(fixture: FixtureExtraction = anExtraction()) {
+  const result = await importSheets(pool, 'alice', await extractionOf(fixture), { dryRun: false });
+  if (result.kind !== 'loaded') throw new Error(`import answered ${result.kind}`);
+  return result.counts;
+}
+
+async function recordOf(extractId: string) {
+  const { rows } = await pool.query<{
+    id: number;
+    category: string | null;
+    labels: string[];
+    classified: boolean;
+  }>(
+    `SELECT r.id, c.name AS category, r.user_classified_at IS NOT NULL AS classified,
+            ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.id = rt.tag_id
+                   WHERE rt.record_id = r.id ORDER BY t.name) AS labels
+       FROM records AS r
+       JOIN source_cells AS sc ON sc.id = r.source_cell_id
+       LEFT JOIN categories AS c ON c.id = r.category_id
+      WHERE sc.extract_id = $1`,
+    [extractId],
+  );
+  return rows[0];
+}
+
+async function cells() {
+  const { rows } = await pool.query<{
+    id: number;
+    cell_range: string;
+    question: string;
+    period_start: string | null;
+    period_end: string | null;
+    dismissed: boolean;
+  }>(
+    `SELECT id, cell_range, question, period_start, period_end, dismissed_at IS NOT NULL AS dismissed
+       FROM unsettled_cells WHERE user_id = $1 ORDER BY cell_range`,
+    [alice.id],
+  );
+  return rows;
+}
+
+describe('the workbook verdicts and the cells to settle', () => {
+  it('loads every total and every skipped cell with its file period', async () => {
+    const counts = await load(withSecondCell());
+
+    expect(counts).toMatchObject({ cellsToSettle: 2, totalsFailing: 1 });
+    const totals = await pool.query<{ file: string; cell: string; status: string }>(
+      'SELECT file, cell, status FROM sheet_totals WHERE user_id = $1 ORDER BY cell',
+      [alice.id],
+    );
+    expect(totals.rows).toEqual([
+      { file: 'ZZ-2026/ZZ-march.xlsx', cell: 'B30', status: 'pass' },
+      { file: FILE_B, cell: 'D20', status: 'fail' },
+      { file: FILE_B, cell: 'E20', status: 'unverifiable' },
+    ]);
+    expect(await cells()).toEqual([
+      {
+        id: expect.any(Number),
+        cell_range: 'H10',
+        question: 'ZZ-question',
+        period_start: '2026-03-16',
+        period_end: '2026-04-15',
+        dismissed: false,
+      },
+      {
+        id: expect.any(Number),
+        cell_range: 'H9',
+        question: 'not a number, so no record was made',
+        period_start: '2026-03-16',
+        period_end: '2026-04-15',
+        dismissed: false,
+      },
+    ]);
+  });
+
+  it('keeps a classified record and a dismissed cell across a second import', async () => {
+    await load(withSecondCell());
+    const record = await recordOf('aaaaaaaaaaaaaaa1');
+    await classifyRecord(pool, alice.id, record!.id, {
+      category: 'ZZ-mine',
+      labels: ['ZZ-label'],
+    });
+    const [first] = await cells();
+    await pool.query('UPDATE unsettled_cells SET dismissed_at = now() WHERE id = $1', [first!.id]);
+
+    const counts = await load(withSecondCell());
+
+    expect(counts).toMatchObject({
+      classificationsKept: 1,
+      classificationsLost: 0,
+      cellsToSettle: 1,
+    });
+    expect(await recordOf('aaaaaaaaaaaaaaa1')).toMatchObject({
+      category: 'ZZ-mine',
+      labels: ['ZZ-label'],
+      classified: true,
+    });
+    expect((await cells())[0]).toMatchObject({ id: first!.id, dismissed: true });
+  });
+
+  it('counts a classification whose record left the sheets as lost', async () => {
+    await load();
+    const record = await recordOf('aaaaaaaaaaaaaaa1');
+    await classifyRecord(pool, alice.id, record!.id, { category: 'ZZ-mine', labels: [] });
+    const fixture = anExtraction();
+    fixture.records = fixture.records.filter((r) => r.id !== 'aaaaaaaaaaaaaaa1');
+
+    expect(await load(fixture)).toMatchObject({ classificationsKept: 0, classificationsLost: 1 });
+  });
+
+  it('drops an open cell gone from the sheets and keeps a settled one, counted', async () => {
+    await load(withSecondCell());
+    const [h10] = await cells();
+    await pool.query('UPDATE unsettled_cells SET dismissed_at = now() WHERE id = $1', [h10!.id]);
+    const fixture = anExtraction();
+    fixture.unknowns = fixture.unknowns.filter((u) => u.record_id !== undefined);
+
+    const counts = await load(fixture);
+
+    expect(counts).toMatchObject({ settledCellsGone: 1, cellsToSettle: 0 });
+    expect((await cells()).map((c) => c.cell_range)).toEqual(['H10']);
+  });
+
+  it('moves an app record into the imported period that holds its day', async () => {
+    const appRecord = await addAppRecord(alice.id);
+
+    await load();
+
+    const { rows } = await pool.query<{ period_start: string; period_end: string }>(
+      'SELECT period_start, period_end FROM records WHERE id = $1',
+      [appRecord],
+    );
+    expect(rows[0]).toEqual({ period_start: '2026-03-16', period_end: '2026-04-15' });
   });
 });

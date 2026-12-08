@@ -193,3 +193,37 @@ describe('compareImport', () => {
     expect(report.passed).toBe(true);
   });
 });
+
+describe('a record you classified', () => {
+  it('is no block or label difference and is counted', async () => {
+    const extraction = await extractionOf();
+
+    const report = compareImport(
+      extraction,
+      withRecord(importedFrom(extraction), 0, {
+        category: 'ZZ-mine',
+        tags: ['ZZ-label'],
+        classifiedByYou: true,
+      }),
+      EXPONENTS,
+    );
+
+    expect(report.differences).toEqual([]);
+    expect(report.categoryTotals.differing).toEqual([]);
+    expect(report.tagTotals.differing).toEqual([]);
+    expect(report.classifiedByYou).toBe(1);
+    expect(report.passed).toBe(true);
+  });
+
+  it('still names a wrong amount on a classified record', async () => {
+    const extraction = await extractionOf();
+
+    const report = compareImport(
+      extraction,
+      withRecord(importedFrom(extraction), 0, { amountMinor: 1251, classifiedByYou: true }),
+      EXPONENTS,
+    );
+
+    expect(report.differences.map((d) => d.field)).toEqual(['amount']);
+  });
+});

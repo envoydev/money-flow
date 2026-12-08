@@ -1,4 +1,13 @@
-import { Currency, MoneyRecord, Storage, Total, User } from '../app/core/api/api-types';
+import {
+  Block,
+  Currency,
+  MoneyRecord,
+  PeriodSummary,
+  Storage,
+  Total,
+  UnsettledCell,
+  User,
+} from '../app/core/api/api-types';
 
 export function aUser(overrides: Partial<User> = {}): User {
   return { id: 1, username: 'sam', name: 'Sam', ...overrides };
@@ -16,6 +25,9 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     label: null,
     storageId: null,
     moveId: null,
+    unsettledCellId: null,
+    category: null,
+    labels: [],
     createdAt: '2026-12-01T10:00:00Z',
     ...overrides,
   };
@@ -35,3 +47,27 @@ export const CURRENCIES: Currency[] = [
   { code: 'USD', exponent: 2 },
   { code: 'JPY', exponent: 0 },
 ];
+
+export function aPeriod(overrides: Partial<PeriodSummary> = {}): PeriodSummary {
+  return { start: '2026-11-16', end: '2026-12-15', records: 1, ...overrides };
+}
+
+export function aBlock(overrides: Partial<Block> = {}): Block {
+  return { name: 'daily', kind: 'sheet', records: 1, totals: [], ...overrides };
+}
+
+export function aCell(overrides: Partial<UnsettledCell> = {}): UnsettledCell {
+  return {
+    id: 1,
+    file: 'ZZ-november.xlsx',
+    sheet: 'ZZ-sheet',
+    cell: 'B7',
+    seen: 'ZZ-seen',
+    question: 'ZZ-question',
+    periodStart: '2026-11-16',
+    periodEnd: '2026-12-15',
+    status: 'open',
+    recordId: null,
+    ...overrides,
+  };
+}

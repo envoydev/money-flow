@@ -1,0 +1,57 @@
+<section class="page" aria-labelledby="expected-title">
+  <h1 id="expected-title">Expected</h1>
+  <p class="period">{{ periodName() }}</p>
+
+  @if (selection.start(); as start) {
+    <app-period-header [periods]="selection.periods()" [start]="start" path="/expected" />
+
+    @for (section of sections(); track section.name) {
+      <section [class]="section.name" [attr.aria-labelledby]="section.name + '-title'">
+        <div class="section-head">
+          <h2 [id]="section.name + '-title'">{{ section.title }}</h2>
+          <a class="add" matButton routerLink="/records/new" [queryParams]="section.addQuery"
+            >Add to {{ section.title }}</a
+          >
+        </div>
+        @if (section.sums.length > 0) {
+          <p class="sums">
+            @for (line of section.sums; track line) {
+              <span>{{ line }}</span>
+            }
+          </p>
+        }
+        @if (section.pages.failed()) {
+          <p role="alert">These records could not be loaded. Reload the page to try again.</p>
+        } @else if (!section.pages.loaded()) {
+          <p>Loading…</p>
+        } @else if (section.pages.records().length === 0) {
+          <p class="empty">Nothing in {{ section.title }} for this period.</p>
+        } @else {
+          <app-record-list
+            [records]="section.pages.records()"
+            [exponents]="money.exponents()"
+            [storageNames]="money.storageNames()"
+          />
+          @if (section.pages.moreError()) {
+            <p role="alert">{{ section.pages.moreError() }}</p>
+          }
+          @if (section.pages.hasMore()) {
+            <button
+              class="show-more"
+              matButton="outlined"
+              type="button"
+              [disabled]="section.pages.loadingMore()"
+              (click)="section.pages.showMore()"
+            >
+              Show more
+            </button>
+          }
+        }
+      </section>
+    }
+  } @else if (selection.list.error()) {
+    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+  } @else {
+    <p>Loading…</p>
+  }
+</section>

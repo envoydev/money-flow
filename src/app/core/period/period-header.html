@@ -1,0 +1,17 @@
+<nav class="period-header" aria-label="Periods">
+  <div class="current">
+    <span class="title">{{ title() }}</span>
+    @if (range()) {
+      <span class="range">{{ range() }}</span>
+    }
+  </div>
+  <div class="links">
+    @if (previous(); as older) {
+      <a matButton [routerLink]="path()" [queryParams]="{ period: older.start }">Previous</a>
+    }
+    <a matButton [routerLink]="path()">Today</a>
+    @if (next(); as newer) {
+      <a matButton [routerLink]="path()" [queryParams]="{ period: newer.start }">Next</a>
+    }
+  </div>
+</nav>
