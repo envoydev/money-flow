@@ -220,14 +220,18 @@ describe('the unsettled cells', () => {
     expect((await get('/api/unsettled?status=recorded')).json<CellPage>().items).toMatchObject([
       { id, status: 'recorded', recordId },
     ]);
-    expect((await dismiss(id, true)).statusCode).toBe(409);
+    const res = await dismiss(id, true);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.reason).toBe('cell_has_record');
   });
 
   it("answers another user's cell with 404", async () => {
     const id = await unsettled(bob.id, 'E1');
 
     expect((await get(`/api/unsettled/${id}`)).statusCode).toBe(404);
-    expect((await dismiss(id, true)).statusCode).toBe(404);
+    const res = await dismiss(id, true);
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.reason).toBe('cell_missing');
   });
 
   it.each(['?status=closed', '?cursor=abc', '?other=1'])('refuses %s with 400', async (query) => {

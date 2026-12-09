@@ -1,7 +1,7 @@
 <form class="storage-form" novalidate (submit)="onSubmit($event)">
   <div class="field">
     <mat-form-field>
-      <mat-label>Name</mat-label>
+      <mat-label>{{ m().name }}</mat-label>
       <input
         matInput
         id="storage-name"
@@ -13,15 +13,17 @@
       />
     </mat-form-field>
     @if (nameError(); as text) {
-      <p class="field-error" id="storage-name-error">{{ text }}</p>
+      <p class="field-error" id="storage-name-error">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
     }
   </div>
 
   <div class="field">
     <mat-form-field>
-      <mat-label>Kind</mat-label>
+      <mat-label>{{ m().kind }}</mat-label>
       <select matNativeControl id="storage-kind" [formField]="form.kind">
-        @for (kind of kinds; track kind.value) {
+        @for (kind of kinds(); track kind.value) {
           <option [value]="kind.value">{{ kind.label }}</option>
         }
       </select>
@@ -29,7 +31,7 @@
   </div>
 
   <fieldset class="openings">
-    <legend>Money already there (optional)</legend>
+    <legend>{{ m().openings }}</legend>
     @for (line of form.openings; track line; let i = $index) {
       @let currencyError =
         line.currency().touched() ? line.currency().errors()[0]?.message : undefined;
@@ -37,7 +39,7 @@
       <div class="opening">
         <div class="field">
           <mat-form-field>
-            <mat-label>Currency</mat-label>
+            <mat-label>{{ m().currency }}</mat-label>
             <select
               matNativeControl
               [id]="'opening-currency-' + i"
@@ -51,12 +53,14 @@
             </select>
           </mat-form-field>
           @if (currencyError) {
-            <p class="field-error" [id]="'opening-currency-error-' + i">{{ currencyError }}</p>
+            <p class="field-error" [id]="'opening-currency-error-' + i">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ currencyError }}
+            </p>
           }
         </div>
         <div class="field">
           <mat-form-field>
-            <mat-label>Amount</mat-label>
+            <mat-label>{{ m().amount }}</mat-label>
             <input
               matInput
               [id]="'opening-amount-' + i"
@@ -69,31 +73,37 @@
             />
           </mat-form-field>
           @if (amountError) {
-            <p class="field-error" [id]="'opening-amount-error-' + i">{{ amountError }}</p>
+            <p class="field-error" [id]="'opening-amount-error-' + i">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ amountError }}
+            </p>
           }
         </div>
         <div class="field field-checkbox">
-          <mat-checkbox [id]="'opening-debt-' + i" [formField]="line.debt"
-            >Debt or overdraft</mat-checkbox
-          >
+          <mat-checkbox [id]="'opening-debt-' + i" [formField]="line.debt">{{
+            m().debt
+          }}</mat-checkbox>
         </div>
-        <button matButton type="button" (click)="removeOpening(i)">Remove</button>
+        <button matButton type="button" (click)="removeOpening(i)">
+          {{ m().remove }}
+        </button>
       </div>
     }
     <button matButton="outlined" type="button" [disabled]="!canAddOpening()" (click)="addOpening()">
-      Add opening amount
+      {{ m().addOpening }}
     </button>
     @if (!canAddOpening()) {
-      <p class="hint">At most {{ maxOpenings }} currencies.</p>
+      <p class="hint">{{ m().atMost(maxOpenings) }}</p>
     }
   </fieldset>
 
   @if (formError(); as text) {
-    <p class="form-error" role="alert">{{ text }}</p>
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
   }
 
   <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
-    Add storage
+    {{ m().addStorageButton }}
   </button>
   <p class="form-status" role="status">{{ status() }}</p>
 </form>

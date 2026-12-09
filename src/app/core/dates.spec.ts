@@ -1,4 +1,7 @@
+import { CORE_MESSAGES } from './core.messages';
 import { formatDay, formatPeriod, localMonth, localToday, monthLabel, shiftMonth } from './dates';
+
+const UK = CORE_MESSAGES.uk;
 
 describe('dates', () => {
   afterEach(() => vi.useRealTimers());
@@ -29,6 +32,12 @@ describe('dates', () => {
     ['1999-05-01', '1 May 1999'],
   ])('formats the day %s as %s', (day, expected) => {
     expect(formatDay(day)).toBe(expected);
+  });
+
+  it('names a month and a day in Ukrainian', () => {
+    expect(monthLabel('2026-11', UK)).toBe('Листопад 2026');
+    expect(formatDay('2026-11-07', UK)).toBe('7 лист. 2026');
+    expect(formatPeriod('2026-12-01', '2026-12-31', UK)).toBe('1 груд. 2026 - 31 груд. 2026');
   });
 
   it('formats a period as two days', () => {

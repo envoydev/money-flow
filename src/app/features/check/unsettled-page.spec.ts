@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { aCell } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { UnsettledPage } from './unsettled-page';
 
 describe('UnsettledPage', () => {
@@ -11,7 +13,8 @@ describe('UnsettledPage', () => {
   let http: HttpTestingController;
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
-  const rows = (): HTMLElement[] => Array.from(root().querySelectorAll('li.cell'));
+  const rows = (): HTMLElement[] =>
+    Array.from(root().querySelectorAll('table.data-table tbody tr.cell'));
   const button = (name: string): HTMLButtonElement | undefined =>
     Array.from(root().querySelectorAll('button')).find((b) => b.textContent.trim() === name);
 
@@ -49,7 +52,10 @@ describe('UnsettledPage', () => {
     await settle();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+  });
 
   it('shows each open cell with its workbook, sheet, cell, what was seen and the question', () => {
     expect(rows()).toHaveLength(2);
@@ -106,5 +112,36 @@ describe('UnsettledPage', () => {
 
     const link = rows()[0]?.querySelector('a');
     expect(link?.getAttribute('href')).toBe('/records/30');
+  });
+
+  it('switches to Ukrainian in place', () => {
+    TestBed.inject(I18n).setLang('uk');
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Клітинки до опрацювання');
+    expectNoEnglish(root(), ['ZZ-november.xlsx', 'ZZ-sheet', 'ZZ-seen', 'ZZ-question']);
+  });
+
+  it('shows a refused dismiss in Ukrainian, never the server text', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    rows()[0]?.querySelector<HTMLButtonElement>('button')?.click();
+    const request = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne((req) => req.method === 'PATCH' && req.url === '/api/unsettled/4');
+    });
+    request.flush(
+      { error: { code: 'conflict', reason: 'cell_has_record', message: 'server words' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    const alert = (): string => root().querySelector('[role="alert"]')?.textContent ?? '';
+    await vi.waitFor(() => {
+      harness.fixture.detectChanges();
+      expect(alert()).toContain('З цієї клітинки вже створено запис; спочатку видаліть його.');
+    });
+    expect(alert()).not.toContain('server words');
   });
 });

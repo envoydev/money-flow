@@ -7,6 +7,9 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { AuthService } from '../../core/auth/auth';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
+import { LOGIN_MESSAGES } from './login.messages';
 
 interface LoginModel {
   username: string;
@@ -16,7 +19,6 @@ interface LoginModel {
 const MAX_USERNAME_LENGTH = 64;
 const MAX_PASSWORD_LENGTH = 256;
 
-const INVALID_SUBMIT_TEXT = 'Enter your username and password.';
 const HOME_URL = '/';
 const LOGIN_PATH = '/login';
 
@@ -41,6 +43,10 @@ export class LoginPage {
   readonly #router = inject(Router);
   readonly #query = inject(ActivatedRoute).snapshot.queryParamMap;
   readonly #returnUrl = safeReturnUrl(this.#query.get('returnUrl'));
+
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(LOGIN_MESSAGES);
 
   protected readonly sessionExpired = this.#query.get('expired') === '1';
 
@@ -80,8 +86,8 @@ export class LoginPage {
   );
 
   protected readonly errorText = computed(() => {
-    if (this.#invalidSubmit()) return INVALID_SUBMIT_TEXT;
+    if (this.#invalidSubmit()) return this.m().enterBoth;
     const problem = this.#problem();
-    return problem ? problemText(problem.code) : undefined;
+    return problem ? problemText(problem.code, this.#core()) : undefined;
   });
 }

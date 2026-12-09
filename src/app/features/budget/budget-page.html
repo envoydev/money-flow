@@ -1,0 +1,76 @@
+<div class="page">
+  <div class="section-header">
+    <h1>{{ m().title }}</h1>
+    @if (!adding()) {
+      <button #addButton matButton="filled" type="button" (click)="adding.set(true)">
+        {{ m().addPlan }}
+      </button>
+    }
+  </div>
+
+  <div class="month-switcher">
+    <a
+      matIconButton
+      [routerLink]="[]"
+      [queryParams]="{ month: previousMonth() }"
+      [attr.aria-label]="m().previousMonth"
+      ><app-icon [icon]="previousIcon"
+    /></a>
+    <h2>{{ monthTitle() }}</h2>
+    <a
+      matIconButton
+      [routerLink]="[]"
+      [queryParams]="{ month: nextMonth() }"
+      [attr.aria-label]="m().nextMonth"
+      ><app-icon [icon]="nextIcon"
+    /></a>
+  </div>
+  @if (range(); as text) {
+    <p class="range">{{ text }}</p>
+  }
+
+  @if (adding()) {
+    <app-plan-form
+      [month]="month()"
+      [categories]="categoryOptions()"
+      [exponents]="exponents()"
+      (saved)="planAdded()"
+      (cancelled)="closeAdd()"
+    />
+  }
+
+  @if (loadFailed()) {
+    <p role="alert">{{ m().loadFailed }}</p>
+  } @else if (!loaded()) {
+    <p>{{ m().loading }}</p>
+  } @else if (cards().length === 0) {
+    <p>{{ m().empty }}</p>
+  } @else {
+    <div class="summary">
+      @for (sum of sums(); track sum.currency) {
+        <section class="summary-card" [attr.aria-label]="sum.currency">
+          <h3 class="summary-title">{{ sum.currency }}</h3>
+          <p>
+            {{ m().planned }} <span class="summary-amount">{{ sum.planned }}</span>
+          </p>
+          <p>{{ m().spent }} {{ sum.spent }}</p>
+          <p [class.spend-text]="sum.over">{{ sum.rest }}</p>
+        </section>
+      }
+    </div>
+    <ul class="budget-grid">
+      @for (card of cards(); track card.key) {
+        <li>
+          <app-budget-card
+            [line]="card.line"
+            [title]="card.title"
+            [icon]="card.icon"
+            [exponent]="card.exponent"
+            [month]="month()"
+            (saved)="reload()"
+          />
+        </li>
+      }
+    </ul>
+  }
+</div>

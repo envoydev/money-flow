@@ -1,0 +1,136 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  output,
+} from '@angular/core';
+import { FormField, form, submit, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import type { IconDefinition } from '@fortawesome/free-solid-svg-icons';
+import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
+import { BudgetApi, type BudgetLine } from '../../core/api/budget-api';
+import { spentPercent } from '../../core/budget';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { type AlertSource, alertAfterChange } from '../../core/form-alert';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
+import { I18n } from '../../core/i18n/i18n';
+import { Icon } from '../../core/icon/icon';
+import { amountErrorText, formatMinor, formatMoney, parseAmount } from '../../core/money';
+import { BUDGET_MESSAGES } from './budget.messages';
+
+interface PlanDraft {
+  amount: string;
+}
+
+/** An empty or zero amount removes the plan. */
+function plannedMinorOf(text: string, exponent: number): number | undefined {
+  if (text.trim() === '') return 0;
+  const parsed = parseAmount(text, exponent);
+  if (parsed.ok) return parsed.minor;
+  return parsed.reason === 'zero' ? 0 : undefined;
+}
+
+/** One category's plan and spending in a currency, its plan edited in place. */
+@Component({
+  selector: 'app-budget-card',
+  imports: [FormField, Icon, MatButtonModule, MatFormFieldModule, MatInputModule],
+  providers: [provideFormFieldDefaults()],
+  templateUrl: './budget-card.html',
+  styleUrl: './budget-card.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class BudgetCard {
+  readonly line = input.required<BudgetLine>();
+  readonly title = input.required<string>();
+  readonly icon = input.required<IconDefinition>();
+  readonly exponent = input.required<number>();
+  readonly month = input.required<string>();
+  readonly saved = output();
+
+  readonly #api = inject(BudgetApi);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+
+  protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
+  protected readonly hasPlan = computed(() => this.line().plannedMinor !== null);
+  protected readonly canPlan = computed(() => this.line().category !== null);
+  protected readonly percent = computed(() =>
+    spentPercent(this.line().plannedMinor, this.line().spentMinor),
+  );
+  protected readonly over = computed(() => {
+    const { plannedMinor, spentMinor } = this.line();
+    return plannedMinor !== null && spentMinor > plannedMinor;
+  });
+  protected readonly progressLabel = computed(() => this.m().progress(this.title()));
+
+  readonly #money = (minor: number): string =>
+    formatMoney(minor, this.exponent(), this.line().currency);
+  protected readonly plannedText = computed(() => {
+    const planned = this.line().plannedMinor;
+    return planned === null ? this.m().noPlan : this.#money(planned);
+  });
+  protected readonly spentText = computed(() => this.#money(this.line().spentMinor));
+  protected readonly rest = computed(() => {
+    const { plannedMinor, spentMinor } = this.line();
+    if (plannedMinor === null) return '';
+    return this.over()
+      ? `${this.m().overBy} ${this.#money(spentMinor - plannedMinor)}`
+      : `${this.m().left} ${this.#money(plannedMinor - spentMinor)}`;
+  });
+
+  readonly #plannedInput = computed(() => {
+    const planned = this.line().plannedMinor;
+    return planned === null ? '' : formatMinor(planned, this.exponent());
+  });
+  readonly #model = linkedSignal<string, PlanDraft>({
+    source: this.#plannedInput,
+    computation: (amount) => ({ amount }),
+  });
+  protected readonly form = form(this.#model, (path) => {
+    validate(path.amount, ({ value }) => {
+      if (plannedMinorOf(value(), this.exponent()) !== undefined) return undefined;
+      const message = amountErrorText(value(), this.exponent(), this.#core());
+      return message === undefined ? undefined : { kind: 'amount', message };
+    });
+  });
+  protected readonly amountError = computed(() => {
+    const state = this.form.amount();
+    return state.touched() ? state.errors()[0]?.message : undefined;
+  });
+
+  readonly #problem = linkedSignal<AlertSource<PlanDraft>, ApiProblem | undefined>({
+    source: () => [this.#model(), undefined],
+    computation: alertAfterChange,
+  });
+  protected readonly error = computed(() => {
+    const problem = this.#problem();
+    return problem === undefined ? '' : problemMessage(problem, this.#core());
+  });
+
+  protected onSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.form().submitting()) return;
+    void submit(this.form, {
+      action: async () => {
+        const month = this.month();
+        const { category, currency } = this.line();
+        const amountMinor = plannedMinorOf(this.#model().amount, this.exponent());
+        if (category === null || amountMinor === undefined) return undefined;
+        this.#problem.set(undefined);
+        try {
+          await this.#api.setPlan({ month, category, currency, amountMinor });
+          // A save that lands after the month changed belongs to a page no longer shown.
+          if (this.month() === month) this.saved.emit();
+        } catch (error) {
+          if (this.month() === month) this.#problem.set(asApiProblem(error));
+        }
+        return undefined;
+      },
+    });
+  }
+}

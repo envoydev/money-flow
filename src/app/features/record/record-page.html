@@ -2,32 +2,32 @@
   <h1 id="record-title">{{ title() }}</h1>
 
   @if (noSuchRecord()) {
-    <p role="alert">No such record.</p>
+    <p role="alert">{{ m().noSuchRecord }}</p>
   } @else if (failed()) {
-    <p role="alert">This page could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().loadFailed }}</p>
   } @else if (mode() === 'record') {
     @if (record(); as record) {
       @if (shown(); as shown) {
-        <dl class="facts">
+        <dl class="facts card">
           <div>
-            <dt>Amount</dt>
+            <dt>{{ m().amount }}</dt>
             <dd class="amount">{{ shown.amount }}</dd>
           </div>
           <div>
-            <dt>Day</dt>
+            <dt>{{ m().day }}</dt>
             <dd>{{ shown.day }}</dd>
           </div>
           <div>
-            <dt>Period</dt>
+            <dt>{{ m().period }}</dt>
             <dd>{{ shown.period }}</dd>
           </div>
           <div>
-            <dt>Direction</dt>
+            <dt>{{ m().direction }}</dt>
             <dd>{{ shown.direction }}</dd>
           </div>
           @if (shown.text) {
             <div>
-              <dt>Text</dt>
+              <dt>{{ m().text }}</dt>
               <dd>{{ shown.text }}</dd>
             </div>
           }
@@ -36,7 +36,7 @@
         <form class="classify" novalidate (submit)="save($event)">
           <div class="field">
             <mat-form-field>
-              <mat-label>Block</mat-label>
+              <mat-label>{{ m().category }}</mat-label>
               <input
                 matInput
                 id="record-edit-block"
@@ -59,17 +59,19 @@
             (labelsChange)="setLabels($event)"
           />
           @if (problem(); as text) {
-            <p class="form-error" role="alert">{{ text }}</p>
+            <p class="form-error" role="alert">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
           }
           <div class="actions">
             <button matButton="filled" type="submit" disabledInteractive [disabled]="saving()">
-              Save
+              {{ m().save }}
             </button>
             <a
               matButton
               [routerLink]="['/block', record.category ?? '-']"
               [queryParams]="{ period: record.periodStart }"
-              >Back to {{ blockTitle(record.category) }}</a
+              >{{ shown.backLabel }}</a
             >
           </div>
         </form>
@@ -79,42 +81,51 @@
             <p>{{ shown.confirmText }}</p>
             <button
               #confirmButton
-              matButton="outlined"
+              class="danger"
+              matButton="filled"
               type="button"
               [disabled]="deleting()"
               (click)="confirmDelete()"
             >
-              Yes, delete
+              {{ m().confirmDelete }}
             </button>
             <button matButton type="button" [disabled]="deleting()" (click)="cancelDelete()">
-              Cancel
+              {{ m().cancel }}
             </button>
           } @else {
-            <button #deleteButton matButton type="button" (click)="askToDelete()">Delete</button>
+            <button
+              #deleteButton
+              class="danger"
+              matButton="outlined"
+              type="button"
+              (click)="askToDelete()"
+            >
+              {{ m().delete }}
+            </button>
           }
         </div>
       }
     } @else {
-      <p>Loading…</p>
+      <p>{{ m().loading }}</p>
     }
   } @else {
     @if (mode() === 'cell') {
       @if (cell(); as cell) {
-        <dl class="facts cell">
+        <dl class="facts card cell">
           <div>
-            <dt>Workbook</dt>
+            <dt>{{ m().workbook }}</dt>
             <dd>{{ cell.file }}</dd>
           </div>
           <div>
-            <dt>Sheet and cell</dt>
+            <dt>{{ m().sheetAndCell }}</dt>
             <dd>{{ cell.sheet }} {{ cell.cell }}</dd>
           </div>
           <div>
-            <dt>What was seen</dt>
-            <dd>{{ cell.seen ?? 'nothing' }}</dd>
+            <dt>{{ m().seen }}</dt>
+            <dd>{{ cell.seen ?? m().nothing }}</dd>
           </div>
           <div>
-            <dt>Question</dt>
+            <dt>{{ m().question }}</dt>
             <dd>{{ cell.question }}</dd>
           </div>
         </dl>
@@ -131,7 +142,7 @@
         (created)="onCreated($event)"
       />
     } @else {
-      <p>Loading…</p>
+      <p>{{ m().loading }}</p>
     }
   }
 </section>

@@ -24,16 +24,17 @@ import { NO_BLOCK } from '../../core/api/records-query';
 import { ReferenceApi } from '../../core/api/reference-api';
 import { WorkbookApi } from '../../core/api/workbook-api';
 import { formatDay, isDay, localToday } from '../../core/dates';
-import { DIRECTION_LABELS } from '../../core/directions';
+import { CORE_MESSAGES } from '../../core/core.messages';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
+import { I18n } from '../../core/i18n/i18n';
 import { formatMoney, parseAmount } from '../../core/money';
 import { blockTitle, periodTitle, selectedStart } from '../../core/period/period';
 import { LabelsField } from './labels-field';
 import { RecordForm, type RecordStart } from './record-form';
+import { RECORD_PAGE_MESSAGES } from './record-page.messages';
 import { RecordsApi } from './records-api';
 
 const DEFAULT_CURRENCY = 'UAH';
-const DELETED_NOTICE = 'Record deleted.';
 
 /** Navigation state the block page reads to say a record was deleted. */
 export interface RecordNotice {
@@ -68,6 +69,9 @@ export class RecordPage {
   readonly #workbook = inject(WorkbookApi);
   readonly #reference = inject(ReferenceApi);
   readonly #injector = inject(Injector);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(RECORD_PAGE_MESSAGES);
   readonly #route = inject(ActivatedRoute);
   readonly #params = toSignal(this.#route.paramMap);
   readonly #query = toSignal(this.#route.queryParamMap);
@@ -143,11 +147,11 @@ export class RecordPage {
   protected readonly title = computed(() => {
     switch (this.mode()) {
       case 'record':
-        return 'Record';
+        return this.m().record;
       case 'cell':
-        return 'Record a sheet cell';
+        return this.m().recordCell;
       default:
-        return 'Add a record';
+        return this.m().addRecord;
     }
   });
 
@@ -155,17 +159,19 @@ export class RecordPage {
     const record = this.record();
     if (record === undefined) return undefined;
     const exponent = this.currencies().find((c) => c.code === record.currency)?.exponent;
+    const m = this.m();
+    const core = this.#core();
     return {
       amount:
         exponent === undefined
           ? `${record.amountMinor} ${record.currency}`
           : formatMoney(record.amountMinor, exponent, record.currency),
-      day: record.occurredOn === null ? 'no day' : formatDay(record.occurredOn),
-      period: periodTitle(record.periodStart),
-      direction: DIRECTION_LABELS[record.direction],
+      day: record.occurredOn === null ? m.noDay : formatDay(record.occurredOn, core),
+      period: periodTitle(record.periodStart, core),
+      direction: core.directions[record.direction],
       text: record.label,
-      confirmText:
-        record.moveId === null ? 'Delete this record?' : 'Delete this move (both sides)?',
+      backLabel: m.backTo(blockTitle(record.category, core)),
+      confirmText: record.moveId === null ? m.deleteRecord : m.deleteMove,
     };
   });
 
@@ -217,7 +223,7 @@ export class RecordPage {
     if (record === undefined || this.saving()) return;
     const block = this.#classification().block.trim();
     if (block === NO_BLOCK) {
-      this.problem.set(`'${NO_BLOCK}' is not a block name.`);
+      this.problem.set(this.m().notCategoryName(NO_BLOCK));
       return;
     }
     this.saving.set(true);
@@ -229,7 +235,7 @@ export class RecordPage {
       });
       await this.#openBlock(saved.category, saved.periodStart);
     } catch (error) {
-      this.problem.set(problemMessage(asApiProblem(error)));
+      this.problem.set(problemMessage(asApiProblem(error), this.#core()));
     } finally {
       this.saving.set(false);
     }
@@ -256,17 +262,13 @@ export class RecordPage {
     this.problem.set('');
     try {
       await this.#records.remove(record.id);
-      await this.#openBlock(record.category, record.periodStart, { notice: DELETED_NOTICE });
+      await this.#openBlock(record.category, record.periodStart, { notice: this.m().deleted });
     } catch (error) {
       this.confirming.set(false);
-      this.problem.set(problemMessage(asApiProblem(error)));
+      this.problem.set(problemMessage(asApiProblem(error), this.#core()));
     } finally {
       this.deleting.set(false);
     }
-  }
-
-  protected blockTitle(name: string | null): string {
-    return blockTitle(name);
   }
 
   #openBlock(category: string | null, period: string, state?: RecordNotice): Promise<boolean> {

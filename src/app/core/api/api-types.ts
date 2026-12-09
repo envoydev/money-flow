@@ -137,6 +137,35 @@ export const API_ERROR_CODES = [
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
+/** Why the server refused a request (server/src/http/errors.ts:Reason). */
+export const API_REASONS = [
+  'request_invalid',
+  'not_a_day',
+  'cursor_invalid',
+  'limit_range',
+  'year_range',
+  'name_blank',
+  'name_too_long',
+  'category_reserved',
+  'label_reserved',
+  'too_many_labels',
+  'storage_needs_direction',
+  'storage_unknown',
+  'move_needs_difference',
+  'opening_duplicate',
+  'currency_unknown',
+  'storages_full',
+  'storage_name_taken',
+  'storage_in_use',
+  'cell_settled',
+  'cell_has_record',
+  'record_missing',
+  'storage_missing',
+  'cell_missing',
+] as const;
+
+export type ApiReason = (typeof API_REASONS)[number];
+
 export interface PeriodRange {
   start: string;
   end: string;

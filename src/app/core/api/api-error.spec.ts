@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiErrorCode } from './api-types';
-import { asApiProblem, problemText, toApiProblem } from './api-error';
+import { CORE_MESSAGES } from '../core.messages';
+import { asApiProblem, problemMessage, problemText, toApiProblem } from './api-error';
 
 function envelope(status: number, code: string, message = 'server text'): HttpErrorResponse {
   return new HttpErrorResponse({ status, error: { error: { code, message } } });
@@ -98,5 +99,83 @@ describe('problemText', () => {
 
   it('asks to log in again when the session has ended', () => {
     expect(problemText('unauthenticated')).toBe('Your session has ended. Log in again.');
+  });
+});
+
+describe('reasons', () => {
+  const UK = CORE_MESSAGES.uk;
+
+  function refusal(status: number, error: object): HttpErrorResponse {
+    return new HttpErrorResponse({ status, error: { error } });
+  }
+
+  it('keeps a known reason and its number params', () => {
+    const problem = toApiProblem(
+      refusal(400, {
+        code: 'validation_failed',
+        message: 'm',
+        reason: 'name_too_long',
+        params: { max: 60 },
+      }),
+    );
+
+    expect(problem).toEqual({
+      code: 'validation_failed',
+      message: 'm',
+      reason: 'name_too_long',
+      params: { max: 60 },
+    });
+    expect(problemMessage(problem)).toBe('At most 60 characters.');
+    expect(problemMessage(problem, UK)).toBe('Не більше 60 символів.');
+  });
+
+  it('reads a reason in Ukrainian', () => {
+    const problem = toApiProblem(
+      refusal(409, { code: 'conflict', message: 'server words', reason: 'cell_has_record' }),
+    );
+
+    expect(problemMessage(problem, UK)).toBe(
+      'З цієї клітинки вже створено запис; спочатку видаліть його.',
+    );
+  });
+
+  it('drops an unknown reason and params that are not numbers', () => {
+    const problem = toApiProblem(
+      refusal(400, {
+        code: 'validation_failed',
+        message: 'server words',
+        reason: 'made_up',
+        params: { max: '<b>' },
+      }),
+    );
+
+    expect(problem).toEqual({ code: 'validation_failed', message: 'server words' });
+    expect(problemMessage(problem)).toBe('server words');
+  });
+
+  it('keeps the reason but not params that are not numbers', () => {
+    const problem = toApiProblem(
+      refusal(400, {
+        code: 'validation_failed',
+        message: 'm',
+        reason: 'name_too_long',
+        params: { max: '<b>' },
+      }),
+    );
+
+    expect(problem).toEqual({ code: 'validation_failed', message: 'm', reason: 'name_too_long' });
+  });
+
+  it("shows a reason-less conflict's server words and a not_found's own text", () => {
+    expect(problemMessage({ code: 'conflict', message: 'server words' })).toBe('server words');
+    expect(problemMessage({ code: 'not_found', message: 'server words' }, UK)).toBe(
+      'Цього запису вже немає.',
+    );
+  });
+
+  it('reads a code text in Ukrainian', () => {
+    expect(problemText('network', UK)).toBe(
+      'Сервер недоступний. Перевірте зʼєднання й спробуйте ще раз.',
+    );
   });
 });

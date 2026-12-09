@@ -3,12 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { MatCardHarness } from '@angular/material/card/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { problemText } from '../../core/api/api-error';
 import type { YearTotals } from '../../core/api/api-types';
 import { CURRENCIES, aTotal } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { YearPage } from './year-page';
 
 const YEAR: YearTotals = {
@@ -38,6 +39,15 @@ describe('YearPage', () => {
     if (!found) throw new Error(`no link matching ${name}`);
     return found;
   };
+  const rows = (part: 'tbody' | 'tfoot'): string[] =>
+    [...root().querySelectorAll(`table.data-table ${part} tr`)].map((row) =>
+      [...row.children]
+        .map((cell) => cell.textContent.trim())
+        .join(' ')
+        .replace(/\s+/g, ' '),
+    );
+  const monthRows = (): number =>
+    root().querySelectorAll('table.data-table tbody th[scope="row"]').length;
   const getOne = (url: string) =>
     http.expectOne((req) => req.method === 'GET' && req.urlWithParams === url);
 
@@ -72,23 +82,23 @@ describe('YearPage', () => {
   afterEach(() => {
     http.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
-  it('shows twelve months with income and spend per currency, never converted', async () => {
+  it('shows twelve months with income, spend and net per currency, never converted', async () => {
     await open('/year?year=2026', '/api/totals?year=2026');
-    const months = Array.from(root().querySelectorAll('.months > li'));
-    expect(months).toHaveLength(12);
-    expect(months[2]?.textContent).toContain('March 2026');
-    expect(months[2]?.textContent).toContain('UAH Income 1\u00a0000.00 Spend 250.00');
-    expect(months[2]?.textContent).toContain('JPY Income 0 Spend 700');
-    expect(months[0]?.textContent).toContain('No records');
+
+    expect(monthRows()).toBe(12);
+    const body = rows('tbody');
+    expect(body[0]).toBe('January 2026 No records');
+    expect(body[2]).toBe('March 2026 UAH 1 000.00 250.00 750.00');
+    expect(body[3]).toBe('JPY 0 700 -700');
   });
 
-  it('shows the year totals per currency', async () => {
+  it('shows the year totals per currency in the table foot', async () => {
     await open('/year?year=2026', '/api/totals?year=2026');
-    const total = root().querySelector('.year-total')?.textContent ?? '';
-    expect(total).toContain('UAH Income 1\u00a0000.00 Spend 250.00 Net 750.00');
-    expect(total).toContain('JPY Income 0 Spend 700 Net -700');
+
+    expect(rows('tfoot')).toEqual(['Whole year JPY 0 700 -700', 'UAH 1 000.00 250.00 750.00']);
   });
 
   it('links each month to its records', async () => {
@@ -127,19 +137,26 @@ describe('YearPage', () => {
       getOne('/api/totals?year=2026').flush(YEAR);
     });
     await settle();
-    expect(root().querySelectorAll('.months > li')).toHaveLength(12);
+    expect(monthRows()).toBe(12);
   });
 
-  it('shows each month as a Material card and the year bar as Material buttons', async () => {
+  it('keeps the table in its own scroll box and the year bar as Material buttons', async () => {
     await open('/year?year=2026', '/api/totals?year=2026');
+    expect(root().querySelector('.table-box > table.data-table')).not.toBeNull();
     const loader = TestbedHarnessEnvironment.loader(harness.fixture);
-    expect(await loader.getAllHarnesses(MatCardHarness.with({ ancestor: '.months' }))).toHaveLength(
-      12,
-    );
     const bar = await loader.getAllHarnesses(MatButtonHarness.with({ ancestor: '.year-bar' }));
     expect(await Promise.all(bar.map((button) => button.getText()))).toEqual([
       'Previous year',
       'Next year',
     ]);
+  });
+
+  it('speaks only Ukrainian in uk mode', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open('/year?year=2026', '/api/totals?year=2026');
+
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Рік 2026');
+    expect(rows('tbody')[2]).toBe('Березень 2026 UAH 1 000.00 250.00 750.00');
+    expectNoEnglish(root(), ['JPY']);
   });
 });

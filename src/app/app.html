@@ -1,43 +1,74 @@
-<header>
-  <mat-toolbar class="bar">
-    <p class="brand">MoneyFlow</p>
-    @if (user(); as signedIn) {
-      <nav class="main-nav" aria-label="Main">
-        <a
-          matButton
-          routerLink="/"
-          routerLinkActive="active"
-          ariaCurrentWhenActive="page"
-          [routerLinkActiveOptions]="exactPath"
-          >Period</a
-        >
-        @for (link of links; track link.path) {
-          <a
-            matButton
-            [routerLink]="link.path"
-            routerLinkActive="active"
-            ariaCurrentWhenActive="page"
-            >{{ link.name }}</a
-          >
-        }
-      </nav>
-      <p class="user">{{ signedIn.name }}</p>
-      <button matButton="outlined" type="button" (click)="logOut()">Log out</button>
-    }
-  </mat-toolbar>
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-icon"><app-icon [icon]="brandIcon" /></span>
+    <div>
+      <p class="brand-name">MoneyFlow</p>
+      <p class="subtitle">{{ m().subtitle }}</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <app-language-switch />
+    <app-theme-toggle />
+  </div>
 </header>
 @if (logOutFailed()) {
-  <p class="alert" role="alert">Log out failed - try again</p>
+  <p class="alert" role="alert">{{ m().logOutFailed }}</p>
 }
-<main class="content">
-  @if (checkingSession()) {
-    <div class="loading" role="status">
-      <mat-progress-bar mode="indeterminate" aria-hidden="true" />
-      <p>Loading...</p>
-    </div>
+<div class="layout" [class.signed-in]="user()">
+  @if (user(); as signedIn) {
+    <aside class="sidebar card">
+      <div class="user">
+        <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+        <p>
+          <span class="visually-hidden">{{ m().signedInAs }} </span><span class="user-name">{{
+            signedIn.name
+          }}</span>
+        </p>
+      </div>
+      <button
+        matButton="outlined"
+        class="menu-button"
+        type="button"
+        aria-controls="main-nav"
+        [attr.aria-expanded]="menuOpen()"
+        (click)="toggleMenu()"
+      >
+        <app-icon [icon]="menuIcon" />
+        {{ m().menu }}
+      </button>
+      <nav id="main-nav" class="main-nav" [attr.aria-label]="m().mainNav" [hidden]="!menuOpen()">
+        <ul>
+          @for (link of links(); track link.path) {
+            <li>
+              <a
+                [routerLink]="link.path"
+                routerLinkActive="active"
+                ariaCurrentWhenActive="page"
+                [routerLinkActiveOptions]="link.exact ? exactPath : { exact: false }"
+                ><app-icon [icon]="link.icon" /><span>{{ link.name }}</span></a
+              >
+            </li>
+          }
+        </ul>
+      </nav>
+      <button matButton="outlined" class="log-out" type="button" (click)="logOut()">
+        <app-icon [icon]="logOutIcon" />
+        {{ m().logOut }}
+      </button>
+    </aside>
   }
-  <router-outlet />
-  @if (user()) {
-    <button class="back-to-top" matButton type="button" (click)="backToTop()">Back to top</button>
-  }
-</main>
+  <main class="content" [class.card]="user()">
+    @if (checkingSession()) {
+      <div class="loading" role="status">
+        <mat-progress-bar mode="indeterminate" aria-hidden="true" />
+        <p>{{ m().loading }}</p>
+      </div>
+    }
+    <router-outlet />
+    @if (user()) {
+      <button class="back-to-top" matButton type="button" (click)="backToTop()">
+        {{ m().backToTop }}
+      </button>
+    }
+  </main>
+</div>

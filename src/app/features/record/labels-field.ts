@@ -3,6 +3,7 @@ import {
   Component,
   Injector,
   afterNextRender,
+  computed,
   inject,
   input,
   model,
@@ -12,9 +13,16 @@ import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { I18n } from '../../core/i18n/i18n';
+import { LABELS_FIELD_MESSAGES } from './labels-field.messages';
 
 const MAX_LABEL = 60;
 const MAX_LABELS = 20;
+
+type LabelProblem =
+  | { readonly kind: 'tooLong' }
+  | { readonly kind: 'duplicate'; readonly label: string }
+  | { readonly kind: 'tooMany' };
 
 @Component({
   selector: 'app-labels-field',
@@ -31,7 +39,22 @@ export class LabelsField {
   readonly #injector = inject(Injector);
   readonly #typed = signal({ text: '' });
   protected readonly typed = form(this.#typed);
-  protected readonly error = signal('');
+  readonly #problem = signal<LabelProblem | undefined>(undefined);
+  protected readonly m = inject(I18n).text(LABELS_FIELD_MESSAGES);
+  protected readonly error = computed(() => {
+    const problem = this.#problem();
+    const m = this.m();
+    switch (problem?.kind) {
+      case undefined:
+        return '';
+      case 'tooLong':
+        return m.tooLong(MAX_LABEL);
+      case 'duplicate':
+        return m.duplicate(problem.label);
+      case 'tooMany':
+        return m.tooMany(MAX_LABELS);
+    }
+  });
 
   protected onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Enter') return;
@@ -43,18 +66,18 @@ export class LabelsField {
     const label = this.#typed().text.trim();
     if (label === '') return;
     if (label.length > MAX_LABEL) {
-      this.error.set(`Keep a label to ${MAX_LABEL} characters.`);
+      this.#problem.set({ kind: 'tooLong' });
       return;
     }
     if (this.labels().includes(label)) {
-      this.error.set(`${label} is already a label of this record.`);
+      this.#problem.set({ kind: 'duplicate', label });
       return;
     }
     if (this.labels().length >= MAX_LABELS) {
-      this.error.set(`A record takes at most ${MAX_LABELS} labels.`);
+      this.#problem.set({ kind: 'tooMany' });
       return;
     }
-    this.error.set('');
+    this.#problem.set(undefined);
     this.labels.set([...this.labels(), label]);
     // The box clears after the typed text renders, so the field sees the change back to empty.
     afterNextRender(() => this.#typed.set({ text: '' }), { injector: this.#injector });

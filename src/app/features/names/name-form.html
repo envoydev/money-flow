@@ -1,0 +1,27 @@
+<form novalidate (submit)="onSubmit($event)">
+  <div class="row">
+    <mat-form-field>
+      <mat-label>{{ label() }}</mat-label>
+      <input
+        #field
+        matInput
+        [id]="fieldId()"
+        autocomplete="off"
+        [attr.aria-describedby]="fieldError() ? fieldId() + '-error' : null"
+        [formField]="form.name"
+      />
+      @if (fieldError(); as text) {
+        <mat-error [id]="fieldId() + '-error'">{{ text }}</mat-error>
+      }
+    </mat-form-field>
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+      {{ m().add }}
+    </button>
+  </div>
+  @if (error(); as text) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+  <p class="status" role="status">{{ status() }}</p>
+</form>

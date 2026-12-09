@@ -1,17 +1,23 @@
-<h1>Storages</h1>
+<h1>{{ m().title }}</h1>
 
 <section class="balances" aria-labelledby="balances-heading">
-  <h2 #balancesHeading id="balances-heading" tabindex="-1">Where the money is</h2>
+  <div class="section-header">
+    <h2 #balancesHeading id="balances-heading" tabindex="-1">{{ m().whereMoney }}</h2>
+  </div>
   <p role="status" class="notice">{{ notice() }}</p>
   @if (storagesError() || currenciesError()) {
-    <p role="alert" class="problem">{{ storagesError() || currenciesError() }}</p>
-    <button matButton="outlined" type="button" (click)="retry()">Try again</button>
+    <p role="alert" class="problem">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{
+        storagesError() || currenciesError()
+      }}
+    </p>
+    <button matButton="outlined" type="button" (click)="retry()">{{ m().retry }}</button>
   }
   @if (listVersion() !== undefined && currencies.hasValue()) {
     @if (rows().length === 0) {
-      <p>No storages yet - add one below.</p>
+      <p>{{ m().noStorages }}</p>
     } @else if (activeRows().length === 0) {
-      <p>All storages are archived - restore one below or add a new one.</p>
+      <p>{{ m().allArchived }}</p>
     } @else {
       <ul class="storage-list">
         @for (row of activeRows(); track row.id) {
@@ -28,13 +34,13 @@
       </ul>
     }
   } @else if (!storagesError() && !currenciesError()) {
-    <p>Loading storages...</p>
+    <p>{{ m().loading }}</p>
   }
 </section>
 
 @if (currencies.hasValue() && listVersion() !== undefined) {
-  <section class="panel" aria-labelledby="move-heading">
-    <h2 id="move-heading">Move money</h2>
+  <section class="panel card" aria-labelledby="move-heading">
+    <h2 id="move-heading">{{ m().moveMoney }}</h2>
     <app-move-form
       [storages]="activeStorages()"
       [currencies]="currencyItems()"
@@ -44,8 +50,8 @@
     />
   </section>
 
-  <section class="panel" aria-labelledby="add-storage-heading">
-    <h2 id="add-storage-heading">Add a storage</h2>
+  <section class="panel card" aria-labelledby="add-storage-heading">
+    <h2 id="add-storage-heading">{{ m().addStorage }}</h2>
     <app-storage-form
       [currencies]="currencyItems()"
       [usedCurrencies]="usedCurrencies()"
@@ -57,8 +63,10 @@
 
   @if (archivedRows().length > 0) {
     <section class="panel" aria-labelledby="archived-heading">
-      <h2 id="archived-heading">Archived</h2>
-      <p class="hint">Kept for history; not offered when you add a record or move money.</p>
+      <div class="section-header">
+        <h2 id="archived-heading">{{ m().archived }}</h2>
+      </div>
+      <p class="hint">{{ m().archivedHint }}</p>
       <ul class="storage-list">
         @for (row of archivedRows(); track row.id) {
           <li>

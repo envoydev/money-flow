@@ -59,7 +59,7 @@ const dismissSchema = {
 } as const;
 
 function noCell(): AppError {
-  return new AppError(404, 'not_found', 'No such sheet cell.');
+  return new AppError(404, 'not_found', 'No such sheet cell.', 'cell_missing');
 }
 
 export const workbookPlugin = fp<WorkbookPluginOptions>(
@@ -70,7 +70,7 @@ export const workbookPlugin = fp<WorkbookPluginOptions>(
       async (request) => {
         const { user } = authOf(request);
         if (!isRealDay(request.params.start)) {
-          throw new AppError(400, 'validation_failed', 'start must be a real day.');
+          throw new AppError(400, 'validation_failed', 'start must be a real day.', 'not_a_day');
         }
         return periodCheck(pool, user.id, request.params.start);
       },
@@ -116,7 +116,12 @@ export const workbookPlugin = fp<WorkbookPluginOptions>(
         const result = await setDismissed(pool, user.id, cellId, dismissed);
         if (result.kind === 'missing') throw noCell();
         if (result.kind === 'recorded') {
-          throw new AppError(409, 'conflict', 'A record was made from this cell; delete it first.');
+          throw new AppError(
+            409,
+            'conflict',
+            'A record was made from this cell; delete it first.',
+            'cell_has_record',
+          );
         }
         request.log.info({ userId: user.id, cellId, dismissed }, 'cell dismissed');
         return result.cell;

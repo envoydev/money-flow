@@ -5,6 +5,8 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { PeriodCheck, PeriodList } from '../../core/api/api-types';
 import { aPeriod } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { CheckPage } from './check-page';
 
 const LIST: PeriodList = {
@@ -73,6 +75,7 @@ describe('CheckPage', () => {
   afterEach(() => {
     http.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
   it('opens the current period and counts the matching totals per workbook', () => {
@@ -97,5 +100,18 @@ describe('CheckPage', () => {
     const link = root().querySelector<HTMLAnchorElement>('a.settle');
     expect(link?.textContent.trim()).toBe('3 cells to settle');
     expect(link?.getAttribute('href')).toBe('/unsettled');
+  });
+
+  it('shows each workbook as a card with the failing totals in a data table', () => {
+    expect(root().querySelector('section.file.card .table-box > table.data-table')).not.toBeNull();
+  });
+
+  it('switches to Ukrainian in place', () => {
+    TestBed.inject(I18n).setLang('uk');
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    expect(root().querySelector('a.settle')?.textContent.trim()).toBe('Клітинок до опрацювання: 3');
+    expectNoEnglish(root(), ['ZZ-november.xlsx', 'ZZ-sheet']);
   });
 });

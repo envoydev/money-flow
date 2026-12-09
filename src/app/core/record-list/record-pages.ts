@@ -1,6 +1,8 @@
 import { computed, inject, linkedSignal, resource, signal, type Signal } from '@angular/core';
 import type { MoneyRecord, RecordPage } from '../api/api-types';
-import { asApiProblem } from '../api/api-error';
+import { asApiProblem, problemMessage, type ApiProblem } from '../api/api-error';
+import { CORE_MESSAGES } from '../core.messages';
+import { I18n } from '../i18n/i18n';
 import { RecordsQuery, type RecordsFilter } from '../api/records-query';
 
 export interface RecordPages {
@@ -16,19 +18,20 @@ export interface RecordPages {
 interface More {
   readonly items: readonly MoneyRecord[];
   readonly cursor: string | null;
-  readonly error: string;
+  readonly problem: ApiProblem | undefined;
 }
 
 /** Records for a filter, 50 at a time; a new filter starts again from the first page. */
 export function injectRecordPages(filter: () => RecordsFilter | undefined): RecordPages {
   const query = inject(RecordsQuery);
+  const core = inject(I18n).text(CORE_MESSAGES);
   const first = resource({ params: filter, loader: ({ params }) => query.listRecords(params) });
   const firstPage = computed<RecordPage | undefined>(() =>
     first.hasValue() ? first.value() : undefined,
   );
   const more = linkedSignal<RecordPage | undefined, More>({
     source: firstPage,
-    computation: (page) => ({ items: [], cursor: page?.nextCursor ?? null, error: '' }),
+    computation: (page) => ({ items: [], cursor: page?.nextCursor ?? null, problem: undefined }),
   });
   const loadingMore = signal(false);
 
@@ -38,7 +41,10 @@ export function injectRecordPages(filter: () => RecordsFilter | undefined): Reco
     failed: computed(() => first.error() !== undefined),
     hasMore: computed(() => more().cursor !== null),
     loadingMore,
-    moreError: computed(() => more().error),
+    moreError: computed(() => {
+      const problem = more().problem;
+      return problem === undefined ? '' : problemMessage(problem, core());
+    }),
     async showMore(): Promise<void> {
       const params = filter();
       const cursor = more().cursor;
@@ -52,11 +58,11 @@ export function injectRecordPages(filter: () => RecordsFilter | undefined): Reco
         more.update((current) => ({
           items: [...current.items, ...page.items],
           cursor: page.nextCursor,
-          error: '',
+          problem: undefined,
         }));
       } catch (error) {
         if (firstPage() !== from) return;
-        more.update((current) => ({ ...current, error: asApiProblem(error).message }));
+        more.update((current) => ({ ...current, problem: asApiProblem(error) }));
       } finally {
         loadingMore.set(false);
       }

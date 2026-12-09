@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
 import { reperiodAppRecords } from '../periods/repository.ts';
 import { ExtractionError, toMinor, type ExtractedRecord, type Extraction } from './extraction.ts';
 
@@ -52,10 +53,6 @@ export function minorUnits(
   }
 }
 
-function idsByName(rows: readonly { id: number; name: string }[]): Map<string, number> {
-  return new Map(rows.map((row) => [row.name, row.id]));
-}
-
 function required<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   const value = map.get(key);
   if (value === undefined) throw new Error(`import lost track of ${what}`);
@@ -94,18 +91,24 @@ async function keepClassifications(
 ): Promise<void> {
   if (classified.length === 0) return;
   const recordIds = classified.map((c) => recordIdOf(c.extract_id));
-  await client.query(
-    `INSERT INTO categories (user_id, name) SELECT $1, unnest($2::text[])
-     ON CONFLICT (user_id, name) DO NOTHING`,
-    [userId, [...new Set(classified.flatMap((c) => (c.category === null ? [] : [c.category])))]],
+  const categoryIds = await ensureCategories(
+    client,
+    userId,
+    classified.flatMap((c) => (c.category === null ? [] : [c.category])),
   );
   await client.query(
     `UPDATE records AS r
-        SET category_id = (SELECT c.id FROM categories AS c WHERE c.user_id = $1 AND c.name = k.category),
-            user_classified_at = k.classified_at
-       FROM unnest($2::bigint[], $3::text[], $4::timestamptz[]) AS k (record_id, category, classified_at)
+        SET category_id = k.category_id, user_classified_at = k.classified_at
+       FROM unnest($2::bigint[], $3::bigint[], $4::timestamptz[]) AS k (record_id, category_id, classified_at)
       WHERE r.id = k.record_id AND r.user_id = $1`,
-    [userId, recordIds, classified.map((c) => c.category), classified.map((c) => c.classified_at)],
+    [
+      userId,
+      recordIds,
+      classified.map((c) =>
+        c.category === null ? null : required(categoryIds, foldName(c.category), 'a category'),
+      ),
+      classified.map((c) => c.classified_at),
+    ],
   );
   await client.query(
     'DELETE FROM record_tags WHERE user_id = $1 AND record_id = ANY($2::bigint[])',
@@ -114,18 +117,20 @@ async function keepClassifications(
   const labels = classified.flatMap((c, index) =>
     c.labels.map((label) => ({ recordId: recordIds[index], label })),
   );
-  await client.query(
-    `INSERT INTO tags (user_id, name) SELECT $1, unnest($2::text[])
-     ON CONFLICT (user_id, name) DO NOTHING`,
-    [userId, [...new Set(labels.map((l) => l.label))]],
+  const tagIds = await ensureTags(
+    client,
+    userId,
+    labels.map((l) => l.label),
   );
   await client.query(
     `INSERT INTO record_tags (user_id, record_id, tag_id)
-     SELECT $1, k.record_id, t.id
-       FROM unnest($2::bigint[], $3::text[]) AS k (record_id, label)
-       JOIN tags AS t ON t.user_id = $1 AND t.name = k.label
+     SELECT $1, * FROM unnest($2::bigint[], $3::bigint[])
      ON CONFLICT DO NOTHING`,
-    [userId, labels.map((l) => l.recordId), labels.map((l) => l.label)],
+    [
+      userId,
+      labels.map((l) => l.recordId),
+      labels.map((l) => required(tagIds, foldName(l.label), 'a tag')),
+    ],
   );
 }
 
@@ -277,29 +282,16 @@ export async function loadExtraction(
   );
   const cellIds = new Map(cellRows.map((row) => [row.extract_id, row.id]));
 
-  const categoryNames = [...new Set(extraction.records.map((r) => r.category))];
-  await client.query(
-    `INSERT INTO categories (user_id, name) SELECT $1, unnest($2::text[])
-     ON CONFLICT (user_id, name) DO NOTHING`,
-    [userId, categoryNames],
+  const categoryIds = await ensureCategories(
+    client,
+    userId,
+    extraction.records.map((r) => r.category),
   );
-  const { rows: categoryRows } = await client.query<{ id: number; name: string }>(
-    'SELECT id, name FROM categories WHERE user_id = $1 AND name = ANY($2::text[])',
-    [userId, categoryNames],
+  const tagIds = await ensureTags(
+    client,
+    userId,
+    extraction.records.flatMap((r) => r.tags),
   );
-  const categoryIds = idsByName(categoryRows);
-
-  const tagNames = [...new Set(extraction.records.flatMap((r) => r.tags))];
-  await client.query(
-    `INSERT INTO tags (user_id, name) SELECT $1, unnest($2::text[])
-     ON CONFLICT (user_id, name) DO NOTHING`,
-    [userId, tagNames],
-  );
-  const { rows: tagRows } = await client.query<{ id: number; name: string }>(
-    'SELECT id, name FROM tags WHERE user_id = $1 AND name = ANY($2::text[])',
-    [userId, tagNames],
-  );
-  const tagIds = idsByName(tagRows);
 
   const records = extraction.records;
   const { rows: recordRows } = await client.query<{ id: number; source_cell_id: number }>(
@@ -318,7 +310,7 @@ export async function loadExtraction(
       records.map((r) => r.currency),
       records.map((r) => r.direction),
       records.map((r) => r.label),
-      records.map((r) => required(categoryIds, r.category, 'a category')),
+      records.map((r) => required(categoryIds, foldName(r.category), 'a category')),
     ],
   );
   const recordIdByCell = new Map(recordRows.map((row) => [row.source_cell_id, row.id]));
@@ -326,7 +318,7 @@ export async function loadExtraction(
     required(recordIdByCell, required(cellIds, extractId, 'a record cell'), 'a record');
 
   const recordTags = records.flatMap((r) =>
-    [...new Set(r.tags)].map((tag) => ({
+    [...new Set(r.tags.map(foldName))].map((tag) => ({
       recordId: recordIdOf(r.id),
       tagId: required(tagIds, tag, 'a tag'),
     })),
@@ -374,8 +366,8 @@ export async function loadExtraction(
     records: recordRows.length,
     balances: balanced.rowCount ?? 0,
     flags: flagged.rowCount ?? 0,
-    categories: categoryNames.length,
-    tags: tagNames.length,
+    categories: categoryIds.size,
+    tags: tagIds.size,
     ...cellCounts,
     totalsFailing,
     classificationsKept: kept.length,

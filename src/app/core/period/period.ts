@@ -1,6 +1,7 @@
 import type { BlockTotal, PeriodList } from '../api/api-types';
 import { MONTH_PATTERN, formatDay, isDay, monthLabel } from '../dates';
-import { formatAmount } from '../money';
+import { formatAmount, formatMoney } from '../money';
+import { CORE_EN, type CoreMessages } from '../core.messages';
 
 export interface StartedPeriod {
   readonly start: string;
@@ -12,12 +13,12 @@ export interface PeriodQuery {
 }
 
 /** A sheet period is named by the month it starts in: 16 Oct - 15 Nov is 'October 2026'. */
-export function periodTitle(start: string): string {
-  return monthLabel(start.slice(0, 7));
+export function periodTitle(start: string, m: CoreMessages = CORE_EN): string {
+  return monthLabel(start.slice(0, 7), m);
 }
 
-export function periodRange(start: string, end: string): string {
-  const dayAndMonth = (day: string): string => formatDay(day).split(' ').slice(0, 2).join(' ');
+export function periodRange(start: string, end: string, m: CoreMessages = CORE_EN): string {
+  const dayAndMonth = (day: string): string => formatDay(day, m).split(' ').slice(0, 2).join(' ');
   return `${dayAndMonth(start)} - ${dayAndMonth(end)}`;
 }
 
@@ -41,41 +42,64 @@ export function selectedStart(
   return found?.start ?? list.current.start;
 }
 
-const SHEET_TITLES: Readonly<Record<string, string>> = {
-  carry_over: 'Carry over',
-  cash_ledger: 'Cash ledger',
-};
-
-export function blockTitle(name: string | null): string {
-  if (name === null) return 'No block';
+export function blockTitle(name: string | null, m: CoreMessages = CORE_EN): string {
+  if (name === null) return m.noCategory;
   const [kind, rest] = name.split(/:(.*)/s);
   if ((kind === 'pot' || kind === 'savings') && rest !== undefined) {
-    return `${kind === 'pot' ? 'Pot' : 'Savings'} ${rest}`;
+    return kind === 'pot' ? m.pot(rest) : m.savings(rest);
   }
-  const sheet = SHEET_TITLES[name];
+  const sheet = Object.entries(m.sheetTitles).find(([key]) => key === name)?.[1];
   if (sheet) return sheet;
   return /^[a-z]+$/.test(name) ? `${name[0]?.toUpperCase() ?? ''}${name.slice(1)}` : name;
 }
 
-const SUM_LABELS: readonly (readonly [keyof Omit<BlockTotal, 'currency'>, string])[] = [
-  ['income', 'Income'],
-  ['spend', 'Spend'],
-  ['transfer', 'Transfer'],
-  ['carryOver', 'Carry-over'],
-  ['planned', 'Planned'],
+const SUM_KEYS: readonly (keyof Omit<BlockTotal, 'currency'>)[] = [
+  'income',
+  'spend',
+  'transfer',
+  'carryOver',
+  'planned',
 ];
 
 /** One line per non-zero sum, such as 'Spend 12.50 UAH'. */
 export function sumLines(
   totals: readonly BlockTotal[],
   exponents: ReadonlyMap<string, number>,
+  m: CoreMessages = CORE_EN,
 ): string[] {
   return totals.flatMap((total) =>
-    SUM_LABELS.filter(([key]) => total[key] !== 0).map(([key, label]) => {
+    SUM_KEYS.filter((key) => total[key] !== 0).map((key) => {
       const exponent = exponents.get(total.currency);
       const amount =
         exponent === undefined ? String(total[key]) : formatAmount(total[key], exponent);
-      return `${label} ${amount} ${total.currency}`;
+      return `${m.sumLabels[key]} ${amount} ${total.currency}`;
+    }),
+  );
+}
+
+export interface SumCard {
+  readonly key: string;
+  readonly title: string;
+  readonly amount: string;
+  readonly tone: 'income' | 'spend' | 'none';
+}
+
+/** One card per non-zero sum and currency over all the totals; kind first, currencies as first seen. */
+export function sumCards(
+  totals: readonly BlockTotal[],
+  exponents: ReadonlyMap<string, number>,
+  m: CoreMessages = CORE_EN,
+): SumCard[] {
+  const currencies = [...new Set(totals.map((total) => total.currency))];
+  return SUM_KEYS.flatMap((key) =>
+    currencies.flatMap((currency): SumCard[] => {
+      const minor = totals
+        .filter((total) => total.currency === currency)
+        .reduce((sum, total) => sum + total[key], 0);
+      if (minor === 0) return [];
+      const tone = key === 'income' ? 'income' : key === 'spend' ? 'spend' : 'none';
+      const amount = formatMoney(minor, exponents.get(currency) ?? 0, currency);
+      return [{ key: `${key} ${currency}`, title: m.sumLabels[key], amount, tone }];
     }),
   );
 }

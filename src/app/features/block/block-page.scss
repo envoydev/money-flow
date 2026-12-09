@@ -4,32 +4,37 @@
 
 .page {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
 }
 
 h1,
-.period,
 p {
   margin: 0;
 }
 
-.period {
-  color: var(--color-text-muted);
+.section-header {
+  margin-block-end: 0;
 }
 
-.summary {
+.heading {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  font-variant-numeric: tabular-nums;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+
+  h1 {
+    overflow-wrap: anywhere;
+  }
+}
+
+.period,
+.count {
+  color: var(--color-text-muted);
 }
 
 .notice:empty {
   display: none;
-}
-
-.sum {
-  font-weight: 600;
 }
 
 .show-more {

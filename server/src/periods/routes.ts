@@ -47,7 +47,7 @@ const settingsSchema = {
 
 function realDay(value: string, name: string): string {
   if (!isRealDay(value))
-    throw new AppError(400, 'validation_failed', `${name} must be a real day.`);
+    throw new AppError(400, 'validation_failed', `${name} must be a real day.`, 'not_a_day');
   return value;
 }
 

@@ -93,6 +93,19 @@ async function addAppRecord(userId: number): Promise<number> {
 }
 
 describe('importSheets', () => {
+  it('imports two spellings of a tag into one tag', async () => {
+    const fixture = anExtraction();
+    fixture.records[0] = aRecord({ tags: ['ZZ-Inv'] });
+    fixture.records[2] = { ...fixture.records[2]!, tags: ['zz-inv'] };
+
+    await importSheets(pool, 'alice', await extractionOf(fixture), { dryRun: false });
+
+    const tags = await pool.query<{ name: string }>('SELECT name FROM tags ORDER BY name');
+    expect(tags.rows.map((row) => row.name)).toEqual(['ZZ-Inv']);
+    const links = await pool.query('SELECT 1 FROM record_tags');
+    expect(links.rowCount).toBe(2);
+  });
+
   it('loads nothing and says so for an unknown username', async () => {
     const result = await importSheets(pool, 'nobody', await extractionOf(), { dryRun: false });
 

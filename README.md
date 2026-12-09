@@ -3,6 +3,9 @@
 A personal money tracker for one household. The Angular app talks to a Node HTTPS API in `server/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
 
 - **Sheets analysis:** `tools/sheets` reads the budget workbooks and proposes the ledger schema in `docs/db/schema.sql`; see `docs/db/schema.md`.
+- **Categories and labels:** create them on the Categories page or while adding a record; names that differ only in case (Investment, investment) are one name.
+- **Month budget:** plan a spend per category, month and currency on the Budget page; the add-record form shows what was planned, spent and left for the record's category.
+- **Language and theme:** English or Ukrainian, and a light, dark or system theme, switched in the header and kept in the browser.
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
 
@@ -217,6 +220,10 @@ python3 -m venv tools/sheets/.venv
 tools/sheets/.venv/bin/pip install -r tools/sheets/requirements.txt
 tools/sheets/.venv/bin/python -m unittest discover -s tools/sheets/tests -t .
 ```
+
+## Credits
+
+Icons: Font Awesome Free, CC BY 4.0. Font: Poppins, SIL Open Font License 1.1.
 
 ## Additional Resources
 

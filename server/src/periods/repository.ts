@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import { type BlockKind, blockKind, compareBlocks, SHEET_BLOCKS } from './blocks.ts';
+import { foldName } from '../names/names.ts';
+import { type BlockKind, blockKind, compareBlocks, FLAG_TAGS, SHEET_BLOCKS } from './blocks.ts';
 
 export interface PeriodRange {
   readonly start: string;
@@ -136,12 +137,26 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
     'SELECT name FROM categories WHERE user_id = $1',
     [userId],
   );
-  const blocks = [...new Set([...SHEET_BLOCKS, ...categories.rows.map((row) => row.name)])].sort(
-    compareBlocks,
-  );
+  const byFold = new Map<string, string>(SHEET_BLOCKS.map((name) => [foldName(name), name]));
+  for (const { name } of categories.rows) {
+    if (!byFold.has(foldName(name))) byFold.set(foldName(name), name);
+  }
+  const blocks = [...byFold.values()].sort(compareBlocks);
+  // A tag only ever carried inside its own category is the import's, not a label.
   const tags = await pool.query<{ name: string }>(
-    'SELECT name FROM tags WHERE user_id = $1 AND NOT (name = ANY($2::text[])) ORDER BY name',
-    [userId, blocks],
+    `SELECT t.name FROM tags AS t
+      WHERE t.user_id = $1
+        AND NOT lower(t.name) = ANY($2::text[])
+        AND NOT (
+          EXISTS (SELECT 1 FROM record_tags AS rt WHERE rt.user_id = $1 AND rt.tag_id = t.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM record_tags AS rt
+              JOIN records AS r ON r.user_id = rt.user_id AND r.id = rt.record_id
+              LEFT JOIN categories AS c ON c.user_id = r.user_id AND c.id = r.category_id
+             WHERE rt.user_id = $1 AND rt.tag_id = t.id
+               AND lower(coalesce(c.name, '')) <> lower(t.name)))
+      ORDER BY t.name`,
+    [userId, FLAG_TAGS],
   );
   return { blocks, labels: tags.rows.map((row) => row.name) };
 }

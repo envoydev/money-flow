@@ -18,6 +18,10 @@ const BODY_LIMIT = 16 * 1024;
 
 const REDACT = ['req.headers.cookie', 'req.headers["x-xsrf-token"]', 'res.headers["set-cookie"]'];
 
+function isSchemaRefusal(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'validation' in error;
+}
+
 function statusOf(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('statusCode' in error)) return undefined;
   return typeof error.statusCode === 'number' ? error.statusCode : undefined;
@@ -57,7 +61,9 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
 
   app.setErrorHandler(async (error, request, reply) => {
     if (error instanceof AppError) {
-      return reply.code(error.statusCode).send(envelope(error.code, error.message));
+      return reply
+        .code(error.statusCode)
+        .send(envelope(error.code, error.message, error.reason, error.params));
     }
     const status = statusOf(error);
     if (status === 403) {
@@ -65,7 +71,8 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
     }
     const mapped = status === undefined ? undefined : mapStatus(status);
     if (status !== undefined && mapped) {
-      return reply.code(status).send(envelope(mapped.code, mapped.message));
+      const reason = isSchemaRefusal(error) ? 'request_invalid' : null;
+      return reply.code(status).send(envelope(mapped.code, mapped.message, reason));
     }
     request.log.error({ err: error }, 'request failed');
     return reply.code(500).send(envelope('internal', 'Something went wrong on the server.'));

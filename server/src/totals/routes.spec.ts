@@ -105,6 +105,13 @@ describe('GET /api/totals', () => {
     },
   );
 
+  it('names year_range for year 0', async () => {
+    expect((await totals('?year=0000')).json().error).toMatchObject({
+      reason: 'year_range',
+      params: { max: 9998 },
+    });
+  });
+
   it('answers 401 without a session', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/totals?year=2026' })).statusCode).toBe(
       401,

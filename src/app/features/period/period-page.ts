@@ -4,15 +4,21 @@ import { RouterLink } from '@angular/router';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { injectMoneyNames } from '../../core/api/reference-api';
 import { WorkbookApi } from '../../core/api/workbook-api';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
+import { Icon } from '../../core/icon/icon';
+import { categoryIcon } from '../../core/icon/icons';
 import { formatAmount } from '../../core/money';
-import { blockTitle, periodRange, periodTitle, sumLines } from '../../core/period/period';
+import { blockTitle, periodRange, periodTitle, sumCards, sumLines } from '../../core/period/period';
 import { PeriodHeader } from '../../core/period/period-header';
+import { SumCards } from '../../core/period/sum-cards';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { NO_BLOCK } from '../../core/api/records-query';
+import { PERIOD_MESSAGES } from './period.messages';
 
 @Component({
   selector: 'app-period-page',
-  imports: [MatButtonModule, PeriodHeader, RouterLink],
+  imports: [Icon, MatButtonModule, PeriodHeader, SumCards, RouterLink],
   templateUrl: './period-page.html',
   styleUrl: './period-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -22,6 +28,9 @@ export class PeriodPage {
   readonly #workbookApi = inject(WorkbookApi);
   readonly #money = injectMoneyNames();
   protected readonly selection = injectPeriodSelection();
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(PERIOD_MESSAGES);
 
   readonly #blocks = resource({
     params: () => this.selection.start(),
@@ -38,11 +47,11 @@ export class PeriodPage {
 
   protected readonly title = computed(() => {
     const start = this.selection.start();
-    return start === undefined ? 'Period' : periodTitle(start);
+    return start === undefined ? this.m().period : periodTitle(start, this.#core());
   });
   protected readonly range = computed(() => {
     const found = this.selection.periods().find((p) => p.start === this.selection.start());
-    return found ? periodRange(found.start, found.end) : '';
+    return found ? periodRange(found.start, found.end, this.#core()) : '';
   });
   protected readonly loaded = computed(() => this.#blocks.hasValue());
   protected readonly failed = computed(
@@ -53,10 +62,19 @@ export class PeriodPage {
     (this.#blocks.hasValue() ? this.#blocks.value() : []).map((block) => ({
       key: block.name ?? NO_BLOCK,
       link: ['/block', block.name ?? NO_BLOCK],
-      title: blockTitle(block.name),
-      records: block.records,
-      sums: sumLines(block.totals, this.#money.exponents()),
+      title: blockTitle(block.name, this.#core()),
+      icon: categoryIcon(block.name),
+      records: this.m().records(block.records),
+      sums: sumLines(block.totals, this.#money.exponents(), this.#core()),
     })),
+  );
+
+  protected readonly summary = computed(() =>
+    sumCards(
+      (this.#blocks.hasValue() ? this.#blocks.value() : []).flatMap((block) => block.totals),
+      this.#money.exponents(),
+      this.#core(),
+    ),
   );
 
   protected readonly balances = computed(() =>
@@ -64,7 +82,9 @@ export class PeriodPage {
       const exponent = this.#money.exponents().get(balance.currency);
       return {
         key: index,
-        kind: balance.kind.replace('_', ' '),
+        kind:
+          Object.entries(this.m().balanceKinds).find(([kind]) => kind === balance.kind)?.[1] ??
+          balance.kind.replaceAll('_', ' '),
         label: balance.label ?? '',
         amount: `${exponent === undefined ? balance.amountMinor : formatAmount(balance.amountMinor, exponent)} ${balance.currency}`,
       };
@@ -74,16 +94,15 @@ export class PeriodPage {
   protected readonly check = computed(() => {
     if (!this.#check.hasValue()) return undefined;
     const files = this.#check.value().files;
-    if (files.length === 0) return { line: 'No workbook for this period.', movedLate: 0 };
+    const m = this.m();
+    if (files.length === 0) return { line: m.noWorkbook, movedLate: '' };
     const sum = (pick: (file: (typeof files)[number]) => number): number =>
       files.reduce((total, file) => total + pick(file), 0);
     const pass = sum((f) => f.totals.pass);
     const fail = sum((f) => f.totals.fail);
     const cells = sum((f) => f.openCells);
-    const line =
-      fail === 0 && cells === 0
-        ? `All ${pass} totals match your workbooks`
-        : `${fail} totals differ, ${cells} cells to settle`;
-    return { line, movedLate: sum((f) => f.movedLate) };
+    const line = fail === 0 && cells === 0 ? m.allMatch(pass) : m.differ(fail, cells);
+    const movedLate = sum((f) => f.movedLate);
+    return { line, movedLate: movedLate > 0 ? m.movedLate(movedLate) : '' };
   });
 }

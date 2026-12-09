@@ -177,6 +177,14 @@ describe('POST /api/moves', () => {
     expect(res.json().error.code).toBe('validation_failed');
   });
 
+  it.each([
+    ['a day that does not exist', { occurredOn: '2026-02-30' }, 'not_a_day'],
+    ['an extra property', { label: 'x' }, 'request_invalid'],
+  ])('names the reason for %s', async (_name, change, reason) => {
+    const res = await send({ ...exchange(), ...change });
+    expect(res.json().error.reason).toBe(reason);
+  });
+
   it('answers 401 without a session', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/moves', payload: exchange() });
     expect(res.statusCode).toBe(401);

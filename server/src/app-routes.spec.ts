@@ -21,16 +21,20 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe('buildApp registers the storage routes behind the session guard', () => {
+describe('buildApp registers the API routes behind the session guard', () => {
   it.each([
     ['GET', '/api/storages'],
     ['POST', '/api/storages'],
     ['POST', '/api/moves'],
     ['GET', '/api/totals?year=2026'],
+    ['POST', '/api/categories'],
+    ['POST', '/api/labels'],
+    ['GET', '/api/budget?month=2026-11'],
+    ['PUT', '/api/budget/plans'],
   ] as const)('answers %s %s without a session with 401', async (method, url) => {
     app = await buildApp({ pool, staticDir: null });
     await app.ready();
-    const res = await app.inject({ method, url, ...(method === 'POST' ? { payload: {} } : {}) });
+    const res = await app.inject({ method, url, ...(method === 'GET' ? {} : { payload: {} }) });
     expect(res.statusCode).toBe(401);
     expect(res.json().error.code).toBe('unauthenticated');
   });

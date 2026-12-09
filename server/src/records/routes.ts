@@ -1,8 +1,16 @@
 import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
-import { AppError } from '../http/errors.ts';
-import { ID_PATTERN, isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import { AppError, type Reason, type ReasonParams } from '../http/errors.ts';
+import {
+  ID_PATTERN,
+  isRealDay,
+  MAX_AMOUNT,
+  MAX_NAME,
+  NO_BLOCK,
+  parseName,
+  pgErrorOf,
+} from '../http/validation.ts';
 import {
   type Classification,
   classifyRecord,
@@ -23,10 +31,7 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_LABEL = 200;
 const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
-const MAX_NAME = 60;
 const MAX_LABELS = 20;
-/** The list filter's word for 'no block'; never a block name. */
-export const NO_BLOCK = '-';
 const FOREIGN_KEY_VIOLATION = '23503';
 const STORAGE_FOREIGN_KEY = 'records_storage_fkey';
 const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
@@ -118,8 +123,8 @@ const classifySchema = {
   },
 } as const;
 
-function invalid(message: string): AppError {
-  return new AppError(400, 'validation_failed', message);
+function invalid(reason: Reason, message: string, params?: ReasonParams): AppError {
+  return new AppError(400, 'validation_failed', message, reason, params);
 }
 
 function isRecordId(value: unknown): value is number {
@@ -137,37 +142,36 @@ function decodeCursor(cursor: string): Position {
   try {
     parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
   } catch {
-    throw invalid('The page cursor is not valid.');
+    throw invalid('cursor_invalid', 'The page cursor is not valid.');
   }
   if (typeof parsed !== 'object' || parsed === null || !('d' in parsed) || !('i' in parsed)) {
-    throw invalid('The page cursor is not valid.');
+    throw invalid('cursor_invalid', 'The page cursor is not valid.');
   }
-  if (!isRealDay(parsed.d) || !isRecordId(parsed.i)) throw invalid('The page cursor is not valid.');
+  if (!isRealDay(parsed.d) || !isRecordId(parsed.i))
+    throw invalid('cursor_invalid', 'The page cursor is not valid.');
   return { periodStart: parsed.d, id: parsed.i };
 }
 
 function parseLimit(value: string | undefined): number {
   if (value === undefined) return DEFAULT_LIMIT;
   const limit = Number(value);
-  if (limit < 1 || limit > MAX_LIMIT) throw invalid(`limit must be between 1 and ${MAX_LIMIT}.`);
+  if (limit < 1 || limit > MAX_LIMIT)
+    throw invalid('limit_range', `limit must be between 1 and ${MAX_LIMIT}.`, { max: MAX_LIMIT });
   return limit;
-}
-
-function parseName(value: string, what: string): string {
-  const name = value.trim();
-  if (name.length === 0) throw invalid(`${what} must not be blank.`);
-  if (name.length > MAX_NAME) throw invalid(`${what} must be at most ${MAX_NAME} characters.`);
-  return name;
 }
 
 function parseClassification(
   category: string | null | undefined,
   labels: readonly string[] | undefined,
 ): Classification {
-  const block = category === undefined || category === null ? null : parseName(category, 'A block');
-  if (block === NO_BLOCK) throw invalid(`'${NO_BLOCK}' is kept for records with no block.`);
-  const names = [...new Set((labels ?? []).map((label) => parseName(label, 'A label')))];
-  if (names.length > MAX_LABELS) throw invalid(`A record takes at most ${MAX_LABELS} labels.`);
+  const block =
+    category === undefined || category === null ? null : parseName(category, 'category');
+  const names = [...new Set((labels ?? []).map((label) => parseName(label, 'label')))];
+  if (names.length > MAX_LABELS) {
+    throw invalid('too_many_labels', `A record takes at most ${MAX_LABELS} labels.`, {
+      max: MAX_LABELS,
+    });
+  }
   return { category: block, labels: names };
 }
 
@@ -177,7 +181,7 @@ function parseFilterCategory(value: string | undefined): string | null | undefin
 }
 
 function notFound(): AppError {
-  return new AppError(404, 'not_found', 'No such record.');
+  return new AppError(404, 'not_found', 'No such record.', 'record_missing');
 }
 
 export const recordsPlugin = fp<RecordsPluginOptions>(
@@ -191,7 +195,8 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const after =
           request.query.cursor === undefined ? null : decodeCursor(request.query.cursor);
         const period = request.query.period ?? null;
-        if (period !== null && !isRealDay(period)) throw invalid('period must be a real day.');
+        if (period !== null && !isRealDay(period))
+          throw invalid('not_a_day', 'period must be a real day.');
         const category = parseFilterCategory(request.query.category);
         const rows = await listRecords(
           pool,
@@ -216,13 +221,16 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
       async (request, reply) => {
         const { user } = authOf(request);
         const body = request.body;
-        if (!isRealDay(body.occurredOn)) throw invalid('occurredOn must be a real day.');
+        if (!isRealDay(body.occurredOn))
+          throw invalid('not_a_day', 'occurredOn must be a real day.');
         const label = body.label?.trim() ?? '';
         if (label.length > MAX_LABEL)
-          throw invalid(`label must be at most ${MAX_LABEL} characters.`);
+          throw invalid('name_too_long', `label must be at most ${MAX_LABEL} characters.`, {
+            max: MAX_LABEL,
+          });
         const storageId = body.storageId ?? null;
         if (storageId !== null && !STORAGE_DIRECTIONS.includes(body.direction)) {
-          throw invalid('Only a spend or an income can name a storage.');
+          throw invalid('storage_needs_direction', 'Only a spend or an income can name a storage.');
         }
         const unsettledCellId = body.unsettledCellId ?? null;
         try {
@@ -237,9 +245,14 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             ...parseClassification(body.category, body.labels),
           });
           if (result.kind === 'no_cell')
-            throw new AppError(404, 'not_found', 'No such sheet cell.');
+            throw new AppError(404, 'not_found', 'No such sheet cell.', 'cell_missing');
           if (result.kind === 'cell_settled') {
-            throw new AppError(409, 'conflict', 'This sheet cell is already settled.');
+            throw new AppError(
+              409,
+              'conflict',
+              'This sheet cell is already settled.',
+              'cell_settled',
+            );
           }
           const { record } = result;
           request.log.info(
@@ -256,9 +269,9 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         } catch (error) {
           const pgError = pgErrorOf(error);
           if (pgError?.code === FOREIGN_KEY_VIOLATION) {
-            throw invalid(
-              pgError.constraint === STORAGE_FOREIGN_KEY ? 'Unknown storage.' : 'Unknown currency.',
-            );
+            throw pgError.constraint === STORAGE_FOREIGN_KEY
+              ? invalid('storage_unknown', 'Unknown storage.')
+              : invalid('currency_unknown', 'Unknown currency.');
           }
           throw error;
         }

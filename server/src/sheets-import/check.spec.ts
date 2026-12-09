@@ -113,6 +113,36 @@ describe('compareImport', () => {
     expect(compareImport(extraction, imported, EXPONENTS).differences).toEqual([]);
   });
 
+  it('reads categories and tags in any case, as the database stores one spelling', async () => {
+    const extraction = await extractionOf();
+    const imported = withRecord(importedFrom(extraction), 2, {
+      category: 'zz-SALARY',
+      tags: ['zz-work', 'ZZ-DAILY'],
+    });
+
+    const report = compareImport(extraction, imported, EXPONENTS);
+
+    expect(report.differences).toEqual([]);
+    expect(report.categoryTotals.differing).toEqual([]);
+    expect(report.tagTotals.differing).toEqual([]);
+  });
+
+  it('matches two spellings in the sheets against the one spelling the database keeps', async () => {
+    const fixture = anExtraction();
+    fixture.records[0] = { ...fixture.records[0]!, category: 'ZZ-Pot', tags: ['ZZ-Inv'] };
+    fixture.records[2] = { ...fixture.records[2]!, category: 'zz-pot', tags: ['zz-inv'] };
+    const extraction = await extractionOf(fixture);
+    const stored = importedFrom(extraction);
+    const imported = withRecord(stored, 2, { category: 'ZZ-Pot', tags: ['ZZ-Inv'] });
+
+    const report = compareImport(extraction, imported, EXPONENTS);
+
+    expect(report.differences).toEqual([]);
+    expect(report.categoryTotals.differing).toEqual([]);
+    expect(report.tagTotals.differing).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
   it('names a record missing from the database and one only in it', async () => {
     const extraction = await extractionOf();
     const imported = importedFrom(extraction);

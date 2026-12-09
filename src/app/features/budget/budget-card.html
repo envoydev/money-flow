@@ -1,0 +1,53 @@
+<article class="budget-card">
+  <div class="head">
+    <span class="icon-circle"><app-icon [icon]="icon()" /></span>
+    <h3>{{ title() }}</h3>
+    <span class="planned">{{ plannedText() }}</span>
+  </div>
+  @if (hasPlan()) {
+    <div
+      class="budget-progress"
+      role="progressbar"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      [attr.aria-valuenow]="percent()"
+      [attr.aria-label]="progressLabel()"
+    >
+      <div
+        class="budget-progress-bar"
+        [class.over]="over()"
+        [style.inline-size.%]="percent()"
+      ></div>
+    </div>
+  }
+  <div class="budget-stats">
+    <span>{{ m().spent }} {{ spentText() }}</span>
+    @if (rest(); as text) {
+      <span [class.spend-text]="over()">{{ text }}</span>
+    }
+  </div>
+  @if (canPlan()) {
+    <form novalidate (submit)="onSubmit($event)">
+      <mat-form-field>
+        <mat-label>{{ m().planned }}</mat-label>
+        <input matInput inputmode="decimal" autocomplete="off" [formField]="form.amount" />
+        @if (amountError(); as text) {
+          <mat-error>{{ text }}</mat-error>
+        }
+      </mat-form-field>
+      <button
+        matButton="outlined"
+        type="submit"
+        disabledInteractive
+        [disabled]="form().submitting()"
+      >
+        {{ hasPlan() ? m().save : m().plan }}
+      </button>
+    </form>
+    @if (error(); as text) {
+      <p class="form-error" role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+  }
+</article>

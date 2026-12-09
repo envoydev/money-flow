@@ -123,7 +123,7 @@ describe('PeriodPage', () => {
     const names = Array.from(root().querySelectorAll('.block-name')).map((n) =>
       n.textContent.trim(),
     );
-    expect(names).toEqual(['Income', 'Daily', 'Pot ZZ-a', 'ZZ a/b', 'No block']);
+    expect(names).toEqual(['Income', 'Daily', 'Pot ZZ-a', 'ZZ a/b', 'No category']);
     expect(text()).toContain('Income 5 000.00 UAH');
     expect(text()).toContain('Spend 12.50 UAH');
   });
@@ -133,7 +133,7 @@ describe('PeriodPage', () => {
 
     expect(href('Pot ZZ-a')).toBe('/block/pot:ZZ-a?period=2026-11-16');
     expect(href('ZZ a/b')).toBe('/block/ZZ%20a%2Fb?period=2026-11-16');
-    expect(href('No block')).toBe('/block/-?period=2026-11-16');
+    expect(href('No category')).toBe('/block/-?period=2026-11-16');
   });
 
   it('lists the balances and links Income, Expected and Add a record', async () => {

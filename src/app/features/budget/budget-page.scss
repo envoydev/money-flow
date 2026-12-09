@@ -1,0 +1,50 @@
+:host {
+  display: block;
+}
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.section-header {
+  margin-block-end: 0;
+}
+
+.month-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+
+  h2 {
+    min-inline-size: 10rem;
+    text-align: center;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+}
+
+.range {
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+
+.budget-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

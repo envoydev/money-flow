@@ -1,14 +1,14 @@
 <section class="page" aria-labelledby="settings-title">
-  <h1 id="settings-title">Settings</h1>
+  <h1 id="settings-title">{{ m().title }}</h1>
 
   @if (loadFailed()) {
-    <p role="alert">The settings could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().loadFailed }}</p>
   } @else if (!loaded()) {
-    <p>Loading…</p>
+    <p>{{ m().loading }}</p>
   } @else {
-    <form novalidate (submit)="onSubmit($event)">
+    <form class="card" novalidate (submit)="onSubmit($event)">
       <mat-form-field>
-        <mat-label>A period starts on day</mat-label>
+        <mat-label>{{ m().startDay }}</mat-label>
         <select
           matNativeControl
           id="settings-start-day"
@@ -20,15 +20,14 @@
           }
         </select>
       </mat-form-field>
-      <p class="hint" id="settings-start-day-hint">
-        This sets the periods of records you add in the app. Periods imported from your workbooks
-        keep their sheet dates.
-      </p>
+      <p class="hint" id="settings-start-day-hint">{{ m().hint }}</p>
       @if (error(); as text) {
-        <p class="form-error" role="alert">{{ text }}</p>
+        <p class="form-error" role="alert">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
       }
       <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
-        Save
+        {{ m().save }}
       </button>
       <p class="saved" role="status">{{ saved() }}</p>
     </form>

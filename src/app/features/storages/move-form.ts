@@ -17,6 +17,9 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
+import { STORAGES_MESSAGES } from './storages.messages';
 import { Currency, Move, NewMove, Storage } from '../../core/api/api-types';
 import { localToday } from '../../core/dates';
 import { focusFirstInvalid, revealStatus } from '../../core/focus';
@@ -40,8 +43,6 @@ interface Sources {
 }
 
 const DEFAULT_CURRENCY = 'UAH';
-const CONNECTION_LOST_TEXT = 'Connection lost - check the balances before you move it again.';
-const MOVED_TEXT = 'Money moved.';
 const STORAGE_NAME_HINT_LENGTH = 24;
 
 function freshModel({ storages, currencies }: Sources): MoveFormModel {
@@ -83,6 +84,9 @@ export class MoveForm {
   readonly #api = inject(StoragesApi);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #injector = inject(Injector);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(STORAGES_MESSAGES);
 
   readonly #sources = computed<Sources>(() => ({
     storages: this.storages(),
@@ -97,10 +101,14 @@ export class MoveForm {
 
   protected readonly form = form(this.#model, (path) => {
     validate(path.occurredOn, ({ value }) =>
-      value() ? undefined : { kind: 'date', message: 'Choose a date.' },
+      value() ? undefined : { kind: 'date', message: this.m().chooseDate },
     );
     validate(path.fromAmount, ({ value, valueOf }) => {
-      const message = amountErrorText(value(), this.#exponentOf(valueOf(path.fromCurrency)));
+      const message = amountErrorText(
+        value(),
+        this.#exponentOf(valueOf(path.fromCurrency)),
+        this.#core(),
+      );
       return message === undefined ? undefined : { kind: 'amount', message };
     });
     validate(path.toAmount, ({ value, valueOf }) => {
@@ -108,15 +116,15 @@ export class MoveForm {
       if (!value().trim()) {
         return currency === valueOf(path.fromCurrency)
           ? undefined
-          : { kind: 'amount', message: 'Enter the amount that arrives.' };
+          : { kind: 'amount', message: this.m().enterArriving };
       }
-      const message = amountErrorText(value(), this.#exponentOf(currency));
+      const message = amountErrorText(value(), this.#exponentOf(currency), this.#core());
       return message === undefined ? undefined : { kind: 'amount', message };
     });
     validate(path.toStorage, ({ value, valueOf }) =>
       value() === valueOf(path.fromStorage) &&
       valueOf(path.toCurrency) === valueOf(path.fromCurrency)
-        ? { kind: 'same', message: 'Pick another storage or another currency.' }
+        ? { kind: 'same', message: this.m().sameStorage }
         : undefined,
     );
   });
@@ -150,7 +158,9 @@ export class MoveForm {
   protected readonly formError = computed(() => {
     const problem = this.#problem();
     if (!problem) return undefined;
-    return problem.code === 'network' ? CONNECTION_LOST_TEXT : problemText(problem.code);
+    return problem.code === 'network'
+      ? this.m().lostOnMove
+      : problemText(problem.code, this.#core());
   });
 
   #firstError(field: () => { touched(): boolean; errors(): readonly { message?: string }[] }) {
@@ -170,7 +180,7 @@ export class MoveForm {
           this.moved.emit(await this.#api.move(this.#newMove()));
           this.#model.update((m) => ({ ...m, fromAmount: '', toAmount: '' }));
           this.form().reset();
-          this.status.set(MOVED_TEXT);
+          this.status.set(this.m().moved);
           revealStatus(this.#host.nativeElement, this.#injector);
         } catch (error) {
           const problem = asApiProblem(error);

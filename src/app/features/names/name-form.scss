@@ -1,0 +1,35 @@
+:host {
+  display: block;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+mat-form-field {
+  flex: 1 1 14rem;
+}
+
+button {
+  margin-block-start: var(--space-2);
+}
+
+p {
+  margin: 0;
+}
+
+.status:empty {
+  display: none;
+}
+
+.form-error {
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}

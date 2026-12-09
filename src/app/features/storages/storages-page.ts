@@ -14,14 +14,14 @@ import {
 } from '@angular/core';
 import { problemText, toApiProblem } from '../../core/api/api-error';
 import type { CurrencyList, StorageList } from '../../core/api/api-types';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
 import { formatMoney } from '../../core/money';
 import { MoveForm } from './move-form';
 import { StorageForm } from './storage-form';
 import { StorageItem, type StorageRow } from './storage-item';
-import { STORAGE_KIND_LABELS } from './storage-kinds';
 import { STORAGES_URL } from './storages-api';
-
-const STALE_TEXT = 'Could not refresh - these balances may be out of date.';
+import { STORAGES_MESSAGES } from './storages.messages';
 
 @Component({
   selector: 'app-storages-page',
@@ -34,6 +34,9 @@ export class StoragesPage {
   protected readonly currencies = httpResource<CurrencyList>(() => '/api/currencies');
   protected readonly storages = httpResource<StorageList>(() => STORAGES_URL);
 
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(STORAGES_MESSAGES);
   protected readonly notice = signal('');
   readonly #injector = inject(Injector);
   private readonly balancesHeading = viewChild<ElementRef<HTMLElement>>('balancesHeading');
@@ -55,7 +58,7 @@ export class StoragesPage {
     return this.storageItems().map((storage) => ({
       id: storage.id,
       name: storage.name,
-      kind: STORAGE_KIND_LABELS[storage.kind],
+      kind: this.m().kinds[storage.kind],
       archived: storage.archived,
       balances: storage.balances.map((b) => ({
         currency: b.currency,
@@ -81,10 +84,14 @@ export class StoragesPage {
   protected readonly storagesError = computed(() => {
     const error = this.storages.error();
     if (!error) return '';
-    return this.listVersion() === undefined ? problemText(toApiProblem(error).code) : STALE_TEXT;
+    return this.listVersion() === undefined
+      ? problemText(toApiProblem(error).code, this.#core())
+      : this.m().stale;
   });
   protected readonly currenciesError = computed(() =>
-    this.currencies.error() ? problemText(toApiProblem(this.currencies.error()).code) : '',
+    this.currencies.error()
+      ? problemText(toApiProblem(this.currencies.error()).code, this.#core())
+      : '',
   );
 
   protected onListChanged(notice: string): void {

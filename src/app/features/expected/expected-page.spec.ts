@@ -5,6 +5,8 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { PeriodList } from '../../core/api/api-types';
 import { CURRENCIES, aBlock, aPeriod, aRecord } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { ExpectedPage } from './expected-page';
 
 const LIST: PeriodList = {
@@ -75,6 +77,7 @@ describe('ExpectedPage', () => {
   afterEach(() => {
     http.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
   it('opens the current period and shows the three expected blocks', async () => {
@@ -103,5 +106,21 @@ describe('ExpectedPage', () => {
 
     const add = root().querySelector<HTMLAnchorElement>('.subscriptions a.add');
     expect(add?.getAttribute('href')).toBe('/records/new?period=2026-11-16&block=subscriptions');
+  });
+
+  it('shows each expected section as a card with its icon', async () => {
+    await open('/expected');
+
+    const cards = root().querySelectorAll('section.card');
+    expect(cards).toHaveLength(3);
+    expect(cards[0]?.querySelector('.section-header .icon-circle app-icon') ?? null).not.toBeNull();
+  });
+
+  it('speaks only Ukrainian in uk mode', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open('/expected');
+
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Очікувані');
+    expectNoEnglish(root());
   });
 });

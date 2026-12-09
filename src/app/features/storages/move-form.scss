@@ -67,8 +67,6 @@ button[type='submit'] {
   font: var(--mat-sys-body-medium);
 }
 
-.field-error::before,
-.form-error::before {
-  content: 'Error: ';
+.error-prefix {
   font-weight: 600;
 }

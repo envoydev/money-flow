@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { foldName } from '../names/names.ts';
 import type { ExtractedRecord, Extraction } from './extraction.ts';
 import { minorUnits } from './repository.ts';
 
@@ -117,6 +118,20 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
   return left.size === right.size && [...left].every((value) => right.has(value));
 }
 
+/** The database keeps one spelling per name; a name that differs only in case reads as the sheet's. */
+function inSheetSpelling(found: ImportedRecord, sheet: ImportedRecord): ImportedRecord {
+  const sheetTags = new Map(sheet.tags.map((tag) => [foldName(tag), tag]));
+  const sameCategory =
+    found.category !== null &&
+    sheet.category !== null &&
+    foldName(found.category) === foldName(sheet.category);
+  return {
+    ...found,
+    category: sameCategory ? sheet.category : found.category,
+    tags: found.tags.map((tag) => sheetTags.get(foldName(tag)) ?? tag),
+  };
+}
+
 function recordDifferences(expected: ImportedRecord, found: ImportedRecord): RecordField[] {
   const checks: Record<RecordField, boolean> = {
     amount: expected.amountMinor === found.amountMinor,
@@ -125,8 +140,8 @@ function recordDifferences(expected: ImportedRecord, found: ImportedRecord): Rec
     period: expected.periodStart === found.periodStart && expected.periodEnd === found.periodEnd,
     direction: expected.direction === found.direction,
     label: expected.label === found.label,
-    category: expected.category === found.category,
-    tags: sameSet(expected.tags, found.tags),
+    category: foldName(expected.category ?? '') === foldName(found.category ?? ''),
+    tags: sameSet(expected.tags.map(foldName), found.tags.map(foldName)),
   };
   return RECORD_FIELDS.filter((field) => !checks[field]);
 }
@@ -288,8 +303,11 @@ export function compareImport(
   const sheetRecords = new Map(expected.records.map((r) => [r.extractId, r]));
   // A classified record is compared, and summed, with the block and labels the sheet gave it.
   const asSheet = imported.records.map((r) => {
-    const sheet = r.classifiedByYou ? sheetRecords.get(r.extractId) : undefined;
-    return sheet === undefined ? r : { ...r, category: sheet.category, tags: sheet.tags };
+    const sheet = sheetRecords.get(r.extractId);
+    if (sheet === undefined) return r;
+    return r.classifiedByYou
+      ? { ...r, category: sheet.category, tags: sheet.tags }
+      : inSheetSpelling(r, sheet);
   });
   const records = compareById('record', expected.records, asSheet, recordDifferences);
   const balances = compareById('balance', expected.balances, imported.balances, balanceDifferences);

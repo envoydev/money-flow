@@ -343,7 +343,7 @@ async function imported(
   if (category !== null) {
     const found = await pool.query<{ id: number }>(
       `INSERT INTO categories (user_id, name) VALUES ($1, $2)
-       ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+       ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
       [userId, category],
     );
     categoryId = found.rows[0]!.id;
@@ -357,7 +357,7 @@ async function imported(
   for (const tag of tags) {
     const found = await pool.query<{ id: number }>(
       `INSERT INTO tags (user_id, name) VALUES ($1, $2)
-       ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+       ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
       [userId, tag],
     );
     await pool.query('INSERT INTO record_tags (user_id, record_id, tag_id) VALUES ($1, $2, $3)', [
@@ -487,6 +487,54 @@ describe('blocks and labels', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('validation_failed');
+  });
+
+  it('stores two spellings of a label once', async () => {
+    const id = (await create(valid)).json().id;
+
+    const res = await patch(id, { category: null, labels: ['ZZ-x', 'zz-X'] });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().labels).toEqual(['ZZ-x']);
+    const tags = await pool.query('SELECT 1 FROM tags WHERE user_id = $1', [alice.id]);
+    expect(tags.rowCount).toBe(1);
+  });
+
+  it('hides the tag named like its category in any spelling, and shows other labels', async () => {
+    const own = await imported(alice.id, NOVEMBER, 'ZZ-Car', ['ZZ-Car']);
+    const daily = await imported(alice.id, NOVEMBER, 'daily', ['daily', 'subscriptions']);
+    const elsewhere = await imported(alice.id, NOVEMBER, 'daily', ['ZZ-Car']);
+
+    expect((await getOne(own)).json().labels).toEqual([]);
+    expect((await getOne(daily)).json().labels).toEqual(['subscriptions']);
+    expect((await getOne(elsewhere)).json().labels).toEqual(['ZZ-Car']);
+  });
+
+  it('hides the flag tags the sheets import adds', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'pot', ['pot', 'ZZ-food']);
+
+    expect((await getOne(id)).json().labels).toEqual(['ZZ-food']);
+  });
+
+  it('keeps the hidden category and flag tags when the labels change', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'daily', ['daily', 'pot', 'ZZ-food']);
+
+    const res = await patch(id, { category: 'Daily', labels: ['ZZ-rent'] });
+
+    expect(res.json()).toMatchObject({ category: 'daily', labels: ['ZZ-rent'] });
+    const tags = await pool.query<{ name: string }>(
+      `SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.id = rt.tag_id
+        WHERE rt.record_id = $1 ORDER BY t.name`,
+      [id],
+    );
+    expect(tags.rows.map((row) => row.name).sort()).toEqual(['ZZ-rent', 'daily', 'pot']);
+  });
+
+  it('filters by a category in any spelling', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'ZZ-Car');
+    await imported(alice.id, NOVEMBER, 'ZZ-other');
+
+    expect((await page('?category=zz-car')).items.map((r) => r.id)).toEqual([id]);
   });
 
   it("answers 404 for another user's record, on GET and PATCH", async () => {

@@ -1,0 +1,54 @@
+:host {
+  display: block;
+}
+
+.budget-card {
+  block-size: 100%;
+  box-sizing: border-box;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.planned {
+  font-weight: 600;
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+mat-form-field {
+  flex: 1 1 8rem;
+}
+
+button {
+  margin-block-start: var(--space-2);
+}
+
+p {
+  margin: 0;
+}
+
+.form-error {
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}

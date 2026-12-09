@@ -15,7 +15,10 @@ import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/ap
 import type { Settings } from '../../core/api/api-types';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { type AlertSource, alertAfterChange } from '../../core/form-alert';
+import { CORE_MESSAGES } from '../../core/core.messages';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
+import { I18n } from '../../core/i18n/i18n';
+import { SETTINGS_MESSAGES } from './settings.messages';
 
 const DAYS = Array.from({ length: 28 }, (_, index) => String(index + 1));
 
@@ -29,6 +32,9 @@ const DAYS = Array.from({ length: 28 }, (_, index) => String(index + 1));
 })
 export class SettingsPage {
   readonly #api = inject(PeriodsApi);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(SETTINGS_MESSAGES);
   readonly #settings = resource({ loader: () => this.#api.settings() });
 
   protected readonly days = DAYS;
@@ -45,10 +51,15 @@ export class SettingsPage {
     source: () => [this.#model(), undefined],
     computation: alertAfterChange,
   });
-  protected readonly saved = signal('');
+  /** How many records the last save moved, or undefined before a save. */
+  readonly #moved = signal<number | undefined>(undefined);
+  protected readonly saved = computed(() => {
+    const moved = this.#moved();
+    return moved === undefined ? '' : this.m().saved(moved);
+  });
   protected readonly error = computed(() => {
     const problem = this.#problem();
-    return problem === undefined ? '' : problemMessage(problem);
+    return problem === undefined ? '' : problemMessage(problem, this.#core());
   });
 
   protected onSubmit(event: Event): void {
@@ -57,10 +68,10 @@ export class SettingsPage {
     void submit(this.form, {
       action: async () => {
         this.#problem.set(undefined);
-        this.saved.set('');
+        this.#moved.set(undefined);
         try {
           const change = await this.#api.saveSettings(Number(this.#model().day));
-          this.saved.set(`Saved. ${change.recordsMoved} records moved to a new period.`);
+          this.#moved.set(change.recordsMoved);
         } catch (error) {
           this.#problem.set(asApiProblem(error));
         }

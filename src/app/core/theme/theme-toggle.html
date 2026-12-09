@@ -1,0 +1,9 @@
+<button
+  matIconButton
+  type="button"
+  [attr.aria-label]="m().darkMode"
+  [attr.aria-pressed]="isDark()"
+  (click)="toggle()"
+>
+  <app-icon [icon]="icon()" />
+</button>

@@ -3,8 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { MatCardHarness } from '@angular/material/card/testing';
 import { MatFormFieldHarness } from '@angular/material/form-field/testing';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { StorageItem, type StorageRow } from './storage-item';
 
 const BANK: StorageRow = {
@@ -72,7 +73,10 @@ describe('StorageItem', () => {
     await settle();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+  });
 
   it('shows the name, the kind and a balance per currency', () => {
     expect(root().querySelector('h3')?.textContent).toBe('Bank');
@@ -256,7 +260,7 @@ describe('StorageItem', () => {
     await vi.waitFor(async () => {
       await settle();
       expect(root().querySelector('[role="alert"]')?.textContent.trim()).toBe(
-        'Records still use this storage. Archive it to hide it and keep its history.',
+        'Error: Records still use this storage. Archive it to hide it and keep its history.',
       );
     });
     expect(listChanged).toEqual([]);
@@ -279,8 +283,7 @@ describe('StorageItem', () => {
     const loader = () => TestbedHarnessEnvironment.loader(fixture);
 
     it('wraps the storage in a card', async () => {
-      const card = await loader().getHarness(MatCardHarness);
-      expect(await card.getText()).toContain('Bank');
+      expect(root().querySelector('article.card')?.textContent).toContain('Bank');
     });
 
     it('returns focus to Rename after Cancel, and makes Save the filled button', async () => {
@@ -301,11 +304,12 @@ describe('StorageItem', () => {
       expect(nameInput().getAttribute('aria-invalid')).toBe('true');
     });
 
-    it('focuses the outlined Yes, delete on Delete, and Delete again after a refused delete', async () => {
+    it('focuses the filled danger Yes, delete on Delete, and Delete again after a refused delete', async () => {
       await click('Delete');
       expect(document.activeElement).toBe(button('Yes, delete'));
       const confirm = await loader().getHarness(MatButtonHarness.with({ text: 'Yes, delete' }));
-      expect(await confirm.getAppearance()).toBe('outlined');
+      expect(await confirm.getAppearance()).toBe('filled');
+      expect(button('Yes, delete').classList).toContain('danger');
       await click('Yes, delete');
       http.expectOne('/api/storages/7').flush(
         {
@@ -321,5 +325,28 @@ describe('StorageItem', () => {
         expect(document.activeElement).toBe(button('Delete'));
       });
     });
+  });
+
+  it('speaks only Ukrainian in uk mode, a refused delete included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    fixture.componentRef.setInput('storage', { ...BANK, kind: 'Банківський рахунок' });
+    await settle();
+    expectNoEnglish(root(), ['Bank']);
+
+    await click('Видалити');
+    await click('Так, видалити');
+    http
+      .expectOne('/api/storages/7')
+      .flush(
+        { error: { code: 'conflict', reason: 'storage_in_use', message: 'server words' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await vi.waitFor(async () => {
+      await settle();
+      expect(root().querySelector('[role="alert"]')?.textContent).toContain(
+        'Це сховище ще використовують записи. Сховайте його в архів, щоб зберегти історію.',
+      );
+    });
+    expectNoEnglish(root(), ['Bank']);
   });
 });

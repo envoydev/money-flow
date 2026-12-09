@@ -1,30 +1,32 @@
 <section class="page" aria-labelledby="block-title">
-  <h1 id="block-title">{{ title() }}</h1>
-  <p class="period">{{ periodName() }}</p>
+  <div class="section-header">
+    <div class="heading">
+      <span class="icon-circle"><app-icon [icon]="icon()" /></span>
+      <div>
+        <h1 id="block-title">{{ title() }}</h1>
+        <p class="period">{{ periodName() }}</p>
+      </div>
+    </div>
+    @if (selection.start()) {
+      <a matButton="filled" routerLink="/records/new" [queryParams]="addQuery()">{{
+        addLabel()
+      }}</a>
+    }
+  </div>
   <p class="notice" role="status">{{ notice }}</p>
 
   @if (selection.start(); as start) {
     <app-period-header [periods]="selection.periods()" [start]="start" [path]="path()" />
 
-    <div class="summary">
-      <span>{{ count() }} records</span>
-      @for (line of sums(); track line) {
-        <span class="sum">{{ line }}</span>
-      }
-    </div>
-
-    <p>
-      <a matButton="filled" routerLink="/records/new" [queryParams]="addQuery()"
-        >Add to {{ title() }}</a
-      >
-    </p>
+    <p class="count">{{ count() }}</p>
+    <app-sum-cards [cards]="sums()" [label]="m().summary" />
 
     @if (pages.failed()) {
-      <p role="alert">The records could not be loaded. Reload the page to try again.</p>
+      <p role="alert">{{ m().loadFailed }}</p>
     } @else if (!pages.loaded()) {
-      <p>Loading…</p>
+      <p>{{ m().loading }}</p>
     } @else if (pages.records().length === 0) {
-      <p>No records in this block for this period.</p>
+      <p>{{ m().empty }}</p>
     } @else {
       <app-record-list
         [records]="pages.records()"
@@ -42,13 +44,13 @@
           [disabled]="pages.loadingMore()"
           (click)="pages.showMore()"
         >
-          Show more
+          {{ m().showMore }}
         </button>
       }
     }
   } @else if (selection.list.error()) {
-    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().periodsFailed }}</p>
   } @else {
-    <p>Loading…</p>
+    <p>{{ m().loading }}</p>
   }
 </section>

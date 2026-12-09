@@ -1,17 +1,22 @@
 <section class="page" aria-labelledby="expected-title">
-  <h1 id="expected-title">Expected</h1>
-  <p class="period">{{ periodName() }}</p>
+  <div>
+    <h1 id="expected-title">{{ m().title }}</h1>
+    <p class="period">{{ periodName() }}</p>
+  </div>
 
   @if (selection.start(); as start) {
     <app-period-header [periods]="selection.periods()" [start]="start" path="/expected" />
 
     @for (section of sections(); track section.name) {
-      <section [class]="section.name" [attr.aria-labelledby]="section.name + '-title'">
-        <div class="section-head">
-          <h2 [id]="section.name + '-title'">{{ section.title }}</h2>
-          <a class="add" matButton routerLink="/records/new" [queryParams]="section.addQuery"
-            >Add to {{ section.title }}</a
-          >
+      <section class="card" [class]="section.name" [attr.aria-labelledby]="section.name + '-title'">
+        <div class="section-header">
+          <div class="heading">
+            <span class="icon-circle"><app-icon [icon]="section.icon" /></span>
+            <h2 [id]="section.name + '-title'">{{ section.title }}</h2>
+          </div>
+          <a class="add" matButton routerLink="/records/new" [queryParams]="section.addQuery">{{
+            section.addLabel
+          }}</a>
         </div>
         @if (section.sums.length > 0) {
           <p class="sums">
@@ -21,11 +26,11 @@
           </p>
         }
         @if (section.pages.failed()) {
-          <p role="alert">These records could not be loaded. Reload the page to try again.</p>
+          <p role="alert">{{ m().loadFailed }}</p>
         } @else if (!section.pages.loaded()) {
-          <p>Loading…</p>
+          <p>{{ m().loading }}</p>
         } @else if (section.pages.records().length === 0) {
-          <p class="empty">Nothing in {{ section.title }} for this period.</p>
+          <p class="empty">{{ section.empty }}</p>
         } @else {
           <app-record-list
             [records]="section.pages.records()"
@@ -43,15 +48,15 @@
               [disabled]="section.pages.loadingMore()"
               (click)="section.pages.showMore()"
             >
-              Show more
+              {{ m().showMore }}
             </button>
           }
         }
       </section>
     }
   } @else if (selection.list.error()) {
-    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().periodsFailed }}</p>
   } @else {
-    <p>Loading…</p>
+    <p>{{ m().loading }}</p>
   }
 </section>

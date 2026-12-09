@@ -6,6 +6,8 @@ import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { aRecord, aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import { Move, Storage } from '../../core/api/api-types';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { MoveForm } from './move-form';
 
 const BANK = aStorage({ id: 1, name: 'Bank', kind: 'bank_account' });
@@ -78,6 +80,7 @@ describe('MoveForm', () => {
     host.remove();
     httpMock.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
   it('sends an exchange from the bank to the vault in minor units', async () => {
@@ -258,7 +261,7 @@ describe('MoveForm', () => {
       );
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(alertText()).toBe('That clashes with something already saved.');
+      expect(alertText()).toBe('Error: That clashes with something already saved.');
     });
     fixture.componentRef.setInput('listVersion', [BANK, VAULT]);
     await tick();
@@ -300,5 +303,14 @@ describe('MoveForm', () => {
     ]);
     const filled = await loader.getAllHarnesses(MatButtonHarness.with({ appearance: 'filled' }));
     expect(await Promise.all(filled.map((button) => button.getText()))).toEqual(['Move money']);
+  });
+
+  it('speaks only Ukrainian in uk mode, its field errors included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await create();
+    await submit();
+
+    expect(host.textContent).toContain('Введіть суму.');
+    expectNoEnglish(host, ['Bank', 'Vault', 'JPY']);
   });
 });

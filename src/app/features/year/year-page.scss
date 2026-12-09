@@ -1,34 +1,36 @@
 :host {
   display: grid;
-  gap: 1.5rem;
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: 1rem 0;
-  box-sizing: border-box;
-}
-
-@media (min-width: 40rem) {
-  :host {
-    padding-inline: 1rem;
-  }
-}
-
-section {
-  display: grid;
-  gap: 0.75rem;
-  min-width: 0;
+  gap: var(--space-5);
+  min-inline-size: 0;
 }
 
 h1,
-h2,
-h3,
 p {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-h3 {
-  font: var(--mat-sys-title-medium);
+.section-header {
+  margin-block-end: 0;
+}
+
+.year-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.table-box {
+  overflow-x: auto;
+}
+
+table {
+  min-inline-size: 36rem;
+}
+
+th[scope='row'] {
+  text-align: start;
+  vertical-align: top;
 }
 
 /* WCAG 2.5.8: a pointer target at least 24 px high. */
@@ -38,53 +40,21 @@ h3 {
   padding-block: 0.125rem;
 }
 
-.year-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.months {
-  display: grid;
-  gap: 0.75rem;
-  grid-template-columns: 1fr;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-@media (min-width: 48rem) {
-  .months {
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-  }
-}
-
-.months > li {
-  min-width: 0;
-}
-
-mat-card {
-  block-size: 100%;
-}
-
-.month {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.lines {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.num {
+  text-align: end;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .none {
   color: var(--color-text-muted);
 }
 
-.problem::before {
-  content: 'Error: ';
+tfoot th,
+tfoot td {
+  font-weight: 600;
+}
+
+.error-prefix {
   font-weight: 600;
 }

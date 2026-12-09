@@ -1,14 +1,13 @@
 <section class="page" aria-labelledby="unsettled-title">
-  <h1 id="unsettled-title">Cells to settle</h1>
-  <p class="intro">
-    These workbook cells could not be read as records. Make a record from a cell, or mark it as not
-    money.
-  </p>
+  <div>
+    <h1 id="unsettled-title">{{ m().title }}</h1>
+    <p class="intro">{{ m().intro }}</p>
+  </div>
 
   <mat-form-field class="filter">
-    <mat-label>Show</mat-label>
+    <mat-label>{{ m().show }}</mat-label>
     <select matNativeControl id="unsettled-status" [formField]="filter.status">
-      @for (status of statuses; track status.value) {
+      @for (status of statuses(); track status.value) {
         <option [value]="status.value">{{ status.name }}</option>
       }
     </select>
@@ -16,76 +15,91 @@
 
   <p class="undo-line" role="status">
     @if (dismissed(); as last) {
-      <span>{{ last.cell.sheet }} {{ last.cell.cell }} moved.</span>
-      <button matButton type="button" [disabled]="busyId() !== null" (click)="undo()">Undo</button>
+      <span>{{ m().moved(last.cell.sheet, last.cell.cell) }}</span>
+      <button matButton type="button" [disabled]="busyId() !== null" (click)="undo()">
+        {{ m().undo }}
+      </button>
     }
   </p>
 
   @if (failed()) {
-    <p role="alert">The cells could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().loadFailed }}</p>
   } @else if (!loaded()) {
-    <p>Loading…</p>
+    <p>{{ m().loading }}</p>
   } @else if (cells().length === 0) {
-    <p>No cells here.</p>
+    <p>{{ m().empty }}</p>
   } @else {
-    <ul class="cells" role="list">
-      @for (cell of cells(); track cell.id) {
-        <li class="cell">
-          <dl>
-            <div>
-              <dt>Workbook</dt>
-              <dd>{{ cell.file }}</dd>
-            </div>
-            <div>
-              <dt>Sheet and cell</dt>
-              <dd>{{ cell.sheet }} {{ cell.cell }}</dd>
-            </div>
-            <div>
-              <dt>What was seen</dt>
-              <dd>{{ cell.seen ?? 'nothing' }}</dd>
-            </div>
-            <div>
-              <dt>Question</dt>
-              <dd>{{ cell.question }}</dd>
-            </div>
-          </dl>
-          <div class="actions">
-            @switch (cell.status) {
-              @case ('open') {
-                <button
-                  matButton="outlined"
-                  type="button"
-                  [disabled]="busyId() === cell.id"
-                  (click)="setDismissed(cell, true)"
-                >
-                  Not money
-                </button>
-                <a matButton="filled" routerLink="/records/new" [queryParams]="{ cell: cell.id }"
-                  >Make a record</a
-                >
-              }
-              @case ('recorded') {
-                @if (cell.recordId !== null) {
-                  <a matButton [routerLink]="['/records', cell.recordId]">Open its record</a>
-                }
-              }
-              @case ('dismissed') {
-                <button
-                  matButton="outlined"
-                  type="button"
-                  [disabled]="busyId() === cell.id"
-                  (click)="setDismissed(cell, false)"
-                >
-                  It is money
-                </button>
-              }
-            }
-          </div>
-        </li>
-      }
-    </ul>
+    <div class="table-box">
+      <table class="data-table">
+        <caption class="visually-hidden">
+          {{
+            m().table
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ m().workbook }}</th>
+            <th scope="col">{{ m().sheetAndCell }}</th>
+            <th scope="col">{{ m().seen }}</th>
+            <th scope="col">{{ m().question }}</th>
+            <th scope="col">{{ m().actions }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (cell of cells(); track cell.id) {
+            <tr class="cell">
+              <td>{{ cell.file }}</td>
+              <td>{{ cell.sheet }} {{ cell.cell }}</td>
+              <td>{{ cell.seen ?? m().nothing }}</td>
+              <td>{{ cell.question }}</td>
+              <td>
+                <div class="actions">
+                  @switch (cell.status) {
+                    @case ('open') {
+                      <button
+                        matButton="outlined"
+                        type="button"
+                        [disabled]="busyId() === cell.id"
+                        (click)="setDismissed(cell, true)"
+                      >
+                        {{ m().notMoney }}
+                      </button>
+                      <a
+                        matButton="filled"
+                        routerLink="/records/new"
+                        [queryParams]="{ cell: cell.id }"
+                        >{{ m().makeRecord }}</a
+                      >
+                    }
+                    @case ('recorded') {
+                      @if (cell.recordId !== null) {
+                        <a matButton [routerLink]="['/records', cell.recordId]">{{
+                          m().openRecord
+                        }}</a>
+                      }
+                    }
+                    @case ('dismissed') {
+                      <button
+                        matButton="outlined"
+                        type="button"
+                        [disabled]="busyId() === cell.id"
+                        (click)="setDismissed(cell, false)"
+                      >
+                        {{ m().isMoney }}
+                      </button>
+                    }
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
     @if (listError(); as text) {
-      <p role="alert">{{ text }}</p>
+      <p role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
     }
     @if (hasMore()) {
       <button
@@ -95,7 +109,7 @@
         [disabled]="loadingMore()"
         (click)="showMore()"
       >
-        Show more
+        {{ m().showMore }}
       </button>
     }
   }

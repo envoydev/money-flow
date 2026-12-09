@@ -4,7 +4,8 @@
 
 .page {
   display: grid;
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
   max-inline-size: 48rem;
 }
 
@@ -58,7 +59,6 @@ mat-form-field {
   font: var(--mat-sys-body-medium);
 }
 
-.form-error::before {
-  content: 'Error: ';
+.error-prefix {
   font-weight: 600;
 }

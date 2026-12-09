@@ -56,7 +56,7 @@ const NOVEMBER = { start: '2026-11-16', end: '2026-12-15' };
 async function nameId(table: 'categories' | 'tags', userId: number, name: string): Promise<number> {
   const { rows } = await pool.query<{ id: number }>(
     `INSERT INTO ${table} (user_id, name) VALUES ($1, $2)
-     ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+     ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
     [userId, name],
   );
   return rows[0]!.id;
@@ -299,6 +299,51 @@ describe('GET /api/names', () => {
       ],
       labels: ['ZZ-food'],
     });
+  });
+});
+
+describe('GET /api/names labels', () => {
+  const day = '2026-11-20';
+
+  it('lists a label named like a category when a record outside it carries it', async () => {
+    await record(alice.id, {
+      day,
+      ...NOVEMBER,
+      amount: 1,
+      direction: 'spend',
+      block: 'ZZ-Car',
+      tags: ['ZZ-Car'],
+    });
+    await record(alice.id, {
+      day,
+      ...NOVEMBER,
+      amount: 1,
+      direction: 'spend',
+      block: 'daily',
+      tags: ['ZZ-Car'],
+    });
+
+    expect((await get('/api/names')).json().labels).toEqual(['ZZ-Car']);
+  });
+
+  it('lists a topic label on a daily record and hides the own-category and flag tags', async () => {
+    await record(alice.id, {
+      day,
+      ...NOVEMBER,
+      amount: 1,
+      direction: 'spend',
+      block: 'daily',
+      tags: ['daily', 'subscriptions', 'pot'],
+    });
+
+    expect((await get('/api/names')).json().labels).toEqual(['subscriptions']);
+  });
+
+  it('lists one sheet block for a category kept in its sheet spelling', async () => {
+    await record(alice.id, { day, ...NOVEMBER, amount: 1, direction: 'spend', block: 'Daily' });
+
+    const blocks: string[] = (await get('/api/names')).json().blocks;
+    expect(blocks.filter((name) => name.toLowerCase() === 'daily')).toEqual(['daily']);
   });
 });
 

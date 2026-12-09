@@ -7,37 +7,56 @@
   @if (selection.start(); as start) {
     <app-period-header [periods]="selection.periods()" [start]="start" path="/" />
 
-    <nav class="actions" aria-label="This period">
-      <a matButton="filled" routerLink="/records/new" [queryParams]="{ period: start }"
-        >Add a record</a
+    <app-sum-cards [cards]="summary()" [label]="m().summary" />
+
+    <nav class="actions" [attr.aria-label]="m().thisPeriod">
+      <a matButton="filled" routerLink="/records/new" [queryParams]="{ period: start }">{{
+        m().addRecord
+      }}</a>
+      <a
+        matButton="outlined"
+        [routerLink]="['/block', 'income']"
+        [queryParams]="{ period: start }"
+        >{{ m().income }}</a
       >
-      <a matButton="outlined" [routerLink]="['/block', 'income']" [queryParams]="{ period: start }"
-        >Income</a
-      >
-      <a matButton="outlined" routerLink="/expected" [queryParams]="{ period: start }">Expected</a>
+      <a matButton="outlined" routerLink="/expected" [queryParams]="{ period: start }">{{
+        m().expected
+      }}</a>
     </nav>
 
     <section aria-labelledby="blocks-title">
-      <h2 id="blocks-title">Blocks</h2>
+      <div class="section-header">
+        <h2 id="blocks-title">{{ m().categories }}</h2>
+      </div>
       @if (failed()) {
-        <p role="alert">This period could not be loaded. Reload the page to try again.</p>
+        <p role="alert">{{ m().loadFailed }}</p>
       } @else if (!loaded()) {
-        <p>Loading…</p>
+        <p>{{ m().loading }}</p>
       } @else if (blocks().length === 0) {
-        <p class="empty">No records in this period yet</p>
+        <p class="empty">{{ m().empty }}</p>
       } @else {
         <ul class="blocks" role="list">
           @for (block of blocks(); track block.key) {
-            <li class="block">
-              <a class="block-name" [routerLink]="block.link" [queryParams]="{ period: start }">{{
-                block.title
-              }}</a>
-              <span class="count">{{ block.records }} records</span>
-              <span class="sums">
-                @for (line of block.sums; track line) {
-                  <span>{{ line }}</span>
-                }
-              </span>
+            <li class="block card">
+              <div class="block-head">
+                <span class="icon-circle"><app-icon [icon]="block.icon" /></span>
+                <div>
+                  <a
+                    class="block-name"
+                    [routerLink]="block.link"
+                    [queryParams]="{ period: start }"
+                    >{{ block.title }}</a
+                  >
+                  <span class="count">{{ block.records }}</span>
+                </div>
+              </div>
+              @if (block.sums.length > 0) {
+                <span class="sums">
+                  @for (line of block.sums; track line) {
+                    <span>{{ line }}</span>
+                  }
+                </span>
+              }
             </li>
           }
         </ul>
@@ -46,7 +65,9 @@
 
     @if (balances().length > 0) {
       <section aria-labelledby="balances-title">
-        <h2 id="balances-title">Balances</h2>
+        <div class="section-header">
+          <h2 id="balances-title">{{ m().balances }}</h2>
+        </div>
         <ul class="balances" role="list">
           @for (balance of balances(); track balance.key) {
             <li>
@@ -61,23 +82,22 @@
 
     @if (check(); as checked) {
       <section aria-labelledby="check-title">
-        <h2 id="check-title">Workbook check</h2>
+        <div class="section-header">
+          <h2 id="check-title">{{ m().workbookCheck }}</h2>
+        </div>
         <p>
           <a class="check-link" routerLink="/check" [queryParams]="{ period: start }">{{
             checked.line
           }}</a>
         </p>
-        @if (checked.movedLate > 0) {
-          <p>
-            {{ checked.movedLate }} records dated after this sheet's end are shown in the period of
-            their date
-          </p>
+        @if (checked.movedLate) {
+          <p>{{ checked.movedLate }}</p>
         }
       </section>
     }
   } @else if (failed()) {
-    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().periodsFailed }}</p>
   } @else {
-    <p>Loading…</p>
+    <p>{{ m().loading }}</p>
   }
 </section>

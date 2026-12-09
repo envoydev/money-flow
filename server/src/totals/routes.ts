@@ -32,7 +32,15 @@ export const totalsPlugin = fp<TotalsPluginOptions>(
         const { user } = authOf(request);
         const year = Number(request.query.year);
         if (year < 1 || year > MAX_YEAR) {
-          throw new AppError(400, 'validation_failed', `year must be 1 to ${MAX_YEAR}.`);
+          throw new AppError(
+            400,
+            'validation_failed',
+            `year must be 1 to ${MAX_YEAR}.`,
+            'year_range',
+            {
+              max: MAX_YEAR,
+            },
+          );
         }
         return yearTotals(pool, user.id, year);
       },

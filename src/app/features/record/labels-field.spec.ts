@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { LabelsField } from './labels-field';
 
 describe('LabelsField', () => {
@@ -63,5 +65,30 @@ describe('LabelsField', () => {
       o.getAttribute('value'),
     );
     expect(options).toEqual(['ZZ-food', 'ZZ-rent']);
+  });
+
+  it('speaks only Ukrainian in uk mode, the duplicate error and remove names included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await render(['ZZ-food']);
+
+    await typeAndAdd('ZZ-food');
+
+    expect(root().querySelector('.field-error')?.textContent).toContain('ZZ-food');
+    expect(root().querySelector('.remove')?.getAttribute('aria-label')).toBe(
+      'Прибрати мітку ZZ-food',
+    );
+    expectNoEnglish(root(), ['ZZ-food']);
+    localStorage.clear();
+  });
+
+  it('shows an error already on screen in the language switched to', async () => {
+    await render(['ZZ-food']);
+    await typeAndAdd('ZZ-food');
+
+    TestBed.inject(I18n).setLang('uk');
+    await fixture.whenStable();
+
+    expect(root().querySelector('.field-error')?.textContent).toContain('вже');
+    localStorage.clear();
   });
 });

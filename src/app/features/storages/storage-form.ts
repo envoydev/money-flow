@@ -16,12 +16,20 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
-import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
-import { Currency, NewStorage, Storage, StorageKind } from '../../core/api/api-types';
+import { ApiProblem, asApiProblem, problemMessage, problemText } from '../../core/api/api-error';
+import {
+  Currency,
+  NewStorage,
+  STORAGE_KINDS,
+  Storage,
+  StorageKind,
+} from '../../core/api/api-types';
 import { focusFirstInvalid, revealStatus } from '../../core/focus';
 import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { amountErrorText, parseAmount } from '../../core/money';
-import { STORAGE_KIND_OPTIONS } from './storage-kinds';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
+import { STORAGES_MESSAGES } from './storages.messages';
 import { StoragesApi } from './storages-api';
 
 interface OpeningLine {
@@ -39,8 +47,6 @@ interface StorageFormModel {
 const MAX_NAME_LENGTH = 100;
 const MAX_OPENINGS = 10;
 const DEFAULT_CURRENCY = 'UAH';
-const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you add it again.';
-const ADDED_TEXT = 'Storage added.';
 
 function emptyModel(): StorageFormModel {
   return { name: '', kind: 'bank_account', openings: [] };
@@ -65,7 +71,13 @@ export class StorageForm {
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #injector = inject(Injector);
 
-  protected readonly kinds = STORAGE_KIND_OPTIONS;
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(STORAGES_MESSAGES);
+
+  protected readonly kinds = computed(() =>
+    STORAGE_KINDS.map((value) => ({ value, label: this.m().kinds[value] })),
+  );
   protected readonly maxOpenings = MAX_OPENINGS;
 
   readonly #model = signal<StorageFormModel>(emptyModel());
@@ -73,19 +85,23 @@ export class StorageForm {
   protected readonly form = form(this.#model, (path) => {
     validate(path.name, ({ value }) => {
       const name = value().trim();
-      if (!name) return { kind: 'name', message: 'Enter a name.' };
+      if (!name) return { kind: 'name', message: this.m().enterName };
       return name.length > MAX_NAME_LENGTH
-        ? { kind: 'name', message: `Keep the name to ${MAX_NAME_LENGTH} characters.` }
+        ? { kind: 'name', message: this.m().nameTooLong(MAX_NAME_LENGTH) }
         : undefined;
     });
     applyEach(path.openings, (line) => {
       validate(line.currency, ({ value }) =>
         this.#model().openings.filter((o) => o.currency === value()).length > 1
-          ? { kind: 'currency', message: 'This currency is listed twice.' }
+          ? { kind: 'currency', message: this.m().currencyTwice }
           : undefined,
       );
       validate(line.amount, ({ value, valueOf }) => {
-        const message = amountErrorText(value(), this.#exponentOf(valueOf(line.currency)));
+        const message = amountErrorText(
+          value(),
+          this.#exponentOf(valueOf(line.currency)),
+          this.#core(),
+        );
         return message === undefined ? undefined : { kind: 'amount', message };
       });
     });
@@ -107,8 +123,10 @@ export class StorageForm {
   protected readonly formError = computed(() => {
     const problem = this.#problem();
     if (!problem) return undefined;
-    if (problem.code === 'network') return CONNECTION_LOST_TEXT;
-    return problem.code === 'conflict' ? problem.message : problemText(problem.code);
+    if (problem.code === 'network') return this.m().lostOnAdd;
+    return problem.code === 'conflict'
+      ? problemMessage(problem, this.#core())
+      : problemText(problem.code, this.#core());
   });
 
   protected addOpening(): void {
@@ -141,7 +159,7 @@ export class StorageForm {
           this.created.emit(await this.#api.create(this.#newStorage()));
           this.#model.set(emptyModel());
           this.form().reset();
-          this.status.set(ADDED_TEXT);
+          this.status.set(this.m().added);
           revealStatus(this.#host.nativeElement, this.#injector);
         } catch (error) {
           const problem = asApiProblem(error);

@@ -4,40 +4,56 @@
 
 .page {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
 }
 
-h1 {
+h1,
+p {
   margin: 0;
 }
 
 .range {
-  margin: 0;
   color: var(--color-text-muted);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.section-header {
+  margin-block-end: var(--space-4);
 }
 
-.blocks,
-.balances {
-  display: grid;
-  gap: 0.5rem;
+ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
 .block {
   display: grid;
-  gap: 0.25rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-2);
-  background: var(--color-surface);
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+
+  div {
+    display: grid;
+    min-inline-size: 0;
+  }
 }
 
 .block-name {
@@ -47,19 +63,25 @@ h1 {
 
 .count {
   color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
 }
 
 .sums {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  gap: var(--space-1) var(--space-4);
   font-variant-numeric: tabular-nums;
+}
+
+.balances {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .balances li {
   display: grid;
   grid-template-columns: 7rem minmax(0, 1fr) auto;
-  gap: 0.5rem;
+  gap: var(--space-2);
   overflow-wrap: anywhere;
 }
 
@@ -70,12 +92,4 @@ h1 {
 .amount {
   font-variant-numeric: tabular-nums;
   text-align: end;
-}
-
-@media (min-width: 40rem) {
-  .block {
-    grid-template-columns: minmax(10rem, 1fr) 7rem minmax(0, 2fr);
-    align-items: center;
-    gap: 1rem;
-  }
 }

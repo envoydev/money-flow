@@ -5,6 +5,8 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { PeriodList } from '../../core/api/api-types';
 import { CURRENCIES, aBlock, aPeriod, aRecord } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { BlockPage } from './block-page';
 
 const LIST: PeriodList = {
@@ -27,11 +29,18 @@ describe('BlockPage', () => {
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
   const text = (): string => root().textContent.replace(/\s+/g, ' ');
+  const cards = (): string[] =>
+    [...root().querySelectorAll('.summary-card')].map((c) =>
+      [...c.children]
+        .map((part) => part.textContent.trim())
+        .join(' ')
+        .replace(/\s+/g, ' '),
+    );
   const getOne = (url: string) =>
     http.expectOne((req) => req.method === 'GET' && req.urlWithParams === url);
   const href = (name: string): string | null =>
     Array.from(root().querySelectorAll('a'))
-      .find((a) => a.textContent.trim() === name)
+      .find((a) => (a.getAttribute('aria-label') ?? a.textContent.trim()) === name)
       ?.getAttribute('href') ?? null;
 
   async function answer(url: string, body: unknown): Promise<void> {
@@ -86,7 +95,7 @@ describe('BlockPage', () => {
 
     expect(root().querySelector('h1')?.textContent.trim()).toBe('Income');
     expect(text()).toContain('November 2026');
-    expect(root().querySelectorAll('app-record-list li')).toHaveLength(1);
+    expect(root().querySelectorAll('app-record-list tbody tr')).toHaveLength(1);
   });
 
   it('opens the given period', async () => {
@@ -98,7 +107,7 @@ describe('BlockPage', () => {
   it('shows the sums of the blocks response, not of the loaded page', async () => {
     await open('/block/income');
 
-    expect(text()).toContain('Income 5 000.00 UAH');
+    expect(cards()).toEqual(['Income 5 000.00 UAH']);
     expect(text()).toContain('60 records');
   });
 
@@ -112,7 +121,7 @@ describe('BlockPage', () => {
     });
     await settle();
 
-    expect(root().querySelectorAll('app-record-list li')).toHaveLength(2);
+    expect(root().querySelectorAll('app-record-list tbody tr')).toHaveLength(2);
     expect(root().querySelector('button.show-more')).toBeNull();
   });
 
@@ -133,7 +142,7 @@ describe('BlockPage', () => {
     late.flush({ items: [aRecord({ id: 2 })], nextCursor: 'c2' });
     await settle();
 
-    expect(root().querySelectorAll('app-record-list li')).toHaveLength(1);
+    expect(root().querySelectorAll('app-record-list tbody tr')).toHaveLength(1);
     expect(root().querySelector('button.show-more')).toBeNull();
   });
 
@@ -158,6 +167,22 @@ describe('BlockPage', () => {
   it('keeps the block in the Previous link', async () => {
     await open('/block/income');
 
-    expect(href('Previous')).toBe('/block/income?period=2026-10-16');
+    expect(href('Previous period')).toBe('/block/income?period=2026-10-16');
+  });
+
+  it('shows the category icon beside its name', async () => {
+    await open('/block/income');
+
+    expect(root().querySelector('.section-header .icon-circle app-icon')).not.toBeNull();
+  });
+
+  it('speaks only Ukrainian in uk mode', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open('/block/income');
+
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Дохід');
+    expect(cards()).toEqual(['Дохід 5 000.00 UAH']);
+    expectNoEnglish(root());
+    localStorage.clear();
   });
 });

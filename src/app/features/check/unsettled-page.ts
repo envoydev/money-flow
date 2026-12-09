@@ -12,25 +12,24 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
-import { asApiProblem } from '../../core/api/api-error';
+import { type ApiProblem, asApiProblem, problemMessage } from '../../core/api/api-error';
 import type {
   CellStatus,
   UnsettledCell,
   UnsettledPage as CellPage,
 } from '../../core/api/api-types';
 import { WorkbookApi } from '../../core/api/workbook-api';
+import { CORE_MESSAGES } from '../../core/core.messages';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
+import { I18n } from '../../core/i18n/i18n';
+import { UNSETTLED_MESSAGES } from './unsettled.messages';
 
-const STATUS_NAMES: Readonly<Record<CellStatus, string>> = {
-  open: 'To settle',
-  recorded: 'Recorded',
-  dismissed: 'Not money',
-};
+const STATUSES: readonly CellStatus[] = ['open', 'recorded', 'dismissed'];
 
 interface Listed {
   readonly items: readonly UnsettledCell[];
   readonly cursor: string | null;
-  readonly error: string;
+  readonly problem: ApiProblem | undefined;
 }
 
 /** The last cell marked as not money, kept so the mark can be undone. */
@@ -49,11 +48,13 @@ interface Dismissed {
 })
 export class UnsettledPage {
   readonly #api = inject(WorkbookApi);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(UNSETTLED_MESSAGES);
 
-  protected readonly statuses = (Object.keys(STATUS_NAMES) as CellStatus[]).map((value) => ({
-    value,
-    name: STATUS_NAMES[value],
-  }));
+  protected readonly statuses = computed(() =>
+    STATUSES.map((value) => ({ value, name: this.m().statuses[value] })),
+  );
   readonly #filter = signal<{ status: CellStatus }>({ status: 'open' });
   protected readonly filter = form(this.#filter);
 
@@ -66,13 +67,16 @@ export class UnsettledPage {
     computation: (page) => ({
       items: page?.items ?? [],
       cursor: page?.nextCursor ?? null,
-      error: '',
+      problem: undefined,
     }),
   });
 
   protected readonly cells = computed(() => this.#listed().items);
   protected readonly hasMore = computed(() => this.#listed().cursor !== null);
-  protected readonly listError = computed(() => this.#listed().error);
+  protected readonly listError = computed(() => {
+    const problem = this.#listed().problem;
+    return problem === undefined ? '' : problemMessage(problem, this.#core());
+  });
   protected readonly loaded = computed(() => this.#first.hasValue());
   protected readonly failed = computed(() => this.#first.error() !== undefined);
   protected readonly loadingMore = signal(false);
@@ -93,10 +97,10 @@ export class UnsettledPage {
       this.#listed.update((listed) => ({
         items: [...listed.items, ...page.items],
         cursor: page.nextCursor,
-        error: '',
+        problem: undefined,
       }));
     } catch (error) {
-      this.#listed.update((listed) => ({ ...listed, error: asApiProblem(error).message }));
+      this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
     } finally {
       this.loadingMore.set(false);
     }
@@ -112,11 +116,11 @@ export class UnsettledPage {
       this.#listed.update((listed) => ({
         ...listed,
         items: listed.items.filter((item) => item.id !== cell.id),
-        error: '',
+        problem: undefined,
       }));
       this.dismissed.set({ cell, index: Math.max(index, 0) });
     } catch (error) {
-      this.#listed.update((listed) => ({ ...listed, error: asApiProblem(error).message }));
+      this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
     } finally {
       this.busyId.set(null);
     }
@@ -132,11 +136,11 @@ export class UnsettledPage {
       this.#listed.update((listed) => ({
         ...listed,
         items: [...listed.items.slice(0, last.index), last.cell, ...listed.items.slice(last.index)],
-        error: '',
+        problem: undefined,
       }));
       this.dismissed.set(undefined);
     } catch (error) {
-      this.#listed.update((listed) => ({ ...listed, error: asApiProblem(error).message }));
+      this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
     } finally {
       this.busyId.set(null);
     }

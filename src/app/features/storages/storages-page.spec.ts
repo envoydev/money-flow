@@ -3,11 +3,12 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { MatCardHarness } from '@angular/material/card/testing';
 import { By } from '@angular/platform-browser';
 import { problemText } from '../../core/api/api-error';
 import type { Storage } from '../../core/api/api-types';
 import { CURRENCIES, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { MoveForm } from './move-form';
 import { StorageForm } from './storage-form';
 import { StorageItem } from './storage-item';
@@ -68,7 +69,10 @@ describe('StoragesPage', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+  });
 
   it('lists each storage with its kind and a balance per currency', async () => {
     await load();
@@ -157,8 +161,8 @@ describe('StoragesPage', () => {
     expect(root().querySelectorAll('.storage-list > li')).toHaveLength(3);
     expect(fixture.debugElement.query(By.directive(MoveForm))?.componentInstance).toBe(moveForm);
     expect(fixture.debugElement.query(By.directive(StorageForm))).not.toBeNull();
-    expect(root().querySelector('.balances [role="alert"]')?.textContent).toBe(
-      'Could not refresh - these balances may be out of date.',
+    expect(root().querySelector('.balances [role="alert"]')?.textContent.trim()).toBe(
+      'Error: Could not refresh - these balances may be out of date.',
     );
     expect(
       Array.from(root().querySelectorAll('button')).some(
@@ -243,6 +247,19 @@ describe('StoragesPage', () => {
     expect(await retry.getAppearance()).toBe('outlined');
     (await retry.host()).dispatchEvent('click');
     await expectReload();
-    expect(await loader.getAllHarnesses(MatCardHarness)).toHaveLength(3);
+    expect(
+      root().querySelectorAll('.storage-list > li > app-storage-item article.card'),
+    ).toHaveLength(3);
+  });
+
+  it('speaks only Ukrainian in uk mode, the kinds included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await load();
+
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Сховища');
+    expect(root().querySelector('.storage-list > li')?.textContent).toContain(
+      'Банківський рахунок',
+    );
+    expectNoEnglish(root(), ['Home vault', 'Bank', 'Wallet', 'JPY']);
   });
 });

@@ -10,24 +10,80 @@ export type ErrorCode =
   | 'rate_limited'
   | 'internal';
 
+/** Why a request was refused; the web shows its own text for each, in the user's language. */
+export type Reason =
+  | 'request_invalid'
+  | 'not_a_day'
+  | 'cursor_invalid'
+  | 'limit_range'
+  | 'year_range'
+  | 'name_blank'
+  | 'name_too_long'
+  | 'category_reserved'
+  | 'label_reserved'
+  | 'too_many_labels'
+  | 'storage_needs_direction'
+  | 'storage_unknown'
+  | 'move_needs_difference'
+  | 'opening_duplicate'
+  | 'currency_unknown'
+  | 'storages_full'
+  | 'storage_name_taken'
+  | 'storage_in_use'
+  | 'cell_settled'
+  | 'cell_has_record'
+  | 'record_missing'
+  | 'storage_missing'
+  | 'cell_missing';
+
+/** Numbers only, so no user input travels in a refusal. */
+export type ReasonParams = Readonly<Record<string, number>>;
+
 export interface ErrorEnvelope {
-  readonly error: { readonly code: ErrorCode; readonly message: string };
+  readonly error: {
+    readonly code: ErrorCode;
+    readonly message: string;
+    readonly reason?: Reason;
+    readonly params?: ReasonParams;
+  };
 }
 
 export class AppError extends Error {
   readonly statusCode: number;
   readonly code: ErrorCode;
+  readonly reason: Reason | null;
+  readonly params: ReasonParams | undefined;
 
-  constructor(statusCode: number, code: ErrorCode, message: string) {
+  constructor(
+    statusCode: number,
+    code: ErrorCode,
+    message: string,
+    reason: Reason | null,
+    params?: ReasonParams,
+  ) {
     super(message);
     this.name = 'AppError';
     this.statusCode = statusCode;
     this.code = code;
+    this.reason = reason;
+    this.params = params;
   }
 }
 
-export function envelope(code: ErrorCode, message: string): ErrorEnvelope {
-  return { error: { code, message } };
+export function envelope(
+  code: ErrorCode,
+  message: string,
+  reason?: Reason | null,
+  params?: ReasonParams,
+): ErrorEnvelope {
+  return {
+    error: {
+      code,
+      message,
+      ...(reason ? { reason } : {}),
+      ...(reason && params ? { params } : {}),
+    },
+  };
 }
 
 const BY_STATUS: ReadonlyMap<number, { code: ErrorCode; message: string }> = new Map([

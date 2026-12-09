@@ -7,11 +7,3 @@ export const DIRECTIONS: readonly Direction[] = [
   'carry_over',
   'planned',
 ];
-
-export const DIRECTION_LABELS: Record<Direction, string> = {
-  spend: 'Spend',
-  income: 'Income',
-  transfer: 'Transfer',
-  carry_over: 'Carry-over',
-  planned: 'Planned',
-};

@@ -1,4 +1,7 @@
 import type pg from 'pg';
+import { inTransaction } from '../db/transaction.ts';
+import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
+import { hiddenTagSql } from '../periods/blocks.ts';
 
 export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
@@ -66,12 +69,11 @@ export interface RecordRow {
 const CATEGORY_NAME =
   '(SELECT c.name FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.category_id)';
 
-// The block's own name is left out of the labels: the import tags some records with it.
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction, label,
   storage_id, move_id, unsettled_cell_id, created_at,
   ${CATEGORY_NAME} AS category,
   ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
-         WHERE rt.record_id = records.id AND t.name IS DISTINCT FROM ${CATEGORY_NAME}
+         WHERE rt.record_id = records.id AND NOT ${hiddenTagSql('t.name', CATEGORY_NAME)}
          ORDER BY t.name) AS labels`;
 
 export function toRecord(row: RecordRow): MoneyRecord {
@@ -107,7 +109,7 @@ export async function listRecords(
         AND ($3::date IS NULL OR (period_start, id) < ($3::date, $4::bigint))
         AND ($5::date IS NULL OR period_start = $5::date)
         AND (NOT $6::boolean OR category_id IS NOT DISTINCT FROM
-              (SELECT c.id FROM categories AS c WHERE c.user_id = $1 AND c.name = $7::text))
+              (SELECT c.id FROM categories AS c WHERE c.user_id = $1 AND lower(c.name) = lower($7::text)))
         AND (NOT $6::boolean OR $7::text IS NULL OR category_id IS NOT NULL)
       ORDER BY period_start DESC, id DESC
       LIMIT $2`,
@@ -215,36 +217,28 @@ async function classify(
 ): Promise<void> {
   let categoryId: number | null = null;
   if (category !== null) {
-    await client.query(
-      'INSERT INTO categories (user_id, name) VALUES ($1, $2) ON CONFLICT (user_id, name) DO NOTHING',
-      [userId, category],
-    );
-    const found = await client.query<{ id: number }>(
-      'SELECT id FROM categories WHERE user_id = $1 AND name = $2',
-      [userId, category],
-    );
-    categoryId = found.rows[0]?.id ?? null;
+    const ids = await ensureCategories(client, userId, [category]);
+    categoryId = ids.get(foldName(category)) ?? null;
   }
   await client.query('UPDATE records SET category_id = $3 WHERE id = $1 AND user_id = $2', [
     recordId,
     userId,
     categoryId,
   ]);
-  await client.query('DELETE FROM record_tags WHERE record_id = $1 AND user_id = $2', [
-    recordId,
-    userId,
-  ]);
-  if (labels.length === 0) return;
+  // The flag and own-category tags are the sheets' own; only the user's labels are replaced.
   await client.query(
-    `INSERT INTO tags (user_id, name) SELECT $1, unnest($2::text[])
-     ON CONFLICT (user_id, name) DO NOTHING`,
-    [userId, labels],
+    `DELETE FROM record_tags AS rt USING tags AS t
+      WHERE rt.record_id = $1 AND rt.user_id = $2 AND t.user_id = rt.user_id AND t.id = rt.tag_id
+        AND NOT ${hiddenTagSql('t.name', '(SELECT c.name FROM categories AS c WHERE c.user_id = $2 AND c.id = $3)')}`,
+    [recordId, userId, categoryId],
   );
+  if (labels.length === 0) return;
+  const tagIds = await ensureTags(client, userId, labels);
   await client.query(
     `INSERT INTO record_tags (user_id, record_id, tag_id)
-     SELECT $1, $2, t.id FROM tags AS t WHERE t.user_id = $1 AND t.name = ANY($3::text[])
+     SELECT $1, $2, unnest($3::bigint[])
      ON CONFLICT DO NOTHING`,
-    [userId, recordId, labels],
+    [userId, recordId, [...tagIds.values()]],
   );
 }
 
@@ -256,24 +250,6 @@ async function readRecord(client: pg.PoolClient, userId: number, id: number): Pr
   const row = rows[0];
   if (!row) throw new Error('a record read in its own transaction is missing');
   return toRecord(row);
-}
-
-async function inTransaction<T>(
-  pool: pg.Pool,
-  work: (client: pg.PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
 }
 
 export type DeleteResult =

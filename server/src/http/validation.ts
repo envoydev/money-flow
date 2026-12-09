@@ -1,4 +1,10 @@
+import { isFlagTag } from '../periods/blocks.ts';
+import { AppError } from './errors.ts';
+
 export const MAX_AMOUNT = 999_999_999_999_999;
+export const MAX_NAME = 60;
+/** The list filter's word for 'no category'; never a category name. */
+export const NO_BLOCK = '-';
 export const ID_PATTERN = '^[1-9][0-9]{0,14}$';
 
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -25,4 +31,40 @@ export function pgErrorOf(error: unknown): PgError | undefined {
   const constraint =
     'constraint' in error && typeof error.constraint === 'string' ? error.constraint : undefined;
   return { code: error.code, constraint };
+}
+
+const NAME_SUBJECT = { category: 'A category', label: 'A label' } as const;
+
+export function parseName(value: string, kind: 'category' | 'label'): string {
+  const what = NAME_SUBJECT[kind];
+  const name = value.trim();
+  if (name.length === 0) {
+    throw new AppError(400, 'validation_failed', `${what} must not be blank.`, 'name_blank');
+  }
+  if (name.length > MAX_NAME) {
+    throw new AppError(
+      400,
+      'validation_failed',
+      `${what} must be at most ${MAX_NAME} characters.`,
+      'name_too_long',
+      { max: MAX_NAME },
+    );
+  }
+  if (kind === 'category' && name === NO_BLOCK) {
+    throw new AppError(
+      400,
+      'validation_failed',
+      `'${NO_BLOCK}' is kept for records with no category.`,
+      'category_reserved',
+    );
+  }
+  if (kind === 'label' && isFlagTag(name)) {
+    throw new AppError(
+      400,
+      'validation_failed',
+      `'${name}' is kept for the sheets' own flags.`,
+      'label_reserved',
+    );
+  }
+  return name;
 }

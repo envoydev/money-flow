@@ -1,7 +1,7 @@
 import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
-import { AppError } from '../http/errors.ts';
+import { AppError, type Reason, type ReasonParams } from '../http/errors.ts';
 import { ID_PATTERN, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import {
   createStorage,
@@ -85,18 +85,18 @@ const deleteSchema = { params: idParams } as const;
 
 function validName(raw: string): string {
   const name = raw.trim();
-  if (name.length < 1 || name.length > MAX_NAME) {
-    throw invalid(`name must be 1 to ${MAX_NAME} characters.`);
-  }
+  const message = `name must be 1 to ${MAX_NAME} characters.`;
+  if (name.length < 1) throw invalid('name_blank', message);
+  if (name.length > MAX_NAME) throw invalid('name_too_long', message, { max: MAX_NAME });
   return name;
 }
 
 function notFound(): AppError {
-  return new AppError(404, 'not_found', 'No such storage.');
+  return new AppError(404, 'not_found', 'No such storage.', 'storage_missing');
 }
 
-function invalid(message: string): AppError {
-  return new AppError(400, 'validation_failed', message);
+function invalid(reason: Reason, message: string, params?: ReasonParams): AppError {
+  return new AppError(400, 'validation_failed', message, reason, params);
 }
 
 export const storagesPlugin = fp<StoragesPluginOptions>(
@@ -114,7 +114,7 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
         const name = validName(request.body.name);
         const openings = request.body.openings ?? [];
         if (new Set(openings.map((o) => o.currency)).size !== openings.length) {
-          throw invalid('Each currency may have one opening amount.');
+          throw invalid('opening_duplicate', 'Each currency may have one opening amount.');
         }
         let result: Awaited<ReturnType<typeof createStorage>>;
         try {
@@ -122,12 +122,16 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
         } catch (error) {
           const pgError = pgErrorOf(error);
           if (pgError?.code === UNIQUE_VIOLATION) {
-            throw new AppError(409, 'conflict', NAME_TAKEN);
+            throw new AppError(409, 'conflict', NAME_TAKEN, 'storage_name_taken');
           }
-          if (pgError?.code === FOREIGN_KEY_VIOLATION) throw invalid('Unknown currency.');
+          if (pgError?.code === FOREIGN_KEY_VIOLATION)
+            throw invalid('currency_unknown', 'Unknown currency.');
           throw error;
         }
-        if (!result.ok) throw invalid(`You can keep at most ${MAX_STORAGES} storages.`);
+        if (!result.ok)
+          throw invalid('storages_full', `You can keep at most ${MAX_STORAGES} storages.`, {
+            max: MAX_STORAGES,
+          });
         request.log.info({ userId: user.id, storageId: result.storage.id }, 'storage created');
         return reply.code(201).send(result.storage);
       },
@@ -149,7 +153,7 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
           updated = await updateStorage(pool, user.id, id, change);
         } catch (error) {
           if (pgErrorOf(error)?.code === UNIQUE_VIOLATION) {
-            throw new AppError(409, 'conflict', NAME_TAKEN);
+            throw new AppError(409, 'conflict', NAME_TAKEN, 'storage_name_taken');
           }
           throw error;
         }
@@ -183,6 +187,7 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
               409,
               'conflict',
               'Records still use this storage. Delete them first.',
+              'storage_in_use',
             );
           }
           throw error;

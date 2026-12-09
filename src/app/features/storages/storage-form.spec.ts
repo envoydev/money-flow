@@ -7,6 +7,8 @@ import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
 import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import { Storage } from '../../core/api/api-types';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { StorageForm } from './storage-form';
 
 describe('StorageForm', () => {
@@ -93,6 +95,7 @@ describe('StorageForm', () => {
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     host.remove();
     httpMock.verify();
+    localStorage.clear();
   });
 
   const submitButton = () => button('Add storage');
@@ -110,7 +113,7 @@ describe('StorageForm', () => {
       );
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(alertText()).toBe('A storage with this name already exists.');
+      expect(alertText()).toBe('Error: A storage with this name already exists.');
     });
   }
 
@@ -315,5 +318,34 @@ describe('StorageForm', () => {
     expect(await loader.getAllHarnesses(MatCheckboxHarness)).toHaveLength(1);
     const filled = await loader.getAllHarnesses(MatButtonHarness.with({ appearance: 'filled' }));
     expect(await Promise.all(filled.map((button) => button.getText()))).toEqual(['Add storage']);
+  });
+
+  it('speaks only Ukrainian in uk mode, its field errors included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await create();
+    await click('Додати початкову суму');
+    await submit();
+
+    expect(text()).toContain('Введіть назву.');
+    expectNoEnglish(host, ['JPY']);
+  });
+
+  it('shows a taken name in Ukrainian, never the server text', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await create();
+    await type('storage-name', 'Bank');
+    await submit();
+    httpMock
+      .expectOne('/api/storages')
+      .flush(
+        { error: { code: 'conflict', reason: 'storage_name_taken', message: 'server words' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+
+    await vi.waitFor(async () => {
+      await tick();
+      expect(alertText()).toContain('Сховище з такою назвою вже є.');
+    });
+    expect(alertText()).not.toContain('server words');
   });
 });

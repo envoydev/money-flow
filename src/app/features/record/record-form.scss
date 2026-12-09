@@ -4,7 +4,7 @@
 
 .record-form {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   align-items: start;
 }
@@ -45,8 +45,20 @@ button {
   font: var(--mat-sys-body-medium);
 }
 
-.field-error::before,
-.form-error::before {
-  content: 'Error: ';
+.error-prefix {
   font-weight: 600;
+}
+
+.budget-hint {
+  display: grid;
+  gap: var(--space-1);
+
+  p {
+    margin: 0;
+    font: var(--mat-sys-body-medium);
+  }
+
+  &:empty {
+    display: none;
+  }
 }

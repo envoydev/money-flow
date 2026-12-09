@@ -1,6 +1,6 @@
 <div class="labels-field">
   @if (labels().length > 0) {
-    <ul class="chips" role="list" aria-label="Labels">
+    <ul class="chips" role="list" [attr.aria-label]="m().labels">
       @for (label of labels(); track label) {
         <li class="chip">
           <span>{{ label }}</span>
@@ -8,7 +8,7 @@
             matIconButton
             type="button"
             class="remove"
-            [attr.aria-label]="'Remove label ' + label"
+            [attr.aria-label]="m().remove(label)"
             (click)="remove(label)"
           >
             ×
@@ -19,7 +19,7 @@
   }
   <div class="add-row">
     <mat-form-field>
-      <mat-label>Add a label</mat-label>
+      <mat-label>{{ m().addALabel }}</mat-label>
       <input
         matInput
         type="text"
@@ -32,7 +32,7 @@
         (keydown)="onKeydown($event)"
       />
     </mat-form-field>
-    <button matButton="outlined" type="button" (click)="add()">Add label</button>
+    <button matButton="outlined" type="button" (click)="add()">{{ m().addLabel }}</button>
   </div>
   <datalist [id]="fieldId() + '-names'">
     @for (name of suggestions(); track name) {

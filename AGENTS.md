@@ -38,14 +38,18 @@ A personal money tracker for one household (at most 2 users). The Angular single
 ## Key files
 
 - `server/src/main.ts` - the entry point: config, pool, migrate under the advisory lock, then HTTPS listen; SIGTERM stops it.
-- `server/src/app.ts` - `buildApp`: the auth, currencies, records, storages, moves and totals plugins, `/api/health` and the static SPA serving.
+- `server/src/app.ts` - `buildApp`: the auth, currencies, records, storages, moves, totals, periods, workbook, names and budget plugins, `/api/health` and the static SPA serving.
 - `server/src/http/base.ts` - `createBaseApp`: the error envelope, JSON-only 16 KiB bodies, no Ajv coercion or stripping, security headers, log redaction.
 - `server/src/auth/` - scrypt password hashes, sessions (only SHA-256 token hashes are stored), the guard decorator and the XSRF check.
 - `server/src/records/` - the records repository (keyset paging, every query scoped to the session's user) and its routes.
+- `server/src/names/` - categories and labels, one per user in any case (`ensureCategories`, `ensureTags`, `POST /api/categories`, `POST /api/labels`); `server/src/budget/` - the month budget: plans per category, month and currency, and what was spent in the month's period (`GET /api/budget`, `PUT /api/budget/plans`).
 - `server/src/storages/`, `server/src/moves/`, `server/src/totals/` - storages with balances computed from records (rename, archive, and delete while no record names one), moves (two `transfer` legs in one transaction) and per-month totals per currency; `server/src/http/validation.ts` holds the shared day, amount and PostgreSQL-error helpers.
 - `server/src/sheets-import/` and `server/src/cli/sheets-import.ts` - reads the tools/sheets extraction (`extraction.ts`, amounts by string math) and loads it for one user in one transaction (`repository.ts`), replacing only rows linked to a source cell; `check.ts` and `cli/sheets-check.ts` compare an import with the extraction; `server/src/seed/seed.ts` runs both for the first user at start. A many-item daily or mandatory row whose items add up is split into one record per item (`tools/sheets/split_items.py`).
-- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages, 0005 storage archive, 0006 source cell items, 0007 sheet periods (`period_for`), 0008 workbook check (total verdicts and unsettled cells).
+- `server/migrations/` - the live schema, ordered SQL with a down file each: 0001 ledger, 0002 auth, 0003 currencies, 0004 storages, 0005 storage archive, 0006 source cell items, 0007 sheet periods (`period_for`), 0008 workbook check (total verdicts and unsettled cells), 0009 case-insensitive names, 0010 category plans.
 - `src/app/core/api/` - the API types and `toApiProblem`; `src/app/core/auth/` - session state, guards and the 401 interceptor.
+- `src/app/core/i18n/` - the `translations({ en, uk })` tables and the `I18n` service (the language signal, kept in localStorage `money-flow.lang`, and `<html lang>`); `I18nTitleStrategy` translates the page titles. Each feature keeps its texts in a `*.messages.ts`; the shared ones are in `src/app/core/core.messages.ts`.
+- `src/styles.scss` - the Material theme (palette in `src/app/theme/_palette.scss`), the design tokens (`--space-*`, `--color-*`) and the shared CSS classes (card, summary-card, section-header, data-table, icon-circle, danger); `src/app/core/theme/` - the light, dark or system theme, kept in `money-flow.theme`.
+- `src/app/features/budget/` - the month budget page (`/budget`); `src/app/features/names/` - create categories and labels (`/categories`).
 - `compose.db.yaml` (PostgreSQL only, owns the volume and the internal network `money-flow-db`), `compose.yaml` (the app only, joins that network), `Dockerfile`, `docker/` - the home stack. `docker/postgres/entrypoint.sh` exports the superuser password from the `database_env` secret before the image's entrypoint.
 
 ## Key patterns
@@ -53,8 +57,11 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - Angular never talks to PostgreSQL; every read and write goes through the API under `/api`.
 - Every records statement carries `user_id` from the session, never from input; another user's record answers 404, the same as a missing one.
 - A schema change is a new numbered migration with a down file; never edit an applied one.
+- A refusal carries a stable `reason` (and number-only `params`) beside `code` and `message` (`server/src/http/errors.ts:Reason`); the web shows its own text for each reason, so never show the server's `message`.
 - Money is an integer count of minor units (`amount_minor`, BIGINT); parse and format it with string math, never floats.
 - XSRF uses Angular's default names, the `XSRF-TOKEN` cookie and the `X-XSRF-TOKEN` header; leave HttpClient's XSRF defaults on.
+- Every UI text is in a `translations({ en, uk })` table, read through `inject(I18n).text(TABLE)`; the `uk` table must have the same keys (the compiler checks it). Never put English text straight into a template.
+- A one-column page grid sets `grid-template-columns: minmax(0, 1fr)`, so a wide table scrolls in its own box and does not widen the page on a phone.
 
 ## Private data
 
@@ -66,5 +73,6 @@ A personal money tracker for one household (at most 2 users). The Angular single
 
 - Server specs run against a real PostgreSQL: the global setup drops and re-creates `money_flow_test` and refuses any database not named `*_test` on localhost port 55432. Route specs use Fastify `inject`.
 - Web specs run in jsdom with `HttpTestingController`; no Router or service mocks for the guards.
+- A Ukrainian spec checks the rendered view with `expectNoEnglish` from `src/testing/no-english.ts`.
 - No E2E runner: login, add, delete and the layout at 375px and 1280px are checked by hand in Chrome against a running server.
 - `tools/sheets` tests build synthetic workbooks with `ZZ-` labels in `tests/fixtures.py`; they never read `docs/sheets`.

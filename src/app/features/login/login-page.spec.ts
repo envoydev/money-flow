@@ -7,7 +7,9 @@ import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { MatInputHarness } from '@angular/material/input/testing';
 import { Router, provideRouter } from '@angular/router';
+import { expectNoEnglish } from '../../../testing/no-english';
 import { problemText } from '../../core/api/api-error';
+import { I18n } from '../../core/i18n/i18n';
 import { LoginPage } from './login-page';
 
 const LOGIN_URL = '/api/auth/login';
@@ -233,5 +235,27 @@ describe('LoginPage', () => {
     ]);
     const logIn = await loader.getHarness(MatButtonHarness.with({ text: 'Log in' }));
     expect(await logIn.getAppearance()).toBe('filled');
+  });
+
+  it('speaks only Ukrainian in uk mode, the empty-submit alert and a refusal included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open('/login?expired=1');
+    await submit();
+
+    expect(alertText()).toContain('Введіть імʼя користувача й пароль.');
+    expectNoEnglish(host);
+
+    await type('Імʼя користувача', 'anna');
+    await type('Пароль', 'secret');
+    await submit();
+    httpMock
+      .expectOne(LOGIN_URL)
+      .flush(
+        { error: { code: 'invalid_credentials', message: 'x' } },
+        { status: 401, statusText: 'Unauthorized' },
+      );
+    await settled(() => expect(alertText()).toContain('Неправильне імʼя користувача або пароль.'));
+    expectNoEnglish(host);
+    localStorage.clear();
   });
 });

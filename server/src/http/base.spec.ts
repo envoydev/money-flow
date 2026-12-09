@@ -46,10 +46,13 @@ function withEchoRoutes(instance: FastifyInstance): void {
     throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
   });
   instance.get('/api/forbidden', async () => {
-    throw new AppError(403, 'csrf_failed', 'The request could not be verified.');
+    throw new AppError(403, 'csrf_failed', 'The request could not be verified.', null);
   });
   instance.get('/api/clash', async () => {
-    throw new AppError(409, 'conflict', 'x');
+    throw new AppError(409, 'conflict', 'x', null);
+  });
+  instance.get('/api/full', async () => {
+    throw new AppError(400, 'validation_failed', 'At most 20.', 'too_many_labels', { max: 20 });
   });
   instance.get('/api/plain-clash', async () => {
     throw Object.assign(new Error('Conflict'), { statusCode: 409 });
@@ -176,6 +179,29 @@ describe('createBaseApp', () => {
     const res = await (await build(withEchoRoutes)).inject({ method: 'GET', url: '/api/clash' });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: { code: 'conflict', message: 'x' } });
+  });
+
+  it('sends an AppError reason and its params', async () => {
+    const res = await (await build(withEchoRoutes)).inject({ method: 'GET', url: '/api/full' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: {
+        code: 'validation_failed',
+        message: 'At most 20.',
+        reason: 'too_many_labels',
+        params: { max: 20 },
+      },
+    });
+  });
+
+  it('sends request_invalid for a body the schema refuses', async () => {
+    const res = await (
+      await build(withEchoRoutes)
+    ).inject({ method: 'POST', url: '/api/strict', payload: { amount: 'x' } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: { code: 'validation_failed', message: expect.any(String), reason: 'request_invalid' },
+    });
   });
 
   it('maps a plain 409 to conflict', async () => {

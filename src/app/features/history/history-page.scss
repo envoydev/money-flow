@@ -4,7 +4,8 @@
 
 .page {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
 }
 
 h1,
@@ -12,8 +13,22 @@ p {
   margin: 0;
 }
 
+.section-header {
+  margin-block-end: 0;
+}
+
 .intro {
   color: var(--color-text-muted);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+
+  .filter {
+    flex: 0 1 18rem;
+  }
 }
 
 .show-more {

@@ -59,7 +59,7 @@ function loginRateKey(request: FastifyRequest): string {
 }
 
 function invalidCredentials(): AppError {
-  return new AppError(401, 'invalid_credentials', 'The username or password is wrong.');
+  return new AppError(401, 'invalid_credentials', 'The username or password is wrong.', null);
 }
 
 export const authPlugin = fp<AuthPluginOptions>(

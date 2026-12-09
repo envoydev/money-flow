@@ -1,6 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { SettingsPage } from './settings-page';
 
 describe('SettingsPage', () => {
@@ -45,7 +47,10 @@ describe('SettingsPage', () => {
     await settle();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+  });
 
   it('loads the start day into a select of days 1 to 28', () => {
     expect(select().value).toBe('16');
@@ -82,5 +87,22 @@ describe('SettingsPage', () => {
       fixture.detectChanges();
       expect(root().querySelector('[role="alert"]')?.textContent).toContain('ZZ-bad day');
     });
+  });
+
+  it('speaks only Ukrainian in uk mode, the saved line included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await settle();
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Налаштування');
+    expectNoEnglish(root());
+
+    await choose('1');
+    await submit();
+    http.expectOne('/api/settings').flush({ periodStartDay: 1, recordsMoved: 3 });
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(status()).toBe('Збережено. Записів перенесено в новий період: 3.');
+    });
+    expectNoEnglish(root());
   });
 });

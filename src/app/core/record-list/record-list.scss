@@ -2,48 +2,47 @@
   display: block;
 }
 
-.records {
-  display: grid;
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.table-box {
+  max-inline-size: 100%;
+  overflow-x: auto;
 }
 
-.record {
-  display: grid;
-  gap: 0.5rem;
-  min-height: 3rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-2);
-  background: var(--color-surface);
-  color: inherit;
-  text-decoration: none;
+.data-table {
+  min-inline-size: 40rem;
+}
+
+td {
+  vertical-align: top;
   overflow-wrap: anywhere;
+}
 
-  &:hover {
-    border-color: var(--color-text-muted);
-  }
+.when {
+  display: inline-block;
+  min-block-size: 1.5rem;
+  white-space: nowrap;
+}
 
-  &:focus-visible {
-    outline: 2px solid var(--mat-sys-primary);
-    outline-offset: 2px;
-  }
+.amount,
+.amount-head {
+  text-align: end;
 }
 
 .amount {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.direction {
-  display: grid;
-  min-width: 0;
+.label,
+.chips,
+.storage,
+.period,
+.not-paid {
+  display: block;
 }
 
-.when-cell {
-  display: grid;
+.chips {
+  margin-block-start: var(--space-1);
 }
 
 .storage,
@@ -57,32 +56,8 @@
   font-style: italic;
 }
 
-.text {
-  display: grid;
-  gap: 0.25rem;
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.chip {
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font: var(--mat-sys-label-medium);
-}
-
-@media (min-width: 40rem) {
-  .record {
-    grid-template-columns: 7rem 9rem 9rem minmax(0, 1fr);
-    align-items: center;
-    gap: 1rem;
-  }
-
-  .amount {
-    text-align: end;
-  }
+  gap: var(--space-1);
 }

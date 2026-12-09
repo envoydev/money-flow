@@ -5,8 +5,11 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { PeriodList } from '../../core/api/api-types';
+import { BudgetApi, type Budget } from '../../core/api/budget-api';
 import { CURRENCIES, aCell, aPeriod, aRecord, aUser } from '../../../testing/api-fixtures';
 import { Session } from '../../core/auth/session';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { I18n } from '../../core/i18n/i18n';
 import { RecordPage } from './record-page';
 
 @Component({ template: '' })
@@ -20,6 +23,13 @@ const LIST: PeriodList = {
   current: { start: '2026-11-16', end: '2026-12-15' },
 };
 const NAMES = { blocks: ['ZZ-daily', 'ZZ-rent'], labels: ['ZZ-food'] };
+const NO_BUDGET: Budget = {
+  month: '2026-11',
+  period: { start: '2026-11-16', end: '2026-12-15' },
+  lines: [],
+};
+/** The form's budget hint has its own spec; this page's specs answer it with no lines at once. */
+const budgetApi: Pick<BudgetApi, 'forDay'> = { forDay: () => Promise.resolve(NO_BUDGET) };
 
 describe('RecordPage', () => {
   let harness: RouterTestingHarness;
@@ -91,6 +101,7 @@ describe('RecordPage', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: BudgetApi, useValue: budgetApi },
         provideRouter([
           { path: 'records/new', component: RecordPage },
           { path: 'records/:id', component: RecordPage },
@@ -106,6 +117,7 @@ describe('RecordPage', () => {
   afterEach(() => {
     http.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
   describe('a new record', () => {
@@ -182,6 +194,16 @@ describe('RecordPage', () => {
 
       expect(field<HTMLInputElement>('record-amount').value).toBe('');
       expect(field<HTMLInputElement>('record-date').value).toBe('2026-12-07');
+    });
+
+    it('speaks only Ukrainian in uk mode', async () => {
+      TestBed.inject(I18n).setLang('uk');
+      await open('/records/new?cell=4');
+      await answer('/api/unsettled/4', aCell({ id: 4, seen: null }));
+      await settle();
+
+      expect(root().querySelector('h1')?.textContent.trim()).toBe('Записати клітинку таблиці');
+      expectNoEnglish(root(), ['ZZ-november.xlsx', 'ZZ-sheet', 'ZZ-question', 'JPY']);
     });
   });
 
@@ -263,6 +285,25 @@ describe('RecordPage', () => {
       await settle();
 
       expect(root().textContent).toContain('Delete this move (both sides)?');
+    });
+
+    it('shows the facts as a card and Delete as a danger button', async () => {
+      await openRecord();
+
+      expect(root().querySelector('dl.facts.card')).not.toBeNull();
+      expect(button('Delete')?.classList).toContain('danger');
+    });
+
+    it('speaks only Ukrainian in uk mode, the delete confirm included', async () => {
+      TestBed.inject(I18n).setLang('uk');
+      await openRecord();
+
+      expect(root().querySelector('h1')?.textContent.trim()).toBe('Запис');
+      expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food']);
+      button('Видалити')?.click();
+      await settle();
+      expect(root().textContent).toContain('Видалити цей запис?');
+      expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food']);
     });
   });
 });

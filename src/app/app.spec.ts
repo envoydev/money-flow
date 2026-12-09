@@ -5,6 +5,8 @@ import { Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PeriodList } from './core/api/api-types';
 import { CURRENCIES, aPeriod } from '../testing/api-fixtures';
+import { expectNoEnglish } from '../testing/no-english';
+import { I18n } from './core/i18n/i18n';
 import { App } from './app';
 import { appConfig } from './app.config';
 
@@ -199,10 +201,25 @@ describe('App', () => {
       'Expected',
       'History',
       'Add',
+      'Budget',
+      'Categories',
       'Check',
       'Year',
       'Storages',
       'Settings',
+    ]);
+    expect(navAnchors().map((a) => a.getAttribute('href'))).toEqual([
+      '/',
+      '/block/income',
+      '/expected',
+      '/history',
+      '/records/new',
+      '/budget',
+      '/categories',
+      '/check',
+      '/year',
+      '/storages',
+      '/settings',
     ]);
     expect(root().querySelector('nav.main-nav a[aria-current="page"]')?.textContent.trim()).toBe(
       'Period',
@@ -219,6 +236,49 @@ describe('App', () => {
     fixture.detectChanges();
     expect(router.url).toBe('/storages');
     expect(root().querySelector('h1')?.textContent).toContain('Storages');
+  });
+
+  it('opens and closes the nav from the Menu button, and closes it on a navigation', async () => {
+    const router = await openSignedIn('/');
+    const menu = buttonNamed('Menu');
+    const nav = root().querySelector<HTMLElement>('nav.main-nav');
+    expect(menu.getAttribute('aria-controls')).toBe(nav?.id);
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    expect(nav?.hidden).toBe(true);
+
+    menu.click();
+    fixture.detectChanges();
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    expect(nav?.hidden).toBe(false);
+
+    void router.navigateByUrl('/settings');
+    await flushPageLoads({ '/api/settings': { periodStartDay: 16 } });
+    await settle();
+    fixture.detectChanges();
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    expect(nav?.hidden).toBe(true);
+  });
+
+  it('shows the brand, the theme toggle and the language switch in the header', async () => {
+    await openSignedIn('/');
+
+    const header = root().querySelector('header');
+    expect(header?.textContent).toContain('MoneyFlow');
+    expect(header?.querySelector('app-theme-toggle') ?? null).not.toBeNull();
+    expect(header?.querySelector('app-language-switch') ?? null).not.toBeNull();
+  });
+
+  it('speaks only Ukrainian in the header and the sidebar in uk mode', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await openSignedIn('/');
+
+    expect(navLinks()).toContain('Бюджет');
+    for (const part of ['header', 'aside']) {
+      const element = root().querySelector<HTMLElement>(part);
+      expect(element).not.toBeNull();
+      expectNoEnglish(element!, ['Ada Lovelace']);
+    }
+    localStorage.clear();
   });
 
   it('sends X-XSRF-TOKEN on a POST through the appConfig HttpClient and none on a GET', () => {

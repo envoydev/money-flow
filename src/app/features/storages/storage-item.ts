@@ -14,11 +14,13 @@ import {
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
-import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
+import { ApiProblem, asApiProblem, problemMessage, problemText } from '../../core/api/api-error';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
+import { STORAGES_MESSAGES } from './storages.messages';
 import { focusFirstInvalid } from '../../core/focus';
 import { StoragesApi } from './storages-api';
 
@@ -33,13 +35,10 @@ export interface StorageRow {
 type Mode = 'view' | 'renaming' | 'confirming';
 
 const MAX_NAME_LENGTH = 100;
-const CONNECTION_LOST_TEXT = 'Connection lost - check the list before you try again.';
-const DELETE_REFUSED_TEXT =
-  'Records still use this storage. Archive it to hide it and keep its history.';
 
 @Component({
   selector: 'app-storage-item',
-  imports: [FormField, MatButtonModule, MatCardModule, MatFormFieldModule, MatInputModule],
+  imports: [FormField, MatButtonModule, MatFormFieldModule, MatInputModule],
   providers: [provideFormFieldDefaults()],
   templateUrl: './storage-item.html',
   styleUrl: './storage-item.scss',
@@ -55,6 +54,9 @@ export class StorageItem {
   readonly #api = inject(StoragesApi);
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(STORAGES_MESSAGES);
 
   protected readonly mode = signal<Mode>('view');
   protected readonly busy = signal(false);
@@ -71,9 +73,9 @@ export class StorageItem {
   protected readonly form = form(this.#model, (path) => {
     validate(path.name, ({ value }) => {
       const name = value().trim();
-      if (!name) return { kind: 'name', message: 'Enter a name.' };
+      if (!name) return { kind: 'name', message: this.m().enterName };
       return name.length > MAX_NAME_LENGTH
-        ? { kind: 'name', message: `Keep the name to ${MAX_NAME_LENGTH} characters.` }
+        ? { kind: 'name', message: this.m().nameTooLong(MAX_NAME_LENGTH) }
         : undefined;
     });
   });
@@ -100,9 +102,9 @@ export class StorageItem {
   protected readonly problemText = computed(() => {
     const problem = this.#problem();
     if (!problem) return undefined;
-    if (problem.code === 'network') return CONNECTION_LOST_TEXT;
-    if (problem.code !== 'conflict') return problemText(problem.code);
-    return this.#refusedDelete() ? DELETE_REFUSED_TEXT : problem.message;
+    if (problem.code === 'network') return this.m().lostOnChange;
+    if (problem.code !== 'conflict') return problemText(problem.code, this.#core());
+    return this.#refusedDelete() ? this.m().deleteRefused : problemMessage(problem, this.#core());
   });
 
   protected startRename(): void {
@@ -138,8 +140,8 @@ export class StorageItem {
       action: async () => {
         const done = await this.#run(() => this.#api.rename(this.storage().id, this.#model().name));
         if (done) {
-          this.status.set('Storage renamed.');
-          this.changed.emit('Storage renamed.');
+          this.status.set(this.m().renamed);
+          this.changed.emit(this.m().renamed);
           this.#focusAfterRender(() => this.renameButton()?.nativeElement);
         }
         return undefined;
@@ -153,14 +155,14 @@ export class StorageItem {
     this.status.set('');
     const archived = !this.storage().archived;
     const done = await this.#run(() => this.#api.setArchived(this.storage().id, archived));
-    if (done) this.listChanged.emit(archived ? 'Storage archived.' : 'Storage restored.');
+    if (done) this.listChanged.emit(archived ? this.m().archivedNotice : this.m().restored);
   }
 
   protected async onDelete(): Promise<void> {
     if (this.busy()) return;
     const done = await this.#run(() => this.#api.remove(this.storage().id));
     if (done) {
-      this.listChanged.emit('Storage deleted.');
+      this.listChanged.emit(this.m().deleted);
       return;
     }
     this.#refusedDelete.set(true);

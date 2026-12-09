@@ -2,19 +2,38 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { aRecord, aUser, CURRENCIES } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import type { Budget } from '../../core/api/budget-api';
 import { Session } from '../../core/auth/session';
+import { I18n } from '../../core/i18n/i18n';
 import { RecordDraft, RecordDraftStore } from './record-draft';
 import { RecordForm, type RecordStart } from './record-form';
 
 const RECORDS_URL = '/api/records';
 const START: RecordStart = { occurredOn: '2026-12-07', block: 'ZZ-daily', amount: '' };
+const NO_BUDGET: Budget = {
+  month: '2026-11',
+  period: { start: '2026-11-16', end: '2026-12-15' },
+  lines: [],
+};
+const BUDGET: Budget = {
+  ...NO_BUDGET,
+  lines: [
+    { category: 'ZZ-daily', currency: 'UAH', plannedMinor: 50000, spentMinor: 15000 },
+    { category: 'ZZ-rent', currency: 'UAH', plannedMinor: null, spentMinor: 15000 },
+  ],
+};
 
 describe('RecordForm', () => {
   let fixture: ComponentFixture<RecordForm>;
   let httpMock: HttpTestingController;
   let host: HTMLElement;
 
-  async function create(start: RecordStart = START, cell: number | null = null): Promise<void> {
+  async function create(
+    start: RecordStart = START,
+    cell: number | null = null,
+    budget: Budget | 'fail' = NO_BUDGET,
+  ): Promise<void> {
     fixture = TestBed.createComponent(RecordForm);
     fixture.componentRef.setInput(
       'currencies',
@@ -25,8 +44,29 @@ describe('RecordForm', () => {
     fixture.componentRef.setInput('blockNames', ['ZZ-daily', 'ZZ-rent']);
     host = fixture.nativeElement;
     document.body.appendChild(host);
+    fixture.detectChanges();
+    await answerBudget(budget);
     await tick();
   }
+
+  async function answerBudget(budget: Budget | 'fail', day?: string): Promise<void> {
+    const request = await vi.waitFor(() => {
+      TestBed.tick();
+      return httpMock.expectOne(
+        (req) => req.url === '/api/budget' && (day === undefined || req.params.get('day') === day),
+      );
+    });
+    if (budget === 'fail') {
+      request.flush(
+        { error: { code: 'internal', message: 'x' } },
+        { status: 500, statusText: 'Server Error' },
+      );
+    } else {
+      request.flush(budget);
+    }
+  }
+
+  const hint = () => host.querySelector('#record-budget-hint')?.textContent.trim() ?? '';
 
   function control<T extends HTMLElement>(label: string): T {
     const labels = Array.from(host.querySelectorAll('label'));
@@ -92,7 +132,7 @@ describe('RecordForm', () => {
     await create({ occurredOn: '2026-11-16', block: 'ZZ-rent', amount: '12.50' });
 
     expect(control<HTMLInputElement>('Date').value).toBe('2026-11-16');
-    expect(control<HTMLInputElement>('Block').value).toBe('ZZ-rent');
+    expect(control<HTMLInputElement>('Category').value).toBe('ZZ-rent');
     expect(control<HTMLInputElement>('Amount').value).toBe('12.50');
     expect(control<HTMLSelectElement>('Currency').value).toBe('UAH');
     expect(control<HTMLSelectElement>('Direction').value).toBe('spend');
@@ -146,7 +186,7 @@ describe('RecordForm', () => {
     await submit();
 
     httpMock.expectNone(RECORDS_URL);
-    expect(host.querySelector('#record-block-error')?.textContent).toContain('not a block name');
+    expect(host.querySelector('#record-block-error')?.textContent).toContain('not a category name');
   });
 
   it('moves focus to the amount after an empty submit', async () => {
@@ -169,8 +209,66 @@ describe('RecordForm', () => {
     );
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(alertText()).toBe('This sheet cell is already settled.');
+      expect(alertText()).toBe('Error: This sheet cell is already settled.');
     });
+  });
+
+  describe("the category's budget", () => {
+    it('shows planned, spent and left for the typed category, ignoring case', async () => {
+      await create(START, null, BUDGET);
+
+      expect(hint()).toBe('Planned 500.00 UAH · spent 150.00 · left 350.00');
+      expect(
+        host
+          .querySelector('#record-budget-hint [role="progressbar"]')
+          ?.getAttribute('aria-valuenow'),
+      ).toBe('30');
+      expect(control('Category').getAttribute('aria-describedby')).toContain('record-budget-hint');
+
+      await type('Category', 'zz-rent');
+      expect(hint()).toBe('No plan for this category; spent 150.00 UAH.');
+      await type('Category', 'ZZ-new');
+      expect(hint()).toBe('');
+      httpMock.expectNone((req) => req.url === '/api/budget');
+    });
+
+    it('reads the budget again only when the day changes', async () => {
+      await create(START, null, BUDGET);
+      const date = control<HTMLInputElement>('Date');
+      date.value = '2026-12-20';
+      date.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      await answerBudget({ ...BUDGET, month: '2026-12', lines: [] }, '2026-12-20');
+      await tick();
+      expect(hint()).toBe('');
+    });
+
+    it('shows nothing for an income', async () => {
+      await create(START, null, BUDGET);
+      await type('Direction', 'income');
+
+      expect(hint()).toBe('');
+    });
+
+    it('still saves when the budget cannot be read', async () => {
+      await create({ ...START, amount: '5' }, null, 'fail');
+      expect(hint()).toBe('');
+      await submit();
+
+      httpMock.expectOne(RECORDS_URL).flush(aRecord(), { status: 201, statusText: 'Created' });
+    });
+  });
+
+  it('speaks only Ukrainian in uk mode, a required error included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await create(START, null, BUDGET);
+    await submit();
+
+    expect(host.textContent).toContain('Заплановано 500.00 UAH');
+    expectNoEnglish(host, ['ZZ-daily', 'ZZ-rent']);
+    httpMock.expectNone(RECORDS_URL);
+    localStorage.clear();
   });
 
   describe('the draft kept when the session ends', () => {
@@ -191,7 +289,7 @@ describe('RecordForm', () => {
       await create();
 
       expect(control<HTMLInputElement>('Amount').value).toBe('42.50');
-      expect(control<HTMLInputElement>('Block').value).toBe('ZZ-income');
+      expect(control<HTMLInputElement>('Category').value).toBe('ZZ-income');
       expect(host.textContent).toContain('ZZ-work');
     });
 
@@ -208,7 +306,7 @@ describe('RecordForm', () => {
 
       await submit();
       failWith('validation_failed', 400);
-      await vi.waitFor(() => expect(alertText()).toBe('x'));
+      await vi.waitFor(() => expect(alertText()).toBe('Error: x'));
       expect(store().take(7)).toBeUndefined();
     });
 

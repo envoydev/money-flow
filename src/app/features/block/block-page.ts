@@ -7,11 +7,17 @@ import { map } from 'rxjs';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { NO_BLOCK } from '../../core/api/records-query';
 import { injectMoneyNames } from '../../core/api/reference-api';
-import { blockTitle, sumLines } from '../../core/period/period';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { I18n } from '../../core/i18n/i18n';
+import { Icon } from '../../core/icon/icon';
+import { categoryIcon } from '../../core/icon/icons';
+import { blockTitle, sumCards } from '../../core/period/period';
 import { PeriodHeader } from '../../core/period/period-header';
+import { SumCards } from '../../core/period/sum-cards';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { RecordList } from '../../core/record-list/record-list';
 import { injectRecordPages } from '../../core/record-list/record-pages';
+import { BLOCK_MESSAGES } from './block.messages';
 
 function noticeOf(state: unknown): string {
   if (typeof state !== 'object' || state === null || !('notice' in state)) return '';
@@ -20,13 +26,16 @@ function noticeOf(state: unknown): string {
 
 @Component({
   selector: 'app-block-page',
-  imports: [MatButtonModule, PeriodHeader, RecordList, RouterLink],
+  imports: [Icon, MatButtonModule, PeriodHeader, SumCards, RecordList, RouterLink],
   templateUrl: './block-page.html',
   styleUrl: './block-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BlockPage {
   readonly #periodsApi = inject(PeriodsApi);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(BLOCK_MESSAGES);
   protected readonly money = injectMoneyNames();
   protected readonly selection = injectPeriodSelection();
   /** A line the page that sent the user here left in the history state, such as a delete. */
@@ -48,7 +57,9 @@ export class BlockPage {
     loader: ({ params }) => this.#periodsApi.blocks(params),
   });
 
-  protected readonly title = computed(() => blockTitle(this.#blockName()));
+  protected readonly title = computed(() => blockTitle(this.#blockName(), this.#core()));
+  protected readonly icon = computed(() => categoryIcon(this.#blockName()));
+  protected readonly addLabel = computed(() => this.m().addTo(this.title()));
   protected readonly path = computed(() => ['/block', this.name()]);
   protected readonly periodName = this.selection.name;
   readonly #block = computed(() =>
@@ -56,9 +67,9 @@ export class BlockPage {
       ? this.#blocks.value().find((block) => block.name === this.#blockName())
       : undefined,
   );
-  protected readonly count = computed(() => this.#block()?.records ?? 0);
+  protected readonly count = computed(() => this.m().records(this.#block()?.records ?? 0));
   protected readonly sums = computed(() =>
-    sumLines(this.#block()?.totals ?? [], this.money.exponents()),
+    sumCards(this.#block()?.totals ?? [], this.money.exponents(), this.#core()),
   );
   protected readonly addQuery = computed(() => {
     const block = this.#blockName();

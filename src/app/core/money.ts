@@ -1,3 +1,5 @@
+import { CORE_EN, type CoreMessages } from './core.messages';
+
 export type ParseAmountResult =
   { ok: true; minor: number } | { ok: false; reason: 'format' | 'zero' | 'range' | 'precision' };
 
@@ -32,20 +34,24 @@ export function formatMinor(minor: number, exponent: number): string {
   return `${sign}${digits.slice(0, split)}.${digits.slice(split)}`;
 }
 
-const AMOUNT_FAILURE_TEXT = {
-  format: 'Enter an amount like 12.30.',
-  zero: 'The amount must not be zero.',
-  range: 'The amount is too large.',
-} as const;
-
-export function amountErrorText(text: string, exponent: number): string | undefined {
-  if (!text.trim()) return 'Enter an amount.';
+export function amountErrorText(
+  text: string,
+  exponent: number,
+  m: CoreMessages = CORE_EN,
+): string | undefined {
+  if (!text.trim()) return m.amountEmpty;
   const parsed = parseAmount(text, exponent);
   if (parsed.ok) return undefined;
-  if (parsed.reason !== 'precision') return AMOUNT_FAILURE_TEXT[parsed.reason];
-  return exponent === 0
-    ? 'This currency has no decimals - enter a whole number.'
-    : `Use at most ${exponent} decimal place${exponent === 1 ? '' : 's'}.`;
+  switch (parsed.reason) {
+    case 'format':
+      return m.amountFormat;
+    case 'zero':
+      return m.amountZero;
+    case 'range':
+      return m.amountRange;
+    case 'precision':
+      return exponent === 0 ? m.amountNoDecimals : m.amountDecimals(exponent);
+  }
 }
 
 const GROUP_SEPARATOR = '\u00a0';

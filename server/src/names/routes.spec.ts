@@ -1,0 +1,134 @@
+import type { FastifyInstance } from 'fastify';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createTestPool, resetDatabase, truncateUsers } from '../../test/db.ts';
+import { signIn, type SignedIn } from '../../test/session.ts';
+import { createTestUser, type TestUser } from '../../test/users.ts';
+import { authPlugin } from '../auth/routes.ts';
+import { migrate } from '../db/migrate.ts';
+import { createBaseApp } from '../http/base.ts';
+import { namesPlugin } from './routes.ts';
+
+const pool = createTestPool();
+let app: FastifyInstance;
+let alice: TestUser;
+let bob: TestUser;
+let asAlice: SignedIn;
+
+beforeAll(async () => {
+  await resetDatabase(pool);
+  await migrate(pool);
+});
+
+beforeEach(async () => {
+  await truncateUsers(pool);
+  alice = await createTestUser(pool, 'alice');
+  bob = await createTestUser(pool, 'bob');
+  app = createBaseApp();
+  await app.register(authPlugin, { pool });
+  await app.register(namesPlugin, { pool });
+  await app.ready();
+  asAlice = await signIn(app, alice);
+});
+
+afterEach(async () => {
+  await app.close();
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+type Kind = 'categories' | 'labels';
+
+function add(kind: Kind, payload: unknown, as: SignedIn = asAlice) {
+  return app.inject({
+    method: 'POST',
+    url: `/api/${kind}`,
+    payload: payload as object,
+    cookies: as.cookies,
+    headers: as.headers,
+  });
+}
+
+describe.each(['categories', 'labels'] as const)('POST /api/%s', (kind) => {
+  it('creates a name, then answers the stored spelling for another spelling', async () => {
+    const first = await add(kind, { name: ' ZZ-Car ' });
+    const again = await add(kind, { name: 'zz-car' });
+
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toEqual({ name: 'ZZ-Car', created: true });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual({ name: 'ZZ-Car', created: false });
+  });
+
+  it.each([
+    ['an empty name', { name: '' }, 'name_blank'],
+    ['a blank name', { name: '  ' }, 'name_blank'],
+    ['61 characters', { name: 'x'.repeat(61) }, 'name_too_long'],
+    ['no name', {}, 'request_invalid'],
+    ['an extra property', { name: 'ZZ-x', other: 1 }, 'request_invalid'],
+    ['a number', { name: 5 }, 'request_invalid'],
+  ])('refuses %s with 400', async (_case, payload, reason) => {
+    const res = await add(kind, payload);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatchObject({ code: 'validation_failed', reason });
+  });
+
+  it('creates a name another user already has', async () => {
+    await add(kind, { name: 'ZZ-Car' }, await signIn(app, bob));
+
+    expect((await add(kind, { name: 'ZZ-Car' })).statusCode).toBe(201);
+  });
+
+  it('answers 401 without a session', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/${kind}`,
+      payload: { name: 'ZZ-x' },
+    });
+
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('answers 403 without the XSRF header', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/${kind}`,
+      payload: { name: 'ZZ-x' },
+      cookies: asAlice.cookies,
+    });
+
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe('the category and label rules', () => {
+  it("refuses '-' as a category", async () => {
+    expect((await add('categories', { name: '-' })).json().error.reason).toBe('category_reserved');
+  });
+
+  it('stores a sheet block name in the sheet spelling', async () => {
+    expect((await add('categories', { name: 'Daily' })).json()).toEqual({
+      name: 'daily',
+      created: true,
+    });
+  });
+
+  it.each(['Pot', 'savings', 'NOT_COUNTED'])('refuses the flag %s as a label', async (name) => {
+    const res = await add('labels', { name });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.reason).toBe('label_reserved');
+  });
+
+  it('accepts a label named like a sheet block', async () => {
+    expect((await add('labels', { name: 'Daily' })).statusCode).toBe(201);
+  });
+
+  it('keeps a category and a label of the same name apart', async () => {
+    await add('labels', { name: 'zz-tag' });
+
+    expect((await add('categories', { name: 'ZZ-tag' })).statusCode).toBe(201);
+  });
+});

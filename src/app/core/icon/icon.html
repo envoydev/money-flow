@@ -1,0 +1,5 @@
+<svg [attr.viewBox]="viewBox()" aria-hidden="true" focusable="false">
+  @for (path of paths(); track $index) {
+    <path [attr.d]="path" />
+  }
+</svg>

@@ -291,6 +291,7 @@ describe('PATCH /api/storages/:id', () => {
     expect(res.json().error).toEqual({
       code: 'conflict',
       message: 'A storage with this name already exists.',
+      reason: 'storage_name_taken',
     });
     expect((await list()).map((s) => s.name)).toEqual(['Bank', 'Wallet']);
   });
@@ -395,6 +396,7 @@ describe('DELETE /api/storages/:id', () => {
     expect(res.json().error).toEqual({
       code: 'conflict',
       message: 'Records still use this storage. Delete them first.',
+      reason: 'storage_in_use',
     });
     expect(await list()).toEqual([
       {

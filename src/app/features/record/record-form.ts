@@ -8,6 +8,7 @@ import {
   input,
   linkedSignal,
   output,
+  resource,
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
@@ -17,14 +18,21 @@ import { MatInputModule } from '@angular/material/input';
 import { ApiProblem, asApiProblem, problemMessage } from '../../core/api/api-error';
 import { Currency, Direction, MoneyRecord, NewRecord, Storage } from '../../core/api/api-types';
 import { NO_BLOCK } from '../../core/api/records-query';
+import { BudgetApi } from '../../core/api/budget-api';
 import { Session } from '../../core/auth/session';
-import { DIRECTIONS, DIRECTION_LABELS } from '../../core/directions';
+import { spentPercent } from '../../core/budget';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { isDay } from '../../core/dates';
+import { DIRECTIONS } from '../../core/directions';
 import { focusFirstInvalid } from '../../core/focus';
 import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
-import { amountErrorText, parseAmount } from '../../core/money';
+import { I18n } from '../../core/i18n/i18n';
+import { amountErrorText, formatAmount, formatMoney, parseAmount } from '../../core/money';
+import { budgetHint } from './budget-hint';
 import { LabelsField } from './labels-field';
 import { RecordDraft, RecordDraftStore } from './record-draft';
+import { RECORD_FORM_MESSAGES } from './record-form.messages';
 import { RecordsApi } from './records-api';
 
 /** Where a new record starts: its day, its block, and an amount read from a sheet cell. */
@@ -39,7 +47,6 @@ const DEFAULT_DIRECTION: Direction = 'spend';
 const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
 const MAX_LABEL_LENGTH = 200;
 const MAX_BLOCK_LENGTH = 60;
-const CONNECTION_LOST_TEXT = 'Connection lost - check the block before you add it again.';
 
 @Component({
   selector: 'app-record-form',
@@ -67,16 +74,19 @@ export class RecordForm {
   readonly created = output<MoneyRecord>();
 
   readonly #api = inject(RecordsApi);
+  readonly #budgetApi = inject(BudgetApi);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(RECORD_FORM_MESSAGES);
   readonly #drafts = inject(RecordDraftStore);
   readonly #userId = inject(Session).user()?.id;
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #injector = inject(Injector);
   #restored: { draft: RecordDraft | undefined } | undefined;
 
-  protected readonly directions = DIRECTIONS.map((value) => ({
-    value,
-    label: DIRECTION_LABELS[value],
-  }));
+  protected readonly directions = computed(() =>
+    DIRECTIONS.map((value) => ({ value, label: this.#core().directions[value] })),
+  );
 
   readonly #model = linkedSignal<
     { currencies: readonly Currency[]; start: RecordStart; cell: number | null },
@@ -110,23 +120,23 @@ export class RecordForm {
 
   protected readonly form = form(this.#model, (path) => {
     validate(path.occurredOn, ({ value }) =>
-      value() ? undefined : { kind: 'date', message: 'Choose a date.' },
+      value() ? undefined : { kind: 'date', message: this.m().chooseDate },
     );
     validate(path.amount, ({ value }) => {
-      const message = amountErrorText(value(), this.#exponent());
+      const message = amountErrorText(value(), this.#exponent(), this.#core());
       return message === undefined ? undefined : { kind: 'amount', message };
     });
     validate(path.label, ({ value }) =>
       value().trim().length > MAX_LABEL_LENGTH
-        ? { kind: 'label', message: `Keep the text to ${MAX_LABEL_LENGTH} characters.` }
+        ? { kind: 'label', message: this.m().textTooLong(MAX_LABEL_LENGTH) }
         : undefined,
     );
     validate(path.block, ({ value }) => {
       const block = value().trim();
       if (block === NO_BLOCK)
-        return { kind: 'block', message: `'${NO_BLOCK}' is not a block name.` };
+        return { kind: 'block', message: this.m().categoryReserved(NO_BLOCK) };
       return block.length > MAX_BLOCK_LENGTH
-        ? { kind: 'block', message: `Keep the block to ${MAX_BLOCK_LENGTH} characters.` }
+        ? { kind: 'block', message: this.m().categoryTooLong(MAX_BLOCK_LENGTH) }
         : undefined;
     });
   });
@@ -146,11 +156,55 @@ export class RecordForm {
   protected readonly amountError = this.#firstError(() => this.form.amount());
   protected readonly labelError = this.#firstError(() => this.form.label());
   protected readonly blockError = this.#firstError(() => this.form.block());
+  protected readonly describedBy = computed(
+    () => `${this.blockError() ? 'record-block-error' : 'record-block-hint'} record-budget-hint`,
+  );
 
   protected readonly formError = computed(() => {
     const problem = this.#problem();
     if (!problem) return undefined;
-    return problem.code === 'network' ? CONNECTION_LOST_TEXT : problemMessage(problem);
+    return problem.code === 'network'
+      ? this.m().connectionLost
+      : problemMessage(problem, this.#core());
+  });
+
+  /** Keyed on the day alone, so typing a category sends no request. */
+  readonly #budget = resource({
+    params: () => {
+      const day = this.#model().occurredOn;
+      return isDay(day) ? day : undefined;
+    },
+    loader: ({ params }) => this.#budgetApi.forDay(params),
+  });
+
+  protected readonly budget = computed(() => {
+    const { direction, occurredOn, block, currency } = this.#model();
+    if (direction !== 'spend' || !isDay(occurredOn) || !this.#budget.hasValue()) return undefined;
+    const hint = budgetHint(this.#budget.value(), block, currency);
+    if (hint === undefined) return undefined;
+    const m = this.m();
+    const exponent = this.#exponent();
+    const { plannedMinor, spentMinor, leftMinor } = hint;
+    if (plannedMinor === null || leftMinor === null) {
+      return {
+        text: m.noPlan(formatMoney(spentMinor, exponent, currency)),
+        percent: null,
+        over: false,
+      };
+    }
+    const over = leftMinor < 0;
+    const rest = over
+      ? m.overBy(formatAmount(-leftMinor, exponent))
+      : m.left(formatAmount(leftMinor, exponent));
+    return {
+      text: m.budgetLine(
+        formatMoney(plannedMinor, exponent, currency),
+        formatAmount(spentMinor, exponent),
+        rest,
+      ),
+      percent: spentPercent(plannedMinor, spentMinor),
+      over,
+    };
   });
 
   #firstError(field: () => { touched(): boolean; errors(): readonly { message?: string }[] }) {

@@ -3,13 +3,11 @@
   min-width: 0;
 }
 
-mat-card {
-  block-size: 100%;
-}
-
 .item {
   display: grid;
-  gap: 0.25rem;
+  align-content: start;
+  gap: var(--space-1);
+  block-size: 100%;
 }
 
 h3,
@@ -58,8 +56,7 @@ mat-form-field {
   font: var(--mat-sys-body-medium);
 }
 
-.problem::before {
-  content: 'Error: ';
+.error-prefix {
   font-weight: 600;
 }
 

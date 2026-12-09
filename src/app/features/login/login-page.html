@@ -1,11 +1,11 @@
-<section class="login">
-  <h1>Log in</h1>
+<section class="login card">
+  <h1>{{ m().title }}</h1>
   @if (sessionExpired) {
-    <p class="session-ended" role="status">Your session ended - log in again.</p>
+    <p class="session-ended" role="status">{{ m().sessionEnded }}</p>
   }
   <form class="login-form" [formRoot]="form">
     <mat-form-field>
-      <mat-label>Username</mat-label>
+      <mat-label>{{ m().username }}</mat-label>
       <input
         matInput
         id="login-username"
@@ -18,7 +18,7 @@
     </mat-form-field>
 
     <mat-form-field>
-      <mat-label>Password</mat-label>
+      <mat-label>{{ m().password }}</mat-label>
       <input
         matInput
         id="login-password"
@@ -29,11 +29,13 @@
     </mat-form-field>
 
     @if (errorText(); as text) {
-      <p class="form-error" role="alert">{{ text }}</p>
+      <p class="form-error" role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
     }
 
     <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
-      Log in
+      {{ m().submit }}
     </button>
   </form>
 </section>

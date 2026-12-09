@@ -1,36 +1,54 @@
-<ul class="records" role="list">
-  @for (row of rows(); track row.id) {
-    <li>
-      <a class="record" [routerLink]="['/records', row.id]">
-        <span class="when-cell">
-          <span class="when">{{ row.when }}</span>
-          @if (showPeriod()) {
-            <span class="period">{{ row.period }}</span>
-          }
-        </span>
-        <span class="direction">
-          {{ row.direction }}
-          @if (row.notPaid) {
-            <span class="not-paid">not paid</span>
-          }
-          @if (row.storage) {
-            <span class="storage">{{ row.storage }}</span>
-          }
-        </span>
-        <span class="amount">{{ row.amount }}</span>
-        <span class="text">
-          @if (row.label) {
-            <span class="label">{{ row.label }}</span>
-          }
-          @if (row.labels.length > 0) {
-            <span class="chips">
-              @for (name of row.labels; track name) {
-                <span class="chip">{{ name }}</span>
-              }
-            </span>
-          }
-        </span>
-      </a>
-    </li>
-  }
-</ul>
+<div class="table-box">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th scope="col">{{ m().date }}</th>
+        <th scope="col">{{ m().description }}</th>
+        <th scope="col">{{ m().category }}</th>
+        <th scope="col">{{ m().type }}</th>
+        <th scope="col" class="amount-head">{{ m().amount }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.id) {
+        <tr>
+          <td class="when-cell">
+            <a class="when" [routerLink]="['/records', row.id]">{{ row.when }}</a>
+            @if (showPeriod()) {
+              <span class="period">{{ row.period }}</span>
+            }
+          </td>
+          <td class="text">
+            @if (row.label) {
+              <span class="label">{{ row.label }}</span>
+            }
+            @if (row.labels.length > 0) {
+              <span class="chips">
+                @for (name of row.labels; track name) {
+                  <span class="chip">{{ name }}</span>
+                }
+              </span>
+            }
+          </td>
+          <td class="category">{{ row.category }}</td>
+          <td class="direction">
+            {{ row.direction }}
+            @if (row.notPaid) {
+              <span class="not-paid">{{ m().notPaid }}</span>
+            }
+            @if (row.storage) {
+              <span class="storage">{{ row.storage }}</span>
+            }
+          </td>
+          <td
+            class="amount"
+            [class.income-text]="row.tone === 'income'"
+            [class.spend-text]="row.tone === 'spend'"
+          >
+            {{ row.amount }}
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

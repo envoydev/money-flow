@@ -13,6 +13,24 @@ export const SHEET_BLOCKS = [
 export type BlockKind = 'sheet' | 'pot' | 'savings' | 'custom' | 'none';
 
 const SHEET_NAMES: ReadonlySet<string> = new Set(SHEET_BLOCKS);
+
+/** The flags the sheets import tags a record with; never a label of the user's own. */
+export const FLAG_TAGS = ['pot', 'savings', 'not_counted'] as const;
+
+const FLAG_NAMES: ReadonlySet<string> = new Set(FLAG_TAGS);
+
+export function isFlagTag(name: string): boolean {
+  return FLAG_NAMES.has(name.toLowerCase());
+}
+
+/**
+ * SQL that is true for a tag the record list hides: a flag, or the record's own category
+ * in any spelling - the tags the sheets import adds. Both arguments are SQL expressions.
+ */
+export function hiddenTagSql(tagName: string, categoryName: string): string {
+  return `(lower(${tagName}) = ANY('{${FLAG_TAGS.join(',')}}'::text[])
+           OR lower(${tagName}) = lower(coalesce(${categoryName}, '')))`;
+}
 const KIND_RANK: Record<BlockKind, number> = { sheet: 0, pot: 1, savings: 2, custom: 3, none: 4 };
 
 export function blockKind(name: string | null): BlockKind {

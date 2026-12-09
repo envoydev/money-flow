@@ -1,0 +1,41 @@
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { translations } from '../../core/i18n/i18n';
+
+export const YEAR_MESSAGES = translations({
+  en: {
+    title: (year: number) => `Year ${year}`,
+    yearNav: 'Year',
+    previous: 'Previous year',
+    next: 'Next year',
+    table: (year: number) => `Income and spend by month, ${year}`,
+    month: 'Month',
+    currency: 'Currency',
+    income: 'Income',
+    spend: 'Spend',
+    net: 'Net',
+    noRecords: 'No records',
+    wholeYear: 'Whole year',
+    nothingThisYear: 'No income or spend this year',
+    errorPrefix: CORE_MESSAGES.en.errorPrefix,
+    retry: 'Try again',
+    loading: 'Loading totals...',
+  },
+  uk: {
+    title: (year: number) => `Рік ${year}`,
+    yearNav: 'Рік',
+    previous: 'Попередній рік',
+    next: 'Наступний рік',
+    table: (year: number) => `Доходи й витрати за місяцями, ${year}`,
+    month: 'Місяць',
+    currency: 'Валюта',
+    income: 'Дохід',
+    spend: 'Витрати',
+    net: 'Різниця',
+    noRecords: 'Немає записів',
+    wholeYear: 'Увесь рік',
+    nothingThisYear: 'Цього року немає ні доходів, ні витрат',
+    errorPrefix: CORE_MESSAGES.uk.errorPrefix,
+    retry: 'Спробувати ще раз',
+    loading: 'Завантаження підсумків...',
+  },
+});

@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { WorkbookApi } from '../../core/api/workbook-api';
-
+import { I18n } from '../../core/i18n/i18n';
 import { PeriodHeader } from '../../core/period/period-header';
 import { injectPeriodSelection } from '../../core/period/period-selection';
+import { CHECK_MESSAGES } from './check.messages';
 
 @Component({
   selector: 'app-check-page',
@@ -15,6 +16,7 @@ import { injectPeriodSelection } from '../../core/period/period-selection';
 export class CheckPage {
   readonly #workbook = inject(WorkbookApi);
   protected readonly selection = injectPeriodSelection();
+  protected readonly m = inject(I18n).text(CHECK_MESSAGES);
 
   readonly #check = resource({
     params: () => this.selection.start(),

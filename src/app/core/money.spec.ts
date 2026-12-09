@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatAmount, formatMinor, formatMoney, parseAmount } from './money';
+import { CORE_MESSAGES } from './core.messages';
+import { amountErrorText, formatAmount, formatMinor, formatMoney, parseAmount } from './money';
 
 describe('parseAmount', () => {
   it.each([
@@ -62,5 +63,25 @@ describe('formatAmount', () => {
 describe('formatMoney', () => {
   it('adds the currency code after the grouped amount', () => {
     expect(formatMoney(122441575, 2, 'USD')).toBe('1\u00a0224\u00a0415.75 USD');
+  });
+});
+
+describe('amountErrorText', () => {
+  it.each([
+    ['', 2, 'Enter an amount.'],
+    ['abc', 2, 'Enter an amount like 12.30.'],
+    ['0', 2, 'The amount must not be zero.'],
+    ['1.234', 2, 'Use at most 2 decimal places.'],
+    ['1.23', 1, 'Use at most 1 decimal place.'],
+    ['1.5', 0, 'This currency has no decimals - enter a whole number.'],
+    ['12.30', 2, undefined],
+  ])('reads %j with %i decimals as %s', (text, exponent, message) => {
+    expect(amountErrorText(text, exponent)).toBe(message);
+  });
+
+  it('speaks Ukrainian', () => {
+    const uk = CORE_MESSAGES.uk;
+    expect(amountErrorText(' ', 2, uk)).toBe('Введіть суму.');
+    expect(amountErrorText('1.234', 2, uk)).toBe('Знаків після коми - не більше 2.');
   });
 });

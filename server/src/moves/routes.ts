@@ -1,7 +1,7 @@
 import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
-import { AppError } from '../http/errors.ts';
+import { AppError, type Reason } from '../http/errors.ts';
 import { isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import { createMove, type NewMove } from './repository.ts';
 
@@ -36,8 +36,8 @@ const createSchema = {
   },
 } as const;
 
-function invalid(message: string): AppError {
-  return new AppError(400, 'validation_failed', message);
+function invalid(reason: Reason, message: string): AppError {
+  return new AppError(400, 'validation_failed', message, reason);
 }
 
 export const movesPlugin = fp<MovesPluginOptions>(
@@ -48,9 +48,12 @@ export const movesPlugin = fp<MovesPluginOptions>(
       async (request, reply) => {
         const { user } = authOf(request);
         const { occurredOn, from, to } = request.body;
-        if (!isRealDay(occurredOn)) throw invalid('occurredOn must be a real day.');
+        if (!isRealDay(occurredOn)) throw invalid('not_a_day', 'occurredOn must be a real day.');
         if (from.storageId === to.storageId && from.currency === to.currency) {
-          throw invalid('A move needs another storage or another currency.');
+          throw invalid(
+            'move_needs_difference',
+            'A move needs another storage or another currency.',
+          );
         }
         try {
           const move = await createMove(pool, user.id, { occurredOn, from, to });
@@ -67,9 +70,9 @@ export const movesPlugin = fp<MovesPluginOptions>(
         } catch (error) {
           const pgError = pgErrorOf(error);
           if (pgError?.code === FOREIGN_KEY_VIOLATION) {
-            throw invalid(
-              pgError.constraint === STORAGE_FOREIGN_KEY ? 'Unknown storage.' : 'Unknown currency.',
-            );
+            throw pgError.constraint === STORAGE_FOREIGN_KEY
+              ? invalid('storage_unknown', 'Unknown storage.')
+              : invalid('currency_unknown', 'Unknown currency.');
           }
           throw error;
         }

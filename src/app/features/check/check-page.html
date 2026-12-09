@@ -1,44 +1,48 @@
 <section class="page" aria-labelledby="check-title">
-  <h1 id="check-title">Workbook check</h1>
-  <p class="period">{{ periodName() }}</p>
+  <div>
+    <h1 id="check-title">{{ m().title }}</h1>
+    <p class="period">{{ periodName() }}</p>
+  </div>
 
   @if (selection.start(); as start) {
     <app-period-header [periods]="selection.periods()" [start]="start" path="/check" />
 
     @if (failed()) {
-      <p role="alert">The check could not be loaded. Reload the page to try again.</p>
+      <p role="alert">{{ m().loadFailed }}</p>
     } @else if (!loaded()) {
-      <p>Loading…</p>
+      <p>{{ m().loading }}</p>
     } @else {
       <p class="summary">
-        <a class="settle" routerLink="/unsettled">{{ openCells() }} cells to settle</a>
-        <span>changed in the app on purpose: {{ changedInApp() }}</span>
+        <a class="settle" routerLink="/unsettled">{{ m().cellsToSettle(openCells()) }}</a>
+        <span>{{ m().changedInApp(changedInApp()) }}</span>
       </p>
 
       @for (file of files(); track file.file) {
-        <section class="file" [attr.aria-label]="file.file">
+        <section class="file card" [attr.aria-label]="file.file">
           <h2>{{ file.file }}</h2>
           <p>
-            {{ file.totals.pass }} of {{ file.total }} totals match
+            {{ m().totalsMatch(file.totals.pass, file.total) }}
             @if (file.totals.unverifiable > 0) {
-              <span class="muted">({{ file.totals.unverifiable }} cannot be checked)</span>
+              <span class="muted">{{ m().unverifiable(file.totals.unverifiable) }}</span>
             }
           </p>
-          <p>moved to the period of their date: {{ file.movedLate }}</p>
+          <p>{{ m().movedLate(file.movedLate) }}</p>
           @if (file.failing.length > 0) {
-            <div class="table-scroll">
-              <table>
+            <div class="table-box">
+              <table class="data-table">
                 <caption>
-                  Totals that differ
+                  {{
+                    m().differ
+                  }}
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">Sheet</th>
-                    <th scope="col">Cell</th>
-                    <th scope="col">Workbook value</th>
-                    <th scope="col">Computed value</th>
-                    <th scope="col">Difference</th>
-                    <th scope="col">Cells left out</th>
+                    <th scope="col">{{ m().sheet }}</th>
+                    <th scope="col">{{ m().cell }}</th>
+                    <th scope="col" class="number">{{ m().workbookValue }}</th>
+                    <th scope="col" class="number">{{ m().computedValue }}</th>
+                    <th scope="col" class="number">{{ m().difference }}</th>
+                    <th scope="col" class="number">{{ m().leftOut }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -58,12 +62,12 @@
           }
         </section>
       } @empty {
-        <p>No workbook belongs to this period.</p>
+        <p>{{ m().noWorkbook }}</p>
       }
     }
   } @else if (selection.list.error()) {
-    <p role="alert">The periods could not be loaded. Reload the page to try again.</p>
+    <p role="alert">{{ m().periodsFailed }}</p>
   } @else {
-    <p>Loading…</p>
+    <p>{{ m().loading }}</p>
   }
 </section>

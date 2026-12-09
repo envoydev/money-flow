@@ -1,0 +1,56 @@
+<form class="card" novalidate (submit)="onSubmit($event)" aria-labelledby="new-plan-title">
+  <h3 id="new-plan-title">{{ m().newPlan }}</h3>
+  <div class="fields">
+    <mat-form-field>
+      <mat-label>{{ m().category }}</mat-label>
+      <input
+        #category
+        matInput
+        id="new-plan-category"
+        list="new-plan-categories"
+        autocomplete="off"
+        [formField]="form.category"
+      />
+      @if (categoryError(); as text) {
+        <mat-error>{{ text }}</mat-error>
+      }
+    </mat-form-field>
+    <datalist id="new-plan-categories">
+      @for (option of categories(); track option.name) {
+        <option [value]="option.name">{{ option.title }}</option>
+      }
+    </datalist>
+    <mat-form-field>
+      <mat-label>{{ m().amount }}</mat-label>
+      <input
+        matInput
+        id="new-plan-amount"
+        inputmode="decimal"
+        autocomplete="off"
+        [formField]="form.amount"
+      />
+      @if (amountError(); as text) {
+        <mat-error>{{ text }}</mat-error>
+      }
+    </mat-form-field>
+    <mat-form-field>
+      <mat-label>{{ m().currency }}</mat-label>
+      <select matNativeControl id="new-plan-currency" [formField]="form.currency">
+        @for (code of currencies(); track code) {
+          <option [value]="code">{{ code }}</option>
+        }
+      </select>
+    </mat-form-field>
+  </div>
+  @if (error(); as text) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+  <div class="actions">
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+      {{ m().save }}
+    </button>
+    <button matButton="text" type="button" (click)="cancelled.emit()">{{ m().cancel }}</button>
+  </div>
+</form>
