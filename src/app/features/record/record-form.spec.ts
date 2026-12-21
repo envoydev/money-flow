@@ -163,11 +163,28 @@ describe('RecordForm', () => {
       direction: 'spend',
       category: 'ZZ-daily',
       labels: ['ZZ-food'],
+      counted: true,
       label: 'ZZ-coffee',
     });
     const record = aRecord({ id: 9 });
     req.flush(record, { status: 201, statusText: 'Created' });
     await vi.waitFor(() => expect(created).toHaveBeenCalledWith(record));
+  });
+
+  it('counts a new record at first, and posts it as not counted when the box is cleared', async () => {
+    await create();
+    await type('Amount', '5');
+    const box = control<HTMLInputElement>('Count in the totals');
+    expect(box.checked).toBe(true);
+    const hint = host.querySelector(`#${box.getAttribute('aria-describedby')}`);
+    expect(hint?.textContent).toContain('between your own places');
+
+    box.click();
+    await submit();
+
+    const req = httpMock.expectOne(RECORDS_URL);
+    expect(req.request.body.counted).toBe(false);
+    req.flush(aRecord({ counted: false }), { status: 201, statusText: 'Created' });
   });
 
   it('posts no block as null', async () => {
@@ -282,6 +299,7 @@ describe('RecordForm', () => {
       storageId: '',
       block: 'ZZ-income',
       labels: ['ZZ-work'],
+      counted: true,
     };
 
     it('fills the form from a draft saved for the signed-in user', async () => {

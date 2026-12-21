@@ -50,6 +50,7 @@ interface Spend {
   readonly currency?: string;
   readonly period?: { start: string; end: string };
   readonly imported?: boolean;
+  readonly counted?: boolean;
 }
 
 async function categoryId(userId: number, name: string): Promise<number> {
@@ -78,8 +79,8 @@ async function sourceCell(): Promise<number> {
 async function spend(userId: number, row: Spend): Promise<void> {
   const period = row.period ?? DECEMBER;
   await pool.query(
-    `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, category_id)
-     VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8)`,
+    `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, category_id, counted)
+     VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9)`,
     [
       userId,
       row.imported ? await sourceCell() : null,
@@ -89,6 +90,7 @@ async function spend(userId: number, row: Spend): Promise<void> {
       row.currency ?? 'UAH',
       row.direction ?? 'spend',
       row.category === undefined ? null : await categoryId(userId, row.category),
+      row.counted ?? true,
     ],
   );
 }
@@ -125,6 +127,16 @@ describe('GET /api/budget', () => {
 
     expect((await budget('?month=2026-12')).json().lines).toEqual([
       { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 13000 },
+    ]);
+  });
+
+  it('leaves a spend that is not counted out of the spent amount', async () => {
+    await setPlan(CAR_PLAN);
+    await spend(alice.id, { amount: 12000, category: 'ZZ-Car' });
+    await spend(alice.id, { amount: 3000, category: 'ZZ-Car', counted: false });
+
+    expect((await budget('?month=2026-12')).json().lines).toEqual([
+      { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 12000 },
     ]);
   });
 

@@ -32,9 +32,13 @@
           </td>
           <td class="category">{{ row.category }}</td>
           <td class="direction">
-            {{ row.direction }}
+            <span class="flow">{{ row.flow }}</span>
+            <span class="kind">{{ row.kind }}</span>
             @if (row.notPaid) {
               <span class="not-paid">{{ m().notPaid }}</span>
+            }
+            @if (row.notCounted) {
+              <span class="not-counted">{{ core().notCounted }}</span>
             }
             @if (row.storage) {
               <span class="storage">{{ row.storage }}</span>

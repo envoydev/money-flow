@@ -20,6 +20,7 @@ interface Classification {
   extract_id: string;
   category: string | null;
   labels: string[];
+  counted: boolean;
   classified_at: Date;
 }
 
@@ -51,6 +52,11 @@ export function minorUnits(
     }
     throw error;
   }
+}
+
+/** Whether the sheet counts a record in its totals: the savings checkbox, read as a tag. */
+export function countedInSheet(record: ExtractedRecord): boolean {
+  return !record.tags.some((tag) => foldName(tag) === 'not_counted');
 }
 
 function required<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
@@ -98,8 +104,9 @@ async function keepClassifications(
   );
   await client.query(
     `UPDATE records AS r
-        SET category_id = k.category_id, user_classified_at = k.classified_at
-       FROM unnest($2::bigint[], $3::bigint[], $4::timestamptz[]) AS k (record_id, category_id, classified_at)
+        SET category_id = k.category_id, user_classified_at = k.classified_at, counted = k.counted
+       FROM unnest($2::bigint[], $3::bigint[], $4::timestamptz[], $5::boolean[])
+              AS k (record_id, category_id, classified_at, counted)
       WHERE r.id = k.record_id AND r.user_id = $1`,
     [
       userId,
@@ -108,6 +115,7 @@ async function keepClassifications(
         c.category === null ? null : required(categoryIds, foldName(c.category), 'a category'),
       ),
       classified.map((c) => c.classified_at),
+      classified.map((c) => c.counted),
     ],
   );
   await client.query(
@@ -222,7 +230,7 @@ export async function loadExtraction(
   );
 
   const { rows: classified } = await client.query<Classification>(
-    `SELECT sc.extract_id, c.name AS category, r.user_classified_at AS classified_at,
+    `SELECT sc.extract_id, c.name AS category, r.user_classified_at AS classified_at, r.counted,
             ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
                    WHERE rt.record_id = r.id ORDER BY t.name) AS labels
        FROM records AS r
@@ -296,9 +304,10 @@ export async function loadExtraction(
   const records = extraction.records;
   const { rows: recordRows } = await client.query<{ id: number; source_cell_id: number }>(
     `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end,
-                          amount_minor, currency, direction, label, category_id)
+                          amount_minor, currency, direction, label, category_id, counted)
      SELECT $1, * FROM unnest($2::bigint[], $3::date[], $4::date[], $5::date[],
-                              $6::bigint[], $7::text[], $8::text[], $9::text[], $10::bigint[])
+                              $6::bigint[], $7::text[], $8::text[], $9::text[], $10::bigint[],
+                              $11::boolean[])
      RETURNING id, source_cell_id`,
     [
       userId,
@@ -311,6 +320,7 @@ export async function loadExtraction(
       records.map((r) => r.direction),
       records.map((r) => r.label),
       records.map((r) => required(categoryIds, foldName(r.category), 'a category')),
+      records.map(countedInSheet),
     ],
   );
   const recordIdByCell = new Map(recordRows.map((row) => [row.source_cell_id, row.id]));

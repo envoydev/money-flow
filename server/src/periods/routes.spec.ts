@@ -49,6 +49,7 @@ interface Row {
   readonly block?: string;
   readonly tags?: readonly string[];
   readonly imported?: boolean;
+  readonly counted?: boolean;
 }
 
 const NOVEMBER = { start: '2026-11-16', end: '2026-12-15' };
@@ -80,8 +81,8 @@ async function record(userId: number, row: Row): Promise<number> {
   const categoryId = row.block === undefined ? null : await nameId('categories', userId, row.block);
   const cellId = row.imported ? await sourceCell() : null;
   const { rows } = await pool.query<{ id: number }>(
-    `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, category_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, category_id, counted)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
     [
       userId,
       cellId,
@@ -92,6 +93,7 @@ async function record(userId: number, row: Row): Promise<number> {
       row.currency ?? 'UAH',
       row.direction,
       categoryId,
+      row.counted ?? true,
     ],
   );
   const id = rows[0]!.id;
@@ -251,6 +253,32 @@ describe('GET /api/periods/:start/blocks', () => {
         totals: [{ currency: 'UAH', ...zero, spend: 70 }],
       },
       { name: null, kind: 'none', records: 1, totals: [{ currency: 'UAH', ...zero, planned: 40 }] },
+    ]);
+  });
+
+  it.each(['income', 'spend', 'transfer', 'carry_over', 'planned'])(
+    'leaves an uncounted %s out of its sum and keeps it in the record count',
+    async (direction) => {
+      const row = { day: '2026-11-20', ...NOVEMBER, direction, block: 'savings:ZZ-USD' };
+      await record(alice.id, { ...row, amount: -50000 });
+      await record(alice.id, { ...row, amount: 50000, counted: false });
+
+      const [block] = (await get('/api/periods/2026-11-16/blocks')).json();
+
+      const key = direction === 'carry_over' ? 'carryOver' : direction;
+      expect(block).toMatchObject({
+        records: 2,
+        totals: [{ currency: 'UAH', ...zero, [key]: -50000 }],
+      });
+    },
+  );
+
+  it('lists a block with only uncounted records, with zeros', async () => {
+    const row = { day: '2026-11-20', ...NOVEMBER, direction: 'spend', block: 'daily' };
+    await record(alice.id, { ...row, amount: 500, counted: false });
+
+    expect((await get('/api/periods/2026-11-16/blocks')).json()).toEqual([
+      { name: 'daily', kind: 'sheet', records: 1, totals: [{ currency: 'UAH', ...zero }] },
     ]);
   });
 

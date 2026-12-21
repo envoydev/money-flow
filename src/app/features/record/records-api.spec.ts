@@ -25,11 +25,11 @@ describe('RecordsApi', () => {
     expect((await result).id).toBe(7);
   });
 
-  it('sends a block and labels change with PATCH', async () => {
-    const result = api.patch(7, { category: 'ZZ-daily', labels: ['ZZ-food'] });
+  it('sends a block, labels and counted change with PATCH', async () => {
+    const result = api.patch(7, { category: 'ZZ-daily', labels: ['ZZ-food'], counted: false });
     const req = httpMock.expectOne('/api/records/7');
     expect(req.request.method).toBe('PATCH');
-    expect(req.request.body).toEqual({ category: 'ZZ-daily', labels: ['ZZ-food'] });
+    expect(req.request.body).toEqual({ category: 'ZZ-daily', labels: ['ZZ-food'], counted: false });
     req.flush(aRecord({ id: 7, category: 'ZZ-daily', labels: ['ZZ-food'] }));
     expect((await result).category).toBe('ZZ-daily');
   });

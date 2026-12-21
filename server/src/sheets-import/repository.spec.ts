@@ -293,8 +293,9 @@ async function recordOf(extractId: string) {
     category: string | null;
     labels: string[];
     classified: boolean;
+    counted: boolean;
   }>(
-    `SELECT r.id, c.name AS category, r.user_classified_at IS NOT NULL AS classified,
+    `SELECT r.id, c.name AS category, r.user_classified_at IS NOT NULL AS classified, r.counted,
             ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.id = rt.tag_id
                    WHERE rt.record_id = r.id ORDER BY t.name) AS labels
        FROM records AS r
@@ -379,6 +380,31 @@ describe('the workbook verdicts and the cells to settle', () => {
       classified: true,
     });
     expect((await cells())[0]).toMatchObject({ id: first!.id, dismissed: true });
+  });
+
+  it('leaves a record the sheet does not count out of the totals, and counts its neighbour', async () => {
+    const fixture = anExtraction();
+    fixture.records[0] = aRecord({ tags: ['ZZ-daily', 'not_counted'] });
+
+    await load(fixture);
+
+    expect(await recordOf('aaaaaaaaaaaaaaa1')).toMatchObject({ counted: false });
+    expect(await recordOf('aaaaaaaaaaaaaaa2')).toMatchObject({ counted: true });
+  });
+
+  it('keeps the counted mark you set, either way, across a second import', async () => {
+    const fixture = anExtraction();
+    fixture.records[0] = aRecord({ tags: ['not_counted'] });
+    await load(fixture);
+    const [left, taken] = [await recordOf('aaaaaaaaaaaaaaa1'), await recordOf('aaaaaaaaaaaaaaa2')];
+    const same = { category: 'ZZ-food', labels: [] };
+    await classifyRecord(pool, alice.id, left!.id, { ...same, counted: true });
+    await classifyRecord(pool, alice.id, taken!.id, { ...same, counted: false });
+
+    await load(fixture);
+
+    expect(await recordOf('aaaaaaaaaaaaaaa1')).toMatchObject({ counted: true });
+    expect(await recordOf('aaaaaaaaaaaaaaa2')).toMatchObject({ counted: false });
   });
 
   it('counts a classification whose record left the sheets as lost', async () => {

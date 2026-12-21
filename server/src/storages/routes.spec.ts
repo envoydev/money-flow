@@ -25,7 +25,7 @@ let asBob: SignedIn;
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 5 });
+  await migrate(pool);
 });
 
 beforeEach(async () => {
@@ -70,11 +70,12 @@ async function addRecord(
   direction: string,
   amountMinor: number,
   currency = 'UAH',
+  counted = true,
 ): Promise<void> {
   await pool.query(
-    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id)
-     VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', $2, $3, $4, $5)`,
-    [userId, amountMinor, currency, direction, storageId],
+    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, counted)
+     VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', $2, $3, $4, $5, $6)`,
+    [userId, amountMinor, currency, direction, storageId, counted],
   );
 }
 
@@ -220,6 +221,18 @@ describe('GET /api/storages', () => {
         ],
       },
     ]);
+  });
+
+  it('keeps a record that is not counted in the balance, because the money did move', async () => {
+    const id = await createdId({
+      name: 'Bank',
+      kind: 'bank_account',
+      openings: [{ currency: 'UAH', amountMinor: 100000 }],
+    });
+    await addRecord(alice.id, id, 'spend', 20000);
+    await addRecord(alice.id, id, 'spend', 5000, 'UAH', false);
+
+    expect((await list())[0]!.balances).toEqual([{ currency: 'UAH', amountMinor: 75000 }]);
   });
 
   it('orders storages by name', async () => {

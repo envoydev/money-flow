@@ -91,6 +91,7 @@ describe('POST /api/moves', () => {
       unsettledCellId: null,
       category: null,
       labels: [],
+      counted: false,
       createdAt: expect.any(String),
     };
     expect(body).toEqual({

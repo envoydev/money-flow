@@ -14,6 +14,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -25,6 +26,7 @@ import { ReferenceApi } from '../../core/api/reference-api';
 import { WorkbookApi } from '../../core/api/workbook-api';
 import { formatDay, isDay, localToday } from '../../core/dates';
 import { CORE_MESSAGES } from '../../core/core.messages';
+import { flowOf } from '../../core/flow';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { formatMoney, parseAmount } from '../../core/money';
@@ -52,6 +54,7 @@ function positiveId(raw: string | null | undefined): number | null {
     FormField,
     LabelsField,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
     RecordForm,
@@ -70,7 +73,7 @@ export class RecordPage {
   readonly #reference = inject(ReferenceApi);
   readonly #injector = inject(Injector);
   readonly #i18n = inject(I18n);
-  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(RECORD_PAGE_MESSAGES);
   readonly #route = inject(ActivatedRoute);
   readonly #params = toSignal(this.#route.paramMap);
@@ -160,15 +163,17 @@ export class RecordPage {
     if (record === undefined) return undefined;
     const exponent = this.currencies().find((c) => c.code === record.currency)?.exponent;
     const m = this.m();
-    const core = this.#core();
+    const core = this.core();
+    const minor = Math.abs(record.amountMinor);
     return {
       amount:
         exponent === undefined
-          ? `${record.amountMinor} ${record.currency}`
-          : formatMoney(record.amountMinor, exponent, record.currency),
+          ? `${minor} ${record.currency}`
+          : formatMoney(minor, exponent, record.currency),
       day: record.occurredOn === null ? m.noDay : formatDay(record.occurredOn, core),
       period: periodTitle(record.periodStart, core),
-      direction: core.directions[record.direction],
+      flow: core.flows[flowOf(record.direction, record.amountMinor)],
+      kind: core.directions[record.direction],
       text: record.label,
       backLabel: m.backTo(blockTitle(record.category, core)),
       confirmText: record.moveId === null ? m.deleteRecord : m.deleteMove,
@@ -177,12 +182,13 @@ export class RecordPage {
 
   readonly #classification = linkedSignal<
     MoneyRecord | undefined,
-    { block: string; labels: string[] }
+    { block: string; labels: string[]; counted: boolean }
   >({
     source: this.record,
     computation: (record) => ({
       block: record?.category ?? '',
       labels: [...(record?.labels ?? [])],
+      counted: record?.counted ?? true,
     }),
   });
   protected readonly classification = form(this.#classification);
@@ -232,10 +238,11 @@ export class RecordPage {
       const saved = await this.#records.patch(record.id, {
         category: block === '' ? null : block,
         labels: this.#classification().labels,
+        counted: this.#classification().counted,
       });
       await this.#openBlock(saved.category, saved.periodStart);
     } catch (error) {
-      this.problem.set(problemMessage(asApiProblem(error), this.#core()));
+      this.problem.set(problemMessage(asApiProblem(error), this.core()));
     } finally {
       this.saving.set(false);
     }
@@ -265,7 +272,7 @@ export class RecordPage {
       await this.#openBlock(record.category, record.periodStart, { notice: this.m().deleted });
     } catch (error) {
       this.confirming.set(false);
-      this.problem.set(problemMessage(asApiProblem(error), this.#core()));
+      this.problem.set(problemMessage(asApiProblem(error), this.core()));
     } finally {
       this.deleting.set(false);
     }

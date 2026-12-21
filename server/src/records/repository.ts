@@ -20,12 +20,18 @@ export interface MoneyRecord {
   readonly unsettledCellId: number | null;
   readonly category: string | null;
   readonly labels: readonly string[];
+  readonly counted: boolean;
   readonly createdAt: string;
 }
 
 export interface Classification {
   readonly category: string | null;
   readonly labels: readonly string[];
+}
+
+export interface RecordChange extends Classification {
+  /** Whether the record enters the totals; absent keeps it as it is. */
+  readonly counted?: boolean;
 }
 
 export interface NewRecord extends Classification {
@@ -36,6 +42,7 @@ export interface NewRecord extends Classification {
   readonly label: string | null;
   readonly storageId: number | null;
   readonly unsettledCellId: number | null;
+  readonly counted: boolean;
 }
 
 export interface Position {
@@ -63,6 +70,7 @@ export interface RecordRow {
   unsettled_cell_id: number | null;
   category: string | null;
   labels: string[];
+  counted: boolean;
   created_at: Date;
 }
 
@@ -70,7 +78,7 @@ const CATEGORY_NAME =
   '(SELECT c.name FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.category_id)';
 
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction, label,
-  storage_id, move_id, unsettled_cell_id, created_at,
+  storage_id, move_id, unsettled_cell_id, counted, created_at,
   ${CATEGORY_NAME} AS category,
   ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
          WHERE rt.record_id = records.id AND NOT ${hiddenTagSql('t.name', CATEGORY_NAME)}
@@ -91,6 +99,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     unsettledCellId: row.unsettled_cell_id,
     category: row.category,
     labels: row.labels,
+    counted: row.counted,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -165,8 +174,8 @@ export async function createRecord(
       if (!found.open) return { kind: 'cell_settled' };
     }
     const inserted = await client.query<{ id: number }>(
-      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id)
-       SELECT $1, $2, p.period_start, p.period_end, $3, $4, $5, $6, $7, $8
+      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id, counted)
+       SELECT $1, $2, p.period_start, p.period_end, $3, $4, $5, $6, $7, $8, $9
          FROM period_for($1, $2) AS p
        RETURNING id`,
       [
@@ -178,6 +187,7 @@ export async function createRecord(
         input.label,
         input.storageId,
         input.unsettledCellId,
+        input.counted,
       ],
     );
     const id = inserted.rows[0]?.id;
@@ -187,19 +197,39 @@ export async function createRecord(
   });
 }
 
+/** Locks the record and, for a leg of a move, the other leg: always in id order, so two requests cannot deadlock. */
+async function lockWithMove(
+  client: pg.PoolClient,
+  userId: number,
+  id: number,
+): Promise<{ id: number; move_id: number | null }[]> {
+  const { rows } = await client.query<{ id: number; move_id: number | null }>(
+    `SELECT id, move_id FROM records
+      WHERE user_id = $2
+        AND (id = $1 OR move_id = (SELECT move_id FROM records WHERE id = $1 AND user_id = $2))
+      ORDER BY id
+      FOR UPDATE`,
+    [id, userId],
+  );
+  return rows;
+}
+
 export async function classifyRecord(
   pool: pg.Pool,
   userId: number,
   id: number,
-  classification: Classification,
+  change: RecordChange,
 ): Promise<MoneyRecord | null> {
   return inTransaction(pool, async (client) => {
-    const found = await client.query(
-      'SELECT 1 FROM records WHERE id = $1 AND user_id = $2 FOR UPDATE',
-      [id, userId],
-    );
-    if (found.rowCount === 0) return null;
-    await classify(client, userId, id, classification);
+    const locked = await lockWithMove(client, userId, id);
+    if (!locked.some((row) => row.id === id)) return null;
+    await classify(client, userId, id, change);
+    if (change.counted !== undefined) {
+      await client.query(
+        'UPDATE records SET counted = $3 WHERE user_id = $1 AND id = ANY($2::bigint[])',
+        [userId, locked.map((row) => row.id), change.counted],
+      );
+    }
     await client.query(
       `UPDATE records SET user_classified_at = now(), updated_at = now(), version = version + 1
         WHERE id = $1 AND user_id = $2`,
@@ -261,11 +291,8 @@ export async function deleteRecord(
   id: number,
 ): Promise<DeleteResult> {
   return inTransaction(pool, async (client) => {
-    const found = await client.query<{ move_id: number | null }>(
-      'SELECT move_id FROM records WHERE id = $1 AND user_id = $2 FOR UPDATE',
-      [id, userId],
-    );
-    const row = found.rows[0];
+    const locked = await lockWithMove(client, userId, id);
+    const row = locked.find((leg) => leg.id === id);
     if (!row) return { deleted: false };
     if (row.move_id === null) {
       await client.query('DELETE FROM records WHERE id = $1 AND user_id = $2', [id, userId]);

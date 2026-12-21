@@ -159,6 +159,16 @@
     }
   </div>
 
+  <div class="field field-checkbox field-wide">
+    <mat-checkbox
+      id="record-counted"
+      aria-describedby="record-counted-hint"
+      [formField]="form.counted"
+      >{{ m().counted }}</mat-checkbox
+    >
+    <p class="hint" id="record-counted-hint">{{ m().countedHint }}</p>
+  </div>
+
   @if (formError(); as text) {
     <p class="form-error" role="alert">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}

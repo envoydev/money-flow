@@ -23,7 +23,10 @@
           </div>
           <div>
             <dt>{{ m().direction }}</dt>
-            <dd>{{ shown.direction }}</dd>
+            <dd>
+              <span class="flow">{{ shown.flow }}</span>
+              <span class="kind">{{ shown.kind }}</span>
+            </dd>
           </div>
           @if (shown.text) {
             <div>
@@ -58,6 +61,17 @@
             [suggestions]="labelNames()"
             (labelsChange)="setLabels($event)"
           />
+          <div class="field">
+            <mat-checkbox
+              id="record-edit-counted"
+              aria-describedby="record-edit-counted-hint"
+              [formField]="classification.counted"
+              >{{ core().countInTotals }}</mat-checkbox
+            >
+            <p class="hint" id="record-edit-counted-hint">
+              {{ record.moveId === null ? core().countInTotalsHint : m().countsBothSides }}
+            </p>
+          </div>
           @if (problem(); as text) {
             <p class="form-error" role="alert">
               <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}

@@ -12,11 +12,15 @@ export interface RecordDraft {
   storageId: string;
   block: string;
   labels: string[];
+  counted: boolean;
 }
+
+/** A draft saved before the counted mark existed has none. */
+type SavedDraft = Omit<RecordDraft, 'counted'> & { counted?: boolean };
 
 interface StoredDraft {
   userId: number;
-  draft: RecordDraft;
+  draft: SavedDraft;
 }
 
 const STORAGE_KEY = 'money-flow.record-draft';
@@ -26,11 +30,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isDraft(value: unknown): value is RecordDraft {
+function isDraft(value: unknown): value is SavedDraft {
   if (!isRecord(value)) return false;
   return (
     TEXT_FIELDS.every((field) => typeof value[field] === 'string') &&
     typeof value['refund'] === 'boolean' &&
+    ['boolean', 'undefined'].includes(typeof value['counted']) &&
     Array.isArray(value['labels']) &&
     value['labels'].every((label) => typeof label === 'string') &&
     DIRECTIONS.some((direction) => direction === value['direction'])
@@ -62,7 +67,7 @@ export class RecordDraftStore {
       return undefined;
     }
     if (!isStoredDraft(stored) || stored.userId !== userId) return undefined;
-    return { ...stored.draft };
+    return { ...stored.draft, counted: stored.draft.counted ?? true };
   }
 
   clear(): void {

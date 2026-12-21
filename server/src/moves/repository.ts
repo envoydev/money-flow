@@ -30,8 +30,8 @@ export async function createMove(pool: pg.Pool, userId: number, input: NewMove):
     if (moveId === undefined) throw new Error('move insert returned no id');
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     const legs = await client.query<RecordRow>(
-      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id)
-       SELECT $1, $2::date, p.period_start, p.period_end, leg.amount_minor, leg.currency, 'transfer', leg.storage_id, $9
+      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id, counted)
+       SELECT $1, $2::date, p.period_start, p.period_end, leg.amount_minor, leg.currency, 'transfer', leg.storage_id, $9, FALSE
          FROM period_for($1, $2::date) AS p
         CROSS JOIN (VALUES ($3::bigint, $4::text, $5::bigint), ($6::bigint, $7::text, $8::bigint))
               AS leg (amount_minor, currency, storage_id)

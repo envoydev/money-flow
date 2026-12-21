@@ -1,4 +1,5 @@
 import type { ApiErrorCode, ApiReason, Direction } from './api/api-types';
+import type { Flow } from './flow';
 import { translations, type SameShape } from './i18n/i18n';
 
 type ProblemCode = ApiErrorCode | 'network';
@@ -81,6 +82,13 @@ export const CORE_MESSAGES = translations({
       carry_over: 'Carry-over',
       planned: 'Planned',
     } satisfies Record<Direction, string>,
+    flows: {
+      deposit: 'Deposit',
+      withdraw: 'Withdraw',
+    } satisfies Record<Flow, string>,
+    notCounted: 'not counted',
+    countInTotals: 'Count in the totals',
+    countInTotalsHint: 'Clear this when money only moves between your own places.',
     sumLabels: {
       income: 'Income',
       spend: 'Spend',
@@ -151,6 +159,13 @@ export const CORE_MESSAGES = translations({
       carry_over: 'Перенесення',
       planned: 'Заплановано',
     },
+    flows: {
+      deposit: 'Надходження',
+      withdraw: 'Списання',
+    },
+    notCounted: 'не враховано',
+    countInTotals: 'Враховувати в підсумках',
+    countInTotalsHint: 'Зніміть позначку, якщо гроші лише переходять між вашими місцями.',
     sumLabels: {
       income: 'Дохід',
       spend: 'Витрата',

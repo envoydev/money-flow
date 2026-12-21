@@ -20,6 +20,8 @@ export interface MoneyRecord {
   unsettledCellId: number | null;
   category: string | null;
   labels: string[];
+  /** Whether the record enters the totals. */
+  counted: boolean;
   createdAt: string;
 }
 
@@ -47,11 +49,13 @@ export interface NewRecord {
   category?: string | null;
   labels?: string[];
   unsettledCellId?: number;
+  counted?: boolean;
 }
 
 export interface Classification {
   category: string | null;
   labels: string[];
+  counted?: boolean;
 }
 
 export const STORAGE_KINDS = [

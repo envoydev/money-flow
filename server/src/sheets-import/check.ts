@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { foldName } from '../names/names.ts';
 import type { ExtractedRecord, Extraction } from './extraction.ts';
-import { minorUnits } from './repository.ts';
+import { countedInSheet, minorUnits } from './repository.ts';
 
 export interface ImportedRecord {
   readonly extractId: string;
@@ -14,7 +14,8 @@ export interface ImportedRecord {
   readonly label: string | null;
   readonly category: string | null;
   readonly tags: readonly string[];
-  /** The user set this record's block and labels in the app, so those differ from the sheet on purpose. */
+  readonly counted: boolean;
+  /** The user set this record's block, labels and counted mark in the app, so those may differ from the sheet. */
   readonly classifiedByYou?: boolean;
 }
 
@@ -49,6 +50,7 @@ export const RECORD_FIELDS = [
   'label',
   'category',
   'tags',
+  'counted',
 ] as const;
 export type RecordField = (typeof RECORD_FIELDS)[number];
 const BALANCE_FIELDS = ['amount', 'currency', 'period', 'kind', 'label'] as const;
@@ -142,6 +144,7 @@ function recordDifferences(expected: ImportedRecord, found: ImportedRecord): Rec
     label: expected.label === found.label,
     category: foldName(expected.category ?? '') === foldName(found.category ?? ''),
     tags: sameSet(expected.tags.map(foldName), found.tags.map(foldName)),
+    counted: expected.counted === found.counted,
   };
   return RECORD_FIELDS.filter((field) => !checks[field]);
 }
@@ -280,6 +283,7 @@ function expectedOf(
       label: r.label,
       category: r.category,
       tags: r.tags,
+      counted: countedInSheet(r),
     })),
     balances: extraction.balances.map((b) => ({
       extractId: b.id,
@@ -301,12 +305,12 @@ export function compareImport(
 ): CheckReport {
   const expected = expectedOf(extraction, exponents);
   const sheetRecords = new Map(expected.records.map((r) => [r.extractId, r]));
-  // A classified record is compared, and summed, with the block and labels the sheet gave it.
+  // A classified record is compared, and summed, with the block, labels and mark the sheet gave it.
   const asSheet = imported.records.map((r) => {
     const sheet = sheetRecords.get(r.extractId);
     if (sheet === undefined) return r;
     return r.classifiedByYou
-      ? { ...r, category: sheet.category, tags: sheet.tags }
+      ? { ...r, category: sheet.category, tags: sheet.tags, counted: sheet.counted }
       : inSheetSpelling(r, sheet);
   });
   const records = compareById('record', expected.records, asSheet, recordDifferences);
@@ -350,7 +354,7 @@ export async function readImported(client: pg.ClientBase, userId: number): Promi
   const { rows: records } = await client.query<ImportedRecord>(
     `SELECT c.extract_id AS "extractId", r.occurred_on AS "occurredOn",
             r.period_start AS "periodStart", r.period_end AS "periodEnd",
-            r.amount_minor AS "amountMinor", r.currency, r.direction, r.label,
+            r.amount_minor AS "amountMinor", r.currency, r.direction, r.label, r.counted,
             cat.name AS category,
             COALESCE(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags,
             r.user_classified_at IS NOT NULL AS "classifiedByYou"

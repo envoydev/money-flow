@@ -105,7 +105,7 @@ async function budgetLines(
     `WITH spent AS (
        SELECT r.category_id, r.currency, sum(r.amount_minor)::BIGINT AS spent
          FROM records AS r
-        WHERE r.user_id = $1 AND r.period_start = $2::date AND r.direction = 'spend'
+        WHERE r.user_id = $1 AND r.period_start = $2::date AND r.direction = 'spend' AND r.counted
         GROUP BY r.category_id, r.currency
      ),
      plans AS (

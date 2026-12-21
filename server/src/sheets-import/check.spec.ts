@@ -46,6 +46,7 @@ function importedFrom(extraction: Extraction): Imported {
       label: r.label,
       category: r.category,
       tags: [...new Set(r.tags)],
+      counted: !r.tags.includes('not_counted'),
     })),
     balances: extraction.balances.map((b) => ({
       extractId: b.id,
@@ -224,6 +225,24 @@ describe('compareImport', () => {
   });
 });
 
+describe('the counted mark', () => {
+  it('names a record that counts though its sheet leaves it out', async () => {
+    const fixture = anExtraction();
+    fixture.records[0] = aRecord({ tags: ['not_counted'] });
+    const extraction = await extractionOf(fixture);
+
+    const right = compareImport(extraction, importedFrom(extraction), EXPONENTS);
+    const wrong = compareImport(
+      extraction,
+      withRecord(importedFrom(extraction), 0, { counted: true }),
+      EXPONENTS,
+    );
+
+    expect(right.differences).toEqual([]);
+    expect(wrong.differences.map((d) => d.field)).toEqual(['counted']);
+  });
+});
+
 describe('a record you classified', () => {
   it('is no block or label difference and is counted', async () => {
     const extraction = await extractionOf();
@@ -233,6 +252,7 @@ describe('a record you classified', () => {
       withRecord(importedFrom(extraction), 0, {
         category: 'ZZ-mine',
         tags: ['ZZ-label'],
+        counted: false,
         classifiedByYou: true,
       }),
       EXPONENTS,

@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import type { MoneyRecord } from '../api/api-types';
 import { CORE_MESSAGES, type CoreMessages } from '../core.messages';
 import { formatDay } from '../dates';
+import { flowOf } from '../flow';
 import { I18n } from '../i18n/i18n';
 import { formatAmount } from '../money';
 import { blockTitle, periodTitle } from '../period/period';
@@ -17,37 +18,35 @@ interface RecordRow {
   readonly period: string;
   readonly amount: string;
   readonly tone: AmountTone;
-  readonly direction: string;
+  readonly flow: string;
+  readonly kind: string;
   readonly category: string;
   readonly notPaid: boolean;
+  readonly notCounted: boolean;
   readonly label: string | null;
   readonly labels: readonly string[];
   readonly storage: string | undefined;
 }
 
-function directionText(record: MoneyRecord, core: CoreMessages, m: ListMessages): string {
+function kindText(record: MoneyRecord, core: CoreMessages, m: ListMessages): string {
   if (record.moveId !== null) return record.amountMinor < 0 ? m.moveOut : m.moveIn;
   const label = core.directions[record.direction];
-  return record.amountMinor < 0 ? m.moneyBack(label) : label;
+  const isRefund = record.direction === 'spend' && record.amountMinor < 0;
+  return isRefund ? m.moneyBack(label) : label;
 }
 
-/** Money out of the household is negative, money in positive; other directions keep no sign. */
-function signedMinor(record: MoneyRecord): number | undefined {
-  if (record.moveId !== null) return undefined;
-  if (record.direction === 'spend') return -record.amountMinor;
-  return record.direction === 'income' ? record.amountMinor : undefined;
-}
-
-function amountOf(
-  record: MoneyRecord,
-  exponent: number | undefined,
-): Pick<RecordRow, 'amount' | 'tone'> {
-  const signed = signedMinor(record);
-  const minor = signed ?? record.amountMinor;
+/** The amount with no sign: the type names the way the money went. */
+function amountText(record: MoneyRecord, exponent: number | undefined): string {
+  const minor = Math.abs(record.amountMinor);
   const digits = exponent === undefined ? String(minor) : formatAmount(minor, exponent);
-  const amount = `${signed !== undefined && signed > 0 ? '+' : ''}${digits} ${record.currency}`;
-  if (signed === undefined || signed === 0) return { amount, tone: 'none' };
-  return { amount, tone: signed > 0 ? 'income' : 'spend' };
+  return `${digits} ${record.currency}`;
+}
+
+/** Only an income and a spend change what the household has, so only they take a colour. */
+function toneOf(record: MoneyRecord): AmountTone {
+  if (record.moveId !== null) return 'none';
+  if (record.direction !== 'spend' && record.direction !== 'income') return 'none';
+  return flowOf(record.direction, record.amountMinor) === 'deposit' ? 'income' : 'spend';
 }
 
 @Component({
@@ -65,20 +64,23 @@ export class RecordList {
   readonly showPeriod = input(false);
 
   readonly #i18n = inject(I18n);
-  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(RECORD_LIST_MESSAGES);
 
   protected readonly rows = computed<RecordRow[]>(() => {
-    const core = this.#core();
+    const core = this.core();
     const m = this.m();
     return this.records().map((record) => ({
       id: record.id,
       when: record.occurredOn === null ? m.noDay : formatDay(record.occurredOn, core),
       period: periodTitle(record.periodStart, core),
-      ...amountOf(record, this.exponents().get(record.currency)),
-      direction: directionText(record, core, m),
+      amount: amountText(record, this.exponents().get(record.currency)),
+      tone: toneOf(record),
+      flow: core.flows[flowOf(record.direction, record.amountMinor)],
+      kind: kindText(record, core, m),
       category: blockTitle(record.category, core),
       notPaid: record.direction === 'planned',
+      notCounted: !record.counted,
       label: record.label,
       labels: record.labels,
       storage: record.storageId === null ? undefined : this.storageNames().get(record.storageId),

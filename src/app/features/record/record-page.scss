@@ -36,6 +36,17 @@ p {
   font-weight: 600;
 }
 
+.flow,
+.kind {
+  display: block;
+}
+
+.kind,
+.hint {
+  color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
+}
+
 .classify,
 .field {
   display: grid;

@@ -244,10 +244,45 @@ describe('RecordPage', () => {
 
       const req = http.expectOne('/api/records/7');
       expect(req.request.method).toBe('PATCH');
-      expect(req.request.body).toEqual({ category: 'ZZ-rent', labels: ['ZZ-food'] });
+      expect(req.request.body).toEqual({
+        category: 'ZZ-rent',
+        labels: ['ZZ-food'],
+        counted: true,
+      });
       req.flush({ ...RECORD, category: 'ZZ-rent' });
 
       await vi.waitFor(() => expect(url()).toBe('/block/ZZ-rent?period=2026-11-16'));
+    });
+
+    it('shows a transfer out as a withdrawal with no minus, and its kind below', async () => {
+      await openRecord({ ...RECORD, direction: 'transfer', amountMinor: -50000, currency: 'USD' });
+
+      const facts = root().querySelector('dl.facts')?.textContent ?? '';
+      expect(root().querySelector('.amount')?.textContent.trim()).toBe('500.00 USD');
+      expect(root().querySelector('.flow')?.textContent.trim()).toBe('Withdraw');
+      expect(root().querySelector('.kind')?.textContent.trim()).toBe('Transfer');
+      expect(facts).not.toContain('-500');
+    });
+
+    it('saves a record as not counted when its box is cleared', async () => {
+      await openRecord();
+      const box = field<HTMLInputElement>('record-edit-counted-input');
+      expect(box.checked).toBe(true);
+
+      box.click();
+      await settle();
+      await submit();
+
+      const req = http.expectOne('/api/records/7');
+      expect(req.request.body).toMatchObject({ counted: false });
+      req.flush({ ...RECORD, counted: false });
+      await vi.waitFor(() => expect(url()).toBe('/block/ZZ-daily?period=2026-11-16'));
+    });
+
+    it('starts with a clear box for a record that is not counted', async () => {
+      await openRecord({ ...RECORD, counted: false });
+
+      expect(field<HTMLInputElement>('record-edit-counted-input').checked).toBe(false);
     });
 
     it('deletes after the confirm and opens the block page', async () => {
@@ -280,6 +315,8 @@ describe('RecordPage', () => {
 
     it('names both sides when the record is a move leg', async () => {
       await openRecord({ ...RECORD, direction: 'transfer', moveId: 3 });
+
+      expect(root().textContent).toContain('This changes both sides of the move.');
 
       button('Delete')?.click();
       await settle();

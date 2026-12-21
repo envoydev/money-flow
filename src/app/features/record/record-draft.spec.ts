@@ -11,6 +11,7 @@ const DRAFT: RecordDraft = {
   storageId: '3',
   block: 'ZZ-daily',
   labels: ['ZZ-food'],
+  counted: false,
 };
 
 describe('RecordDraftStore', () => {
@@ -27,6 +28,13 @@ describe('RecordDraftStore', () => {
     store.save(7, DRAFT);
     expect(store.take(7)).toEqual(DRAFT);
     expect(store.take(7)).toBeUndefined();
+  });
+
+  it('reads a draft saved before the counted mark as counted', () => {
+    const { counted: _, ...old } = DRAFT;
+    sessionStorage.setItem('money-flow.record-draft', JSON.stringify({ userId: 7, draft: old }));
+
+    expect(store.take(7)).toEqual({ ...old, counted: true });
   });
 
   it('drops a draft saved for another user', () => {

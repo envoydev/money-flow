@@ -29,8 +29,8 @@ const YEAR_SQL = `
   SELECT to_char(date_trunc('month', period_start), 'YYYY-MM') AS month,
          GROUPING(date_trunc('month', period_start)) = 1 AS is_year,
          currency,
-         COALESCE(SUM(amount_minor) FILTER (WHERE direction = 'income'), 0)::bigint AS income_minor,
-         COALESCE(SUM(amount_minor) FILTER (WHERE direction = 'spend'), 0)::bigint AS spend_minor
+         COALESCE(SUM(amount_minor) FILTER (WHERE counted AND direction = 'income'), 0)::bigint AS income_minor,
+         COALESCE(SUM(amount_minor) FILTER (WHERE counted AND direction = 'spend'), 0)::bigint AS spend_minor
     FROM records
    WHERE user_id = $1
      AND period_start >= $2::date

@@ -46,6 +46,7 @@ interface ListQuery {
 interface ClassifyBody {
   readonly category: string | null;
   readonly labels: readonly string[];
+  readonly counted?: boolean;
 }
 
 interface CreateBody {
@@ -58,6 +59,7 @@ interface CreateBody {
   readonly category?: string | null;
   readonly labels?: readonly string[];
   readonly unsettledCellId?: number;
+  readonly counted?: boolean;
 }
 
 const categorySchema = { type: ['string', 'null'], maxLength: 200 } as const;
@@ -100,6 +102,7 @@ const createSchema = {
       category: categorySchema,
       labels: labelsSchema,
       unsettledCellId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
+      counted: { type: 'boolean' },
     },
   },
 } as const;
@@ -119,7 +122,7 @@ const classifySchema = {
     type: 'object',
     additionalProperties: false,
     required: ['category', 'labels'],
-    properties: { category: categorySchema, labels: labelsSchema },
+    properties: { category: categorySchema, labels: labelsSchema, counted: { type: 'boolean' } },
   },
 } as const;
 
@@ -242,6 +245,7 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             label: label === '' ? null : label,
             storageId,
             unsettledCellId,
+            counted: body.counted ?? true,
             ...parseClassification(body.category, body.labels),
           });
           if (result.kind === 'no_cell')
@@ -295,8 +299,11 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
       async (request) => {
         const { user } = authOf(request);
         const id = Number(request.params.id);
-        const classification = parseClassification(request.body.category, request.body.labels);
-        const record = await classifyRecord(pool, user.id, id, classification);
+        const { category, labels, counted } = request.body;
+        const record = await classifyRecord(pool, user.id, id, {
+          ...parseClassification(category, labels),
+          ...(counted === undefined ? {} : { counted }),
+        });
         if (!record) throw notFound();
         request.log.info({ userId: user.id, recordId: id }, 'record classified');
         return record;

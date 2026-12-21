@@ -84,6 +84,7 @@ describe('POST /api/records', () => {
       unsettledCellId: null,
       category: null,
       labels: [],
+      counted: true,
       createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
     });
     expect((await page()).items).toEqual([created]);
@@ -393,6 +394,23 @@ function getOne(id: number, as: SignedIn = asAlice) {
   return app.inject({ method: 'GET', url: `/api/records/${id}`, cookies: as.cookies });
 }
 
+async function moveLegs(round = 0): Promise<[number, number]> {
+  const bank = await storageOf(alice.id, `Bank ${round}`);
+  const vault = await storageOf(alice.id, `Vault ${round}`);
+  const { rows } = await pool.query<{ id: number }>(
+    'INSERT INTO moves (user_id) VALUES ($1) RETURNING id',
+    [alice.id],
+  );
+  const legs = await pool.query<{ id: number }>(
+    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id)
+     VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', -100, 'UAH', 'transfer', $2, $4),
+            ($1, '2026-03-01', '2026-03-01', '2026-03-01', 100, 'UAH', 'transfer', $3, $4)
+     RETURNING id`,
+    [alice.id, bank, vault, rows[0]!.id],
+  );
+  return [legs.rows[0]!.id, legs.rows[1]!.id];
+}
+
 const NOVEMBER = { start: '2026-11-16', end: '2026-12-15' };
 
 describe('sheet periods', () => {
@@ -558,6 +576,63 @@ describe('blocks and labels', () => {
   });
 });
 
+describe('the counted mark', () => {
+  const same = { category: null, labels: [] };
+
+  it('stores a record that does not count', async () => {
+    const res = await create({ ...valid, counted: false });
+
+    expect(res.statusCode).toBe(201);
+    expect((await getOne(res.json().id)).json()).toMatchObject({ counted: false });
+  });
+
+  it('changes the mark, and a change that names none keeps it', async () => {
+    const id = (await create(valid)).json().id;
+
+    expect((await patch(id, { ...same, counted: false })).json()).toMatchObject({ counted: false });
+    expect((await patch(id, same)).json()).toMatchObject({ counted: false });
+    expect((await patch(id, { ...same, counted: true })).json()).toMatchObject({ counted: true });
+  });
+
+  it.each(['no', 0, null])('refuses the mark %j', async (counted) => {
+    const id = (await create(valid)).json().id;
+
+    expect((await patch(id, { ...same, counted })).statusCode).toBe(400);
+    expect((await create({ ...valid, counted })).statusCode).toBe(400);
+  });
+
+  it("leaves another user's record as it is", async () => {
+    const id = await imported(bob.id, NOVEMBER);
+
+    expect((await patch(id, { ...same, counted: false })).statusCode).toBe(404);
+    const { rows } = await pool.query('SELECT counted FROM records WHERE id = $1', [id]);
+    expect(rows).toEqual([{ counted: true }]);
+  });
+
+  it('sets both legs of a move, and only the named leg gets the category', async () => {
+    const [out, into] = await moveLegs();
+
+    await patch(out, { category: 'ZZ-mine', labels: [], counted: false });
+
+    expect((await getOne(out)).json()).toMatchObject({ counted: false, category: 'ZZ-mine' });
+    expect((await getOne(into)).json()).toMatchObject({ counted: false, category: null });
+  });
+
+  it('answers two changes sent at once on opposite legs of a move', async () => {
+    const [out, into] = await moveLegs();
+
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => patch(i % 2 ? out : into, { ...same, counted: i > 3 })),
+    );
+
+    expect(answers.map((res) => res.statusCode)).toEqual(Array(8).fill(200));
+    const { rows } = await pool.query('SELECT DISTINCT counted FROM records WHERE id = ANY($1)', [
+      [out, into],
+    ]);
+    expect(rows).toHaveLength(1);
+  });
+});
+
 describe('records made from sheet cells', () => {
   it('links a record to an open cell, once', async () => {
     const cell = await unsettledCell(alice.id);
@@ -585,25 +660,32 @@ describe('records made from sheet cells', () => {
 });
 
 describe('deleting a move leg', () => {
+  it('answers a delete and a change sent at once on opposite legs', async () => {
+    for (let round = 0; round < 15; round += 1) {
+      const [out, into] = await moveLegs(round);
+
+      const [changed, deleted] = await Promise.all([
+        patch(out, { category: null, labels: [], counted: true }),
+        app.inject({
+          method: 'DELETE',
+          url: `/api/records/${into}`,
+          cookies: asAlice.cookies,
+          headers: asAlice.headers,
+        }),
+      ]);
+
+      expect(deleted.statusCode).toBe(204);
+      expect([200, 404]).toContain(changed.statusCode);
+    }
+  });
+
   it('deletes both legs of the move', async () => {
-    const bank = await storageOf(alice.id, 'Bank');
-    const vault = await storageOf(alice.id, 'Vault');
-    const { rows } = await pool.query<{ id: number }>(
-      'INSERT INTO moves (user_id) VALUES ($1) RETURNING id',
-      [alice.id],
-    );
-    const moveId = rows[0]?.id;
-    const legs = await pool.query<{ id: number }>(
-      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id)
-       VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', -100, 'UAH', 'transfer', $2, $4),
-              ($1, '2026-03-01', '2026-03-01', '2026-03-01', 100, 'UAH', 'transfer', $3, $4)
-       RETURNING id`,
-      [alice.id, bank, vault, moveId],
-    );
+    const [out] = await moveLegs();
+    const { moveId } = (await getOne(out)).json();
     await create(valid);
     const res = await app.inject({
       method: 'DELETE',
-      url: `/api/records/${legs.rows[0]?.id}`,
+      url: `/api/records/${out}`,
       cookies: asAlice.cookies,
       headers: asAlice.headers,
     });

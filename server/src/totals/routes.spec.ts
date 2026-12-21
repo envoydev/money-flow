@@ -16,7 +16,7 @@ let asAlice: SignedIn;
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 4 });
+  await migrate(pool);
 });
 
 beforeEach(async () => {
@@ -44,11 +44,12 @@ async function add(
   direction: string,
   amountMinor: number,
   currency = 'UAH',
+  counted = true,
 ): Promise<void> {
   await pool.query(
-    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction)
-     VALUES ($1, $2, $2, $2, $3, $4, $5)`,
-    [userId, day, amountMinor, currency, direction],
+    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, counted)
+     VALUES ($1, $2, $2, $2, $3, $4, $5, $6)`,
+    [userId, day, amountMinor, currency, direction, counted],
   );
 }
 
@@ -91,6 +92,22 @@ describe('GET /api/totals', () => {
         { currency: 'UAH', incomeMinor: 1000000, spendMinor: 50000 },
         { currency: 'USD', incomeMinor: 50000, spendMinor: 0 },
       ],
+    });
+  });
+
+  it('leaves out a record that is not counted, and still lists its month', async () => {
+    await add(alice.id, '2026-01-06', 'spend', 25000);
+    await add(alice.id, '2026-01-07', 'spend', 4000, 'UAH', false);
+    await add(alice.id, '2026-02-07', 'spend', 700, 'UAH', false);
+    await add(alice.id, '2026-02-08', 'income', 900, 'UAH', false);
+
+    expect((await totals('?year=2026')).json()).toEqual({
+      year: 2026,
+      months: [
+        { month: '2026-01', totals: [{ currency: 'UAH', incomeMinor: 0, spendMinor: 25000 }] },
+        { month: '2026-02', totals: [{ currency: 'UAH', incomeMinor: 0, spendMinor: 0 }] },
+      ],
+      totals: [{ currency: 'UAH', incomeMinor: 0, spendMinor: 25000 }],
     });
   });
 

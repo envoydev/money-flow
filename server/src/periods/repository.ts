@@ -86,11 +86,11 @@ interface BlockRow {
 export async function periodBlocks(pool: pg.Pool, userId: number, start: string): Promise<Block[]> {
   const { rows } = await pool.query<BlockRow>(
     `SELECT c.name, r.currency, count(*)::INT AS records,
-            COALESCE(sum(r.amount_minor) FILTER (WHERE r.direction = 'income'), 0)::BIGINT AS income,
-            COALESCE(sum(r.amount_minor) FILTER (WHERE r.direction = 'spend'), 0)::BIGINT AS spend,
-            COALESCE(sum(r.amount_minor) FILTER (WHERE r.direction = 'transfer'), 0)::BIGINT AS transfer,
-            COALESCE(sum(r.amount_minor) FILTER (WHERE r.direction = 'carry_over'), 0)::BIGINT AS carry_over,
-            COALESCE(sum(r.amount_minor) FILTER (WHERE r.direction = 'planned'), 0)::BIGINT AS planned
+            COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'income'), 0)::BIGINT AS income,
+            COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'spend'), 0)::BIGINT AS spend,
+            COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'transfer'), 0)::BIGINT AS transfer,
+            COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'carry_over'), 0)::BIGINT AS carry_over,
+            COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'planned'), 0)::BIGINT AS planned
        FROM records AS r
        LEFT JOIN categories AS c ON c.user_id = r.user_id AND c.id = r.category_id
       WHERE r.user_id = $1 AND r.period_start = $2::date

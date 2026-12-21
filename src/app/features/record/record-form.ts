@@ -109,6 +109,7 @@ export class RecordForm {
         storageId: '',
         block: start.block,
         labels: [],
+        counted: true,
         ...(cell === null ? this.#restoredDraft() : undefined),
       };
     },
@@ -256,8 +257,8 @@ export class RecordForm {
   }
 
   #newRecord(): NewRecord {
-    const { occurredOn, amount, refund, currency, direction, label, storageId, block, labels } =
-      this.#model();
+    const model = this.#model();
+    const { occurredOn, amount, refund, currency, direction, label, storageId, block } = model;
     const parsed = parseAmount(amount, this.#exponent());
     if (!parsed.ok) throw new Error('amount validated before submit');
     const cell = this.unsettledCellId();
@@ -267,7 +268,8 @@ export class RecordForm {
       currency,
       direction,
       category: block.trim() === '' ? null : block.trim(),
-      labels,
+      labels: model.labels,
+      counted: model.counted,
       ...(this.showStorage() && storageId !== '' ? { storageId: Number(storageId) } : {}),
       ...(cell === null ? {} : { unsettledCellId: cell }),
     };

@@ -53,7 +53,7 @@ describe('RecordList', () => {
   it('reads 1250 minor units with exponent 2 as 12.50, and names the storage', async () => {
     await render([aRecord({ amountMinor: 1250, storageId: 3 })]);
 
-    expect(root().querySelector('.amount')?.textContent.trim()).toBe('-12.50 USD');
+    expect(root().querySelector('.amount')?.textContent.trim()).toBe('12.50 USD');
     expect(root().textContent).toContain('ZZ-bank');
   });
 
@@ -64,7 +64,37 @@ describe('RecordList', () => {
     expect(root().querySelector('.period')?.textContent.trim()).toBe('October 2026');
   });
 
-  it('signs a spend with a minus and an income with a plus, in their colours', async () => {
+  it('names each record a deposit or a withdrawal, with its kind below', async () => {
+    await render([
+      aRecord({ id: 1, direction: 'transfer', amountMinor: -50000 }),
+      aRecord({ id: 2, direction: 'transfer', amountMinor: 50000 }),
+      aRecord({ id: 3, direction: 'spend', amountMinor: 1250 }),
+      aRecord({ id: 4, direction: 'spend', amountMinor: -100 }),
+      aRecord({ id: 5, direction: 'transfer', amountMinor: -100, moveId: 9 }),
+    ]);
+
+    const texts = (selector: string) =>
+      [...root().querySelectorAll(selector)].map((el) => el.textContent.trim());
+    expect(texts('.flow')).toEqual(['Withdraw', 'Deposit', 'Withdraw', 'Deposit', 'Withdraw']);
+    expect(texts('.kind')).toEqual([
+      'Transfer',
+      'Transfer',
+      'Spend',
+      'Spend (money back)',
+      'Move out',
+    ]);
+    expect(texts('.amount')[0]).toBe('500.00 USD');
+  });
+
+  it('says which records are not counted', async () => {
+    await render([aRecord({ id: 1, counted: false }), aRecord({ id: 2 })]);
+
+    const rows = [...root().querySelectorAll('tbody tr')];
+    expect(rows[0]?.textContent).toContain('not counted');
+    expect(rows[1]?.textContent).not.toContain('not counted');
+  });
+
+  it('shows every amount with no sign, a spend and an income in their colours', async () => {
     await render([
       aRecord({ id: 1, direction: 'spend', amountMinor: 1250 }),
       aRecord({ id: 2, direction: 'income', amountMinor: 300 }),
@@ -74,9 +104,9 @@ describe('RecordList', () => {
 
     const amounts = [...root().querySelectorAll('.amount')];
     expect(amounts.map((a) => a.textContent.trim())).toEqual([
-      '-12.50 USD',
-      '+3.00 USD',
-      '+1.00 USD',
+      '12.50 USD',
+      '3.00 USD',
+      '1.00 USD',
       '5.00 USD',
     ]);
     expect(amounts[0]?.classList).toContain('spend-text');
@@ -106,10 +136,11 @@ describe('RecordList', () => {
     await render([
       aRecord({ id: 1, direction: 'planned', occurredOn: null, labels: ['ZZ-food'] }),
       aRecord({ id: 2, direction: 'spend', amountMinor: -100, storageId: 3, category: 'daily' }),
-      aRecord({ id: 3, moveId: 4, direction: 'transfer', amountMinor: -100 }),
+      aRecord({ id: 3, moveId: 4, direction: 'transfer', amountMinor: -100, counted: false }),
     ]);
 
     expect(root().textContent).toContain('без дня');
+    expect(root().textContent).toContain('не враховано');
     expectNoEnglish(root(), ['ZZ-food', 'ZZ-bank']);
     localStorage.clear();
   });

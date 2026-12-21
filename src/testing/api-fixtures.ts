@@ -28,6 +28,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     unsettledCellId: null,
     category: null,
     labels: [],
+    counted: true,
     createdAt: '2026-12-01T10:00:00Z',
     ...overrides,
   };

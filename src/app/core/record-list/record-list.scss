@@ -35,9 +35,12 @@ td {
 
 .label,
 .chips,
+.flow,
+.kind,
 .storage,
 .period,
-.not-paid {
+.not-paid,
+.not-counted {
   display: block;
 }
 
@@ -45,14 +48,17 @@ td {
   margin-block-start: var(--space-1);
 }
 
+.kind,
 .storage,
 .period,
-.not-paid {
+.not-paid,
+.not-counted {
   font: var(--mat-sys-body-medium);
   color: var(--color-text-muted);
 }
 
-.not-paid {
+.not-paid,
+.not-counted {
   font-style: italic;
 }
 
