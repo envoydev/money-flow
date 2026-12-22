@@ -36,7 +36,9 @@ class DailyLabelTests(unittest.TestCase):
                 daily_labels.load_answers(self.folder / daily_labels.ANSWERS_FILE))
 
     def labels(self, text, rules=None, answers=None):
-        return daily_labels.labels_for(text, *self.load(rules, answers))
+        records = [daily(text)]
+        daily_labels.apply(records, *self.load(rules, answers))
+        return tuple(records[0]["tags"][1:])
 
     def test_a_pattern_matches_inside_a_longer_text_whatever_the_case(self):
         self.assertEqual(self.labels("Paid ZZ-SHOP today", {"ZZ-food": ["zz-sho"]}), ("ZZ-food",))
@@ -155,7 +157,7 @@ class DailyLabelTests(unittest.TestCase):
 
         count = daily_labels.apply(records, rules, answers)
 
-        self.assertEqual(count, daily_labels.DailyLabelCount(records=3, labelled=2))
+        self.assertEqual(count, daily_labels.DailyLabelCount(records=3, labelled=2, from_rule=1))
         self.assertEqual([r["tags"] for r in records],
                          [["daily", "ZZ-food"], ["daily", "ZZ-eat"], ["daily"], []])
         self.assertEqual(shared, ["daily"])
@@ -229,6 +231,77 @@ class DailyLabelTests(unittest.TestCase):
 
         self.assertEqual(records[0]["tags"], ["daily"])
 
+    def rest(self, *records, rules=None, answers=None):
+        loaded, answers = self.load(rules, answers)
+        rows = [{"label": "ZZ-text", "tags": [], "direction": "spend", **record} for record in records]
+        count = daily_labels.label_rest(rows, loaded, answers)
+        return [row["tags"] for row in rows], count
+
+    def test_a_spend_outside_the_daily_blocks_gets_its_rule_label_and_keeps_its_flag(self):
+        tags, count = self.rest({"category": "pot:ZZ-home", "label": "ZZ-bread", "tags": ["pot"]},
+                                rules={"ZZ-food": ["zz-bread"]})
+
+        self.assertEqual(tags, [["pot", "ZZ-food"]])
+        self.assertEqual(count, daily_labels.RestLabelCount(ruled=1, general=0, from_rule=1))
+
+    def test_a_record_no_rule_knows_gets_the_name_of_its_category_as_its_label(self):
+        tags, count = self.rest(
+            {"category": "pot:ZZ-Cafe", "tags": ["pot"]},
+            {"category": "pot:ZZ-Cafe", "direction": "transfer", "tags": ["pot"]},
+            {"category": "savings:ZZ-Bank", "direction": "carry_over", "tags": ["savings"]},
+            {"category": "income", "direction": "income"},
+            {"category": "carry_over", "direction": "carry_over"},
+            {"category": "mandatory", "direction": "transfer", "tags": ["mandatory"]},
+            {"category": "subscriptions", "tags": ["subscriptions"]},
+            {"category": "daily", "tags": ["daily"]},
+            {"category": "personal", "label": None, "tags": ["personal"]},
+            {"category": "ZZ-custom"},
+        )
+
+        self.assertEqual(tags, [["pot", "ZZ-Cafe"], ["pot", "ZZ-Cafe"], ["savings", "ZZ-Bank"], ["Income"],
+                                ["Left from last period"], ["Fixed bills"], ["Subscriptions"], ["Everyday"],
+                                ["Personal"], ["ZZ-custom"]])
+        self.assertEqual(count, daily_labels.RestLabelCount(ruled=0, general=10))
+
+    def test_the_import_mark_of_a_category_is_not_a_label(self):
+        tags, _ = self.rest({"category": "daily", "tags": ["daily", "ZZ-food", "not_counted"]})
+
+        self.assertEqual(tags, [["ZZ-food", "not_counted"]])
+
+    def test_a_rule_does_not_label_income_or_saved_money(self):
+        tags, _ = self.rest({"category": "income", "direction": "income"},
+                            {"category": "savings:ZZ-bank", "direction": "transfer"}, rules={"ZZ-food": ["zz-text"]})
+
+        self.assertEqual(tags, [["Income"], ["ZZ-bank"]])
+
+    def test_a_record_with_a_visible_label_is_left_alone(self):
+        tags, count = self.rest({"category": "daily", "tags": ["daily", "ZZ-food"]})
+
+        self.assertEqual(tags, [["ZZ-food"]])
+        self.assertEqual(count, daily_labels.RestLabelCount(ruled=0, general=0))
+
+    def test_a_savings_label_the_app_hides_gets_a_visible_one_beside_it(self):
+        tags, _ = self.rest({"category": "daily", "tags": ["daily", "Savings"]})
+
+        self.assertEqual(tags, [["Savings", "Saved money"]])
+
+    def test_records_that_share_a_tags_list_do_not_share_their_labels(self):
+        shared = ["pot"]
+        tags, _ = self.rest({"category": "pot:ZZ-a", "label": "ZZ-bread", "tags": shared},
+                            {"category": "pot:ZZ-a", "tags": shared}, rules={"ZZ-food": ["zz-bread"]})
+
+        self.assertEqual(tags, [["pot", "ZZ-food"], ["pot", "ZZ-a"]])
+        self.assertEqual(shared, ["pot"])
+
+    def test_apply_files_leaves_no_record_without_a_label(self):
+        self.write({"ZZ-food": ["zz-bread"]}, answer_file([]))
+        records = [{**daily("ZZ-bread"), "direction": "spend"}, {**daily("ZZ-other"), "direction": "spend"},
+                   {"category": "income", "label": "ZZ-pay", "tags": [], "direction": "income"}]
+
+        daily_labels.apply_files(records, self.folder)
+
+        self.assertEqual([r["tags"] for r in records], [["ZZ-food"], ["Everyday"], ["Income"]])
+
     def test_apply_files_changes_nothing_when_a_file_is_missing(self):
         for missing in (daily_labels.RULES_FILE, daily_labels.ANSWERS_FILE):
             with self.subTest(missing=missing):
@@ -239,9 +312,51 @@ class DailyLabelTests(unittest.TestCase):
                 self.assertIsNone(daily_labels.apply_files(records, self.folder))
                 self.assertEqual(records[0]["tags"], ["daily"])
 
+    def test_an_answer_row_labels_income_and_carry_over_records(self):
+        tags, _ = self.rest({"category": "income", "direction": "income", "label": "ZZ-salary"},
+                            {"category": "carry_over", "direction": "income", "label": "ZZ-left"},
+                            answers=answer_file([("ZZ-salary", "ZZ-job", ""), ("ZZ-left", "ZZ-rest", "")]))
+
+        self.assertEqual(tags, [["ZZ-job"], ["ZZ-rest"]])
+
+    def test_a_record_with_no_text_takes_the_answer_for_its_cell(self):
+        rules, answers = self.load({}, answer_file([("cell ZZ-file ZZ-sheet A1:A1", "ZZ-cash", "")]))
+        records = [{**daily(None), "source": {"file": "ZZ-file", "sheet": "ZZ-sheet", "range": "A1:A1"}}]
+
+        daily_labels.apply(records, rules, answers)
+
+        self.assertEqual(records[0]["tags"], ["daily", "ZZ-cash"])
+
+    def test_a_record_whose_text_is_only_an_amount_takes_the_answer_for_its_cell(self):
+        rules, answers = self.load({}, answer_file([("cell ZZ-file ZZ-sheet B2:B2", "ZZ-cash", "")]))
+        records = [{**daily("(12)"), "source": {"file": "ZZ-file", "sheet": "ZZ-sheet", "range": "B2:B2"}}]
+
+        daily_labels.apply(records, rules, answers)
+
+        self.assertEqual(records[0]["tags"], ["daily", "ZZ-cash"])
+
+    def test_a_rule_still_does_not_label_an_income_record_with_no_answer(self):
+        tags, _ = self.rest({"category": "income", "direction": "income", "label": "ZZ-bread"},
+                            rules={"ZZ-food": ["zz-bread"]}, answers=answer_file([("ZZ-other", "ZZ-eat", "")]))
+
+        self.assertEqual(tags, [["Income"]])
+
+    def test_apply_files_counts_the_labels_a_word_rule_made_in_every_block(self):
+        self.write({"ZZ-food": ["zz-bread"]}, answer_file([("ZZ-cafe", "ZZ-eat", "")]))
+        records = [daily("ZZ-bread"), daily("ZZ-cafe"),
+                   {"category": "personal", "direction": "spend", "label": "ZZ-bread roll", "tags": ["personal"]}]
+
+        count = daily_labels.apply_files(records, self.folder)
+
+        self.assertEqual(count.from_rule, 2)
+        self.assertTrue(daily_labels.summary_line(count).endswith("; 2 from a word rule"))
+
     def test_summary_line_gives_the_counts_or_says_why_nothing_ran(self):
-        self.assertEqual(daily_labels.summary_line(daily_labels.DailyLabelCount(records=3, labelled=2)),
-                         "labels: 2 of 3 daily and mandatory records labelled")
+        count = daily_labels.DailyLabelCount(records=3, labelled=2, rest=daily_labels.RestLabelCount(ruled=4, general=5),
+                                             from_rule=6)
+        self.assertEqual(daily_labels.summary_line(count),
+                         "labels: 2 of 3 daily and mandatory records labelled; 4 more by an answer row or a rule, "
+                         "5 with the name of their category; 6 from a word rule")
         self.assertEqual(daily_labels.summary_line(None),
                          "labels: not applied - label-rules.json or daily-unlabelled.md is missing")
 
@@ -260,7 +375,7 @@ class DailyLabelTests(unittest.TestCase):
 
         written = [json.loads(line) for line in (self.folder / "records.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(exit_code, 0)
-        self.assertEqual(written[0]["tags"], ["daily", "ZZ-food"])
+        self.assertEqual(written[0]["tags"], ["ZZ-food"])
         self.assertIn("labels: 1 of 1 daily and mandatory records labelled", output.getvalue())
 
 

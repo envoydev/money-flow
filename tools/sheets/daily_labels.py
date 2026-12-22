@@ -1,6 +1,6 @@
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.sheets.split_items import AMOUNT, BLOCKS
@@ -14,10 +14,40 @@ WHITESPACE = re.compile(r"\s+")
 WORD_START = "^"
 
 
+# The app's English names of the sheet blocks (src/app/core/core.messages.ts, sheetTitles).
+BLOCK_NAMES = {
+    "income": "Income",
+    "carry_over": "Left from last period",
+    "mandatory": "Fixed bills",
+    "planned": "Planned buys",
+    "subscriptions": "Subscriptions",
+    "daily": "Everyday",
+    "personal": "Personal",
+    "apartment": "Apartment",
+    "cash_ledger": "Old cash book",
+    "pot": "Set aside",
+}
+CATEGORY_PREFIXES = ("pot:", "savings:")
+SAVED_MONEY = "Saved money"
+OTHER = "Other"
+RULED_DIRECTIONS = ("spend", "planned")
+# The app hides these labels (server/src/periods/blocks.ts, FLAG_TAGS).
+HIDDEN_LABELS = ("pot", "savings", "not_counted")
+
+
+@dataclass(frozen=True)
+class RestLabelCount:
+    ruled: int
+    general: int
+    from_rule: int = 0
+
+
 @dataclass(frozen=True)
 class DailyLabelCount:
     records: int
     labelled: int
+    rest: RestLabelCount = RestLabelCount(ruled=0, general=0)
+    from_rule: int = 0
 
 
 def normalize(text: str | None) -> str | None:
@@ -81,14 +111,23 @@ def _matches(pattern: str, text: str) -> bool:
     return pattern in text
 
 
-def labels_for(text: str | None, rules: dict[str, tuple[str, ...]], answers: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+def _rule_labels(text: str | None, rules: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
     normalized = normalize(text)
     if normalized is None:
         return ()
-    key = answer_key(text)
-    if key in answers:
-        return answers[key]
     return tuple(sorted(label for label, patterns in rules.items() if any(_matches(pattern, normalized) for pattern in patterns)))
+
+
+def cell_key(source: dict | None) -> str | None:
+    if not source:
+        return None
+    return answer_key(f"cell {source['file']} {source['sheet']} {source['range']}")
+
+
+def record_answer(record: dict, answers: dict[str, tuple[str, ...]]) -> tuple[str, ...] | None:
+    """The answer row for the record's text, or for its sheet cell when the text gives no key; None when no row."""
+    key = answer_key(record.get("label")) or cell_key(record.get("source"))
+    return answers.get(key) if key else None
 
 
 def _row_answer(record: dict, answers: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
@@ -98,26 +137,67 @@ def _row_answer(record: dict, answers: dict[str, tuple[str, ...]]) -> tuple[str,
 
 
 def apply(records: list[dict], rules: dict[str, tuple[str, ...]], answers: dict[str, tuple[str, ...]]) -> DailyLabelCount:
-    considered = labelled = 0
+    considered = labelled = from_rule = 0
     for record in records:
         if record["category"] not in BLOCKS:
             continue
-        labels = labels_for(record["label"], rules, answers) or _row_answer(record, answers)
+        answer = record_answer(record, answers)
+        ruled = () if answer is not None else _rule_labels(record["label"], rules)
+        labels = answer or ruled or _row_answer(record, answers)
         # A block's records can share one tags list, so each record gets a new one.
         record["tags"] = [record["category"], *labels]
         considered += 1
         labelled += bool(labels)
-    return DailyLabelCount(records=considered, labelled=labelled)
+        from_rule += bool(ruled)
+    return DailyLabelCount(records=considered, labelled=labelled, from_rule=from_rule)
+
+
+def _is_visible(label: str) -> bool:
+    return label.casefold() not in HIDDEN_LABELS
+
+
+def _category_label(record: dict) -> str:
+    category = record["category"] or OTHER
+    name = BLOCK_NAMES.get(category, category)
+    for prefix in CATEGORY_PREFIXES:
+        name = name.removeprefix(prefix)
+    is_saving = category in BLOCK_NAMES and any(tag.casefold() == "savings" for tag in record["tags"])
+    return SAVED_MONEY if is_saving or not _is_visible(name) else name
+
+
+def label_rest(records: list[dict], rules: dict[str, tuple[str, ...]], answers: dict[str, tuple[str, ...]]) -> RestLabelCount:
+    """Drops the block's own mark, then labels each record that shows none: by its answer row, by a rule for a spend,
+    else by its category."""
+    ruled = general = from_rule = 0
+    for record in records:
+        if record["category"] in BLOCK_NAMES:
+            record["tags"] = [tag for tag in record["tags"] if tag != record["category"]]
+        if any(_is_visible(tag) for tag in record["tags"]):
+            continue
+        answer = record_answer(record, answers)
+        by_rule = answer is None and record["direction"] in RULED_DIRECTIONS
+        found = _rule_labels(record["label"], rules) if by_rule else answer or ()
+        labels = [label for label in found if _is_visible(label)]
+        ruled += bool(labels)
+        general += not labels
+        from_rule += by_rule and bool(labels)
+        record["tags"] = [*record["tags"], *(labels or [_category_label(record)])]
+    return RestLabelCount(ruled=ruled, general=general, from_rule=from_rule)
 
 
 def apply_files(records: list[dict], analysis_dir: Path) -> DailyLabelCount | None:
     rules_path, answers_path = analysis_dir / RULES_FILE, analysis_dir / ANSWERS_FILE
     if not rules_path.exists() or not answers_path.exists():
         return None
-    return apply(records, load_rules(rules_path), load_answers(answers_path))
+    rules, answers = load_rules(rules_path), load_answers(answers_path)
+    count = apply(records, rules, answers)
+    rest = label_rest(records, rules, answers)
+    return replace(count, rest=rest, from_rule=count.from_rule + rest.from_rule)
 
 
 def summary_line(count: DailyLabelCount | None) -> str:
     if count is None:
         return f"labels: not applied - {RULES_FILE} or {ANSWERS_FILE} is missing"
-    return f"labels: {count.labelled} of {count.records} daily and mandatory records labelled"
+    return (f"labels: {count.labelled} of {count.records} daily and mandatory records labelled; "
+            f"{count.rest.ruled} more by an answer row or a rule, {count.rest.general} with the name of their category; "
+            f"{count.from_rule} from a word rule")
