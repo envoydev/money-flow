@@ -1,0 +1,47 @@
+<section class="card" aria-labelledby="accounts-title">
+  <header>
+    <h2 id="accounts-title">{{ m().myAccounts }}</h2>
+    <a class="see-all" routerLink="/accounts">{{ m().seeAll }}</a>
+  </header>
+  @if (failed()) {
+    <div class="failed" role="alert">
+      <p>{{ m().loadFailed }}</p>
+      <button type="button" class="retry" (click)="retry()">{{ m().tryAgain }}</button>
+    </div>
+  } @else if (!loaded()) {
+    <p class="muted">{{ m().loading }}</p>
+  } @else if (hasAccounts()) {
+    <p class="totals">
+      @for (total of totals(); track total.currency) {
+        <strong [class.main]="$first">{{ total.text }}</strong>
+      }
+    </p>
+    <ul class="rows" role="list">
+      @for (account of accounts(); track account.id) {
+        <li class="account-row">
+          <span class="icon-circle dark"><app-icon [icon]="accountIcon" /></span>
+          <span class="account-name">{{ account.name }}</span>
+          <span class="account-balances">
+            @for (balance of account.balances; track $index) {
+              <b>{{ balance }}</b>
+            }
+          </span>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="muted">{{ sheetRows().length > 0 ? m().sheetBalances : m().noSheetBalances }}</p>
+    @if (sheetRows().length > 0) {
+      <ul class="rows" role="list">
+        @for (row of sheetRows(); track row.key) {
+          <li class="sheet-row">
+            <span class="kind">{{ row.kind }}</span>
+            <span>{{ row.label }}</span>
+            <b>{{ row.amount }}</b>
+          </li>
+        }
+      </ul>
+    }
+    <a matButton="filled" class="first-account" routerLink="/accounts">{{ m().addFirstAccount }}</a>
+  }
+</section>

@@ -1,0 +1,42 @@
+:host {
+  display: block;
+}
+
+.goal-form {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+mat-form-field {
+  inline-size: 100%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+button {
+  min-block-size: 44px;
+}
+
+p {
+  margin: 0;
+}
+
+.field-error,
+.form-error {
+  color: var(--color-danger-text);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}

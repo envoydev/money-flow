@@ -1,0 +1,96 @@
+<div class="page">
+  <app-page-header
+    [title]="m().title"
+    [withPeriod]="false"
+    [back]="{ to: '/settings', text: m().backToSettings }"
+  />
+
+  @if (loadFailed()) {
+    <p role="alert">{{ m().loadFailed }}</p>
+  } @else if (!loaded()) {
+    <p>{{ m().loading }}</p>
+  }
+
+  <section class="card" aria-labelledby="categories-title">
+    <div class="section-header">
+      <h2 id="categories-title">{{ m().categories }}</h2>
+      <app-name-form kind="category" (added)="reload()" />
+    </div>
+    @if (loaded()) {
+      @if (categories().length === 0) {
+        <p>{{ m().noCategories }}</p>
+      } @else {
+        <ul class="category-grid">
+          @for (category of categories(); track category.name) {
+            <li class="category-card">
+              <span class="icon-circle"><app-icon [icon]="category.icon" /></span>
+              <a routerLink="/transactions" [queryParams]="{ category: category.name }">{{
+                category.title
+              }}</a>
+              @if (category.pickable) {
+                <button
+                  class="pick"
+                  matButton
+                  type="button"
+                  [attr.data-name]="category.name"
+                  [attr.aria-label]="m().chooseIcon(category.title)"
+                  [attr.aria-expanded]="picking() === category.name"
+                  (click)="openPicker(category.name)"
+                >
+                  <app-icon [icon]="category.icon" />
+                </button>
+              }
+            </li>
+          }
+        </ul>
+      }
+    }
+    <p class="icon-status" role="status">{{ iconSaved() }}</p>
+    @if (picking(); as name) {
+      <div class="picker">
+        <h3>{{ m().iconsFor(pickingTitle()) }}</h3>
+        <ul
+          #picker
+          cdkListbox
+          cdkListboxOrientation="horizontal"
+          class="icons"
+          [attr.aria-label]="m().iconsFor(pickingTitle())"
+          [cdkListboxValue]="pickingKey() ? [pickingKey()] : []"
+          (cdkListboxValueChange)="onPick($event.value)"
+        >
+          @for (option of iconOptions(); track option.key) {
+            <li class="icon-option" [cdkOption]="option.key" [attr.aria-label]="option.label">
+              <app-icon [icon]="option.icon" />
+            </li>
+          }
+        </ul>
+        <button class="default-icon" matButton="outlined" type="button" (click)="setIcon(null)">
+          {{ m().defaultIcon }}
+        </button>
+        @if (iconError(); as text) {
+          <p class="icon-error" role="alert">
+            <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+          </p>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="card" aria-labelledby="labels-title">
+    <div class="section-header">
+      <h2 id="labels-title">{{ m().labels }}</h2>
+      <app-name-form kind="label" (added)="reload()" />
+    </div>
+    @if (loaded()) {
+      @if (labels().length === 0) {
+        <p>{{ m().noLabels }}</p>
+      } @else {
+        <ul class="chips">
+          @for (label of labels(); track label) {
+            <li class="chip">{{ label }}</li>
+          }
+        </ul>
+      }
+    }
+  </section>
+</div>

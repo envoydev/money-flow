@@ -1,0 +1,112 @@
+@let row = account();
+<article class="card item">
+  <header>
+    @if (mode() === 'renaming') {
+      <form class="rename" novalidate (submit)="onRename($event)">
+        <mat-form-field>
+          <mat-label>{{ m().newNameFor(row.name) }}</mat-label>
+          <input
+            #nameInput
+            matInput
+            type="text"
+            autocomplete="off"
+            [id]="'account-name-' + row.id"
+            [formField]="form.name"
+            [attr.aria-invalid]="nameError() ? 'true' : null"
+            [attr.aria-describedby]="nameError() ? 'account-name-error-' + row.id : null"
+          />
+        </mat-form-field>
+        @if (nameError(); as text) {
+          <p class="field-error" [id]="'account-name-error-' + row.id">
+            <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+          </p>
+        }
+        <div class="actions">
+          <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
+            {{ m().save }}
+          </button>
+          <button
+            matButton
+            type="button"
+            disabledInteractive
+            [disabled]="busy()"
+            (click)="cancel()"
+          >
+            {{ m().cancel }}
+          </button>
+        </div>
+      </form>
+    } @else {
+      <span class="icon-circle dark"><app-icon [icon]="accountIcon" /></span>
+      <div class="heading">
+        <h3>{{ row.name }}</h3>
+        <p class="kind">{{ row.kind }}</p>
+      </div>
+      <button
+        #menuButton
+        class="more"
+        matIconButton
+        type="button"
+        [matMenuTriggerFor]="menu"
+        [attr.aria-label]="m().moreOf(row.name)"
+      >
+        <app-icon [icon]="moreIcon" />
+      </button>
+      <mat-menu #menu="matMenu">
+        <button mat-menu-item type="button" (click)="startRename()">{{ m().rename }}</button>
+        <button mat-menu-item type="button" [disabled]="busy()" (click)="onArchive()">
+          {{ row.archived ? m().restore : m().archive }}
+        </button>
+        <button mat-menu-item type="button" (click)="askToDelete()">{{ m().delete }}</button>
+      </mat-menu>
+    }
+  </header>
+
+  @if (row.balances.length === 0) {
+    <p class="none">{{ m().noMoney }}</p>
+  } @else {
+    <ul class="balances">
+      @for (balance of row.balances; track balance.currency) {
+        <li class="balance" [class.debt]="balance.debt">
+          @if (balance.debt) {
+            <span class="debt-mark">{{ m().debt }}</span>
+          }
+          <b>{{ balance.text }}</b>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (mode() === 'confirming') {
+    <div class="actions confirm">
+      <span>{{ m().deleteQuestion(row.name) }}</span>
+      <button
+        #confirmButton
+        class="danger"
+        matButton="filled"
+        type="button"
+        [attr.aria-label]="m().confirmDeleteOf(row.name)"
+        disabledInteractive
+        [disabled]="busy()"
+        (click)="onDelete()"
+      >
+        {{ m().confirmDelete }}
+      </button>
+      <button
+        matButton
+        type="button"
+        [attr.aria-label]="m().cancelDeleteOf(row.name)"
+        disabledInteractive
+        [disabled]="busy()"
+        (click)="cancel()"
+      >
+        {{ m().cancel }}
+      </button>
+    </div>
+  }
+  @if (problemText(); as text) {
+    <p role="alert" class="problem">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+</article>

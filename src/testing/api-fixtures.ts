@@ -26,6 +26,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     storageId: null,
     moveId: null,
     unsettledCellId: null,
+    fromSheet: false,
     category: null,
     labels: [],
     counted: true,

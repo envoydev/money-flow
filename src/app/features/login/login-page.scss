@@ -2,27 +2,93 @@
   display: block;
 }
 
+.screen {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-6);
+  min-block-size: 100dvh;
+  padding: var(--space-6) var(--space-4);
+  background: var(--color-panel);
+  color: var(--color-on-panel);
+}
+
+.brand-panel {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.brand-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border-radius: 50%;
+  background: var(--color-lime);
+  color: var(--color-on-lime);
+  font-size: 1.25rem;
+}
+
+.brand-name,
+.brand-line {
+  margin: 0;
+}
+
+.brand-name {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.brand-line {
+  font: var(--mat-sys-body-large);
+}
+
 .login {
   box-sizing: border-box;
   inline-size: min(100%, 26rem);
-  margin: var(--space-8) auto;
 }
 
 h1 {
-  margin: 0 0 var(--space-6);
+  margin: 0 0 var(--space-4);
   font-size: 1.375rem;
   font-weight: 600;
-  color: var(--mat-sys-primary);
 }
 
 .login-form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-4);
+}
+
+mat-form-field {
+  border-radius: var(--radius);
+  background: #fff;
+  --mat-form-field-outlined-input-text-color: #1e4841;
+  --mat-form-field-outlined-label-text-color: #4a5352;
+  --mat-form-field-outlined-focus-label-text-color: #1e4841;
+  --mat-form-field-outlined-hover-label-text-color: #1e4841;
+  --mat-form-field-outlined-outline-color: #6f7977;
+  --mat-form-field-outlined-hover-outline-color: #1e4841;
+  --mat-form-field-outlined-focus-outline-color: #1e4841;
+  --mat-form-field-outlined-caret-color: #1e4841;
+}
+
+button[matButton] {
+  --mat-button-filled-container-color: var(--color-lime);
+  --mat-button-filled-label-text-color: var(--color-on-lime);
+  --mat-button-filled-state-layer-color: var(--color-on-lime);
+  min-block-size: 2.75rem;
 }
 
 .form-error {
   margin: 0;
-  color: var(--mat-sys-error);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-danger-bg);
+  color: var(--color-on-danger);
   font: var(--mat-sys-body-medium);
 }
 
@@ -31,6 +97,14 @@ h1 {
 }
 
 .session-ended {
-  margin: 0 0 1rem;
+  margin: 0 0 var(--space-4);
   font: var(--mat-sys-body-medium);
+}
+
+.switches {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  --mat-button-text-label-text-color: var(--color-on-panel);
+  --mat-icon-button-icon-color: var(--color-on-panel);
 }

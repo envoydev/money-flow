@@ -1,0 +1,17 @@
+<div class="line">
+  <div class="start"><ng-content /></div>
+  <div class="end"><ng-content select="[end]" /></div>
+</div>
+@if (filled() !== null) {
+  <div
+    class="track"
+    role="progressbar"
+    aria-valuemin="0"
+    aria-valuemax="100"
+    [class.over]="over()"
+    [attr.aria-valuenow]="filled()"
+    [attr.aria-label]="label()"
+  >
+    <div class="fill" [style.inline-size.%]="filled()"></div>
+  </div>
+}

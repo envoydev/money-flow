@@ -3,12 +3,14 @@ import { Injectable, inject } from '@angular/core';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 import { asApiProblem, toApiProblem } from '../api/api-error';
 import { User } from '../api/api-types';
+import { LastUsed } from '../last-used';
 import { Session } from './session';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   readonly #http = inject(HttpClient);
   readonly #session = inject(Session);
+  readonly #lastUsed = inject(LastUsed);
   #restoring: Promise<void> | undefined;
 
   restore(): Promise<void> {
@@ -27,6 +29,7 @@ export class AuthService {
   }
 
   async logout(): Promise<boolean> {
+    const user = this.#session.user();
     try {
       await firstValueFrom(this.#http.post<void>('/api/auth/logout', null));
     } catch (error: unknown) {
@@ -35,6 +38,7 @@ export class AuthService {
       // a rejected request (csrf_failed) or a server fault leaves the session live, so stay in.
       if (code !== 'unauthenticated' && code !== 'network') return false;
     }
+    if (user !== undefined) this.#lastUsed.clear(user.id);
     this.#session.signOut();
     return true;
   }

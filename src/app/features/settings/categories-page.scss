@@ -1,0 +1,107 @@
+:host {
+  display: block;
+}
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+.section-header app-name-form {
+  flex: 1 1 18rem;
+  max-inline-size: 28rem;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.category-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 3rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-ground);
+}
+
+.category-card a {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.pick {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+.icon-status:empty {
+  display: none;
+}
+
+.picker {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}
+
+.picker button {
+  justify-self: start;
+}
+
+.icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.icon-option {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.icon-option[aria-selected='true'] {
+  background: var(--color-button);
+  color: var(--color-on-button);
+}
+
+.icon-option:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+}
+
+.icon-error {
+  color: var(--color-danger-text);
+}
+
+.error-prefix {
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

@@ -1,6 +1,5 @@
-import type { BlockTotal, PeriodList } from '../api/api-types';
+import type { PeriodList } from '../api/api-types';
 import { MONTH_PATTERN, formatDay, isDay, monthLabel } from '../dates';
-import { formatAmount, formatMoney } from '../money';
 import { CORE_EN, type CoreMessages } from '../core.messages';
 
 export interface StartedPeriod {
@@ -45,61 +44,45 @@ export function selectedStart(
 export function blockTitle(name: string | null, m: CoreMessages = CORE_EN): string {
   if (name === null) return m.noCategory;
   const [kind, rest] = name.split(/:(.*)/s);
-  if ((kind === 'pot' || kind === 'savings') && rest !== undefined) {
-    return kind === 'pot' ? m.pot(rest) : m.savings(rest);
-  }
+  if ((kind === 'pot' || kind === 'savings') && rest !== undefined) return rest;
   const sheet = Object.entries(m.sheetTitles).find(([key]) => key === name)?.[1];
   if (sheet) return sheet;
   return /^[a-z]+$/.test(name) ? `${name[0]?.toUpperCase() ?? ''}${name.slice(1)}` : name;
 }
 
-const SUM_KEYS: readonly (keyof Omit<BlockTotal, 'currency'>)[] = [
-  'income',
-  'spend',
-  'transfer',
-  'carryOver',
-  'planned',
-];
+/** The names a spend can use: a saving is filled by a move. */
+export function withoutSavings(names: readonly string[]): string[] {
+  return names.filter((name) => !name.startsWith('savings:'));
+}
 
-/** One line per non-zero sum, such as 'Spend 12.50 UAH'. */
-export function sumLines(
-  totals: readonly BlockTotal[],
-  exponents: ReadonlyMap<string, number>,
+/** The text a field shows for a stored category: its title, told apart where `names` holds two with that title. */
+export function categoryText(
+  name: string,
+  names: readonly string[],
   m: CoreMessages = CORE_EN,
-): string[] {
-  return totals.flatMap((total) =>
-    SUM_KEYS.filter((key) => total[key] !== 0).map((key) => {
-      const exponent = exponents.get(total.currency);
-      const amount =
-        exponent === undefined ? String(total[key]) : formatAmount(total[key], exponent);
-      return `${m.sumLabels[key]} ${amount} ${total.currency}`;
-    }),
+): string {
+  const title = blockTitle(name, m);
+  const sameTitle = names.filter((other) => sameText(blockTitle(other, m), title));
+  if (!sameTitle.includes(name)) return name;
+  if (sameTitle.length === 1) return title;
+  if (name.startsWith('pot:')) return m.asSpending(title);
+  return name.startsWith('savings:') ? m.asSaving(title) : name;
+}
+
+/** The stored name behind a typed text; a text that names no category is a new one. */
+export function categoryFromText(
+  text: string,
+  names: readonly string[],
+  m: CoreMessages = CORE_EN,
+): string {
+  const typed = text.trim();
+  return (
+    names.find((name) => sameText(name, typed)) ??
+    names.find((name) => sameText(categoryText(name, names, m), typed)) ??
+    typed
   );
 }
 
-export interface SumCard {
-  readonly key: string;
-  readonly title: string;
-  readonly amount: string;
-  readonly tone: 'income' | 'spend' | 'none';
-}
-
-/** One card per non-zero sum and currency over all the totals; kind first, currencies as first seen. */
-export function sumCards(
-  totals: readonly BlockTotal[],
-  exponents: ReadonlyMap<string, number>,
-  m: CoreMessages = CORE_EN,
-): SumCard[] {
-  const currencies = [...new Set(totals.map((total) => total.currency))];
-  return SUM_KEYS.flatMap((key) =>
-    currencies.flatMap((currency): SumCard[] => {
-      const minor = totals
-        .filter((total) => total.currency === currency)
-        .reduce((sum, total) => sum + total[key], 0);
-      if (minor === 0) return [];
-      const tone = key === 'income' ? 'income' : key === 'spend' ? 'spend' : 'none';
-      const amount = formatMoney(minor, exponents.get(currency) ?? 0, currency);
-      return [{ key: `${key} ${currency}`, title: m.sumLabels[key], amount, tone }];
-    }),
-  );
+function sameText(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
 }

@@ -1,0 +1,90 @@
+@let saving = row();
+<article class="card item">
+  <h3><app-category-name [name]="saving.category" /></h3>
+
+  @if (saving.savedText; as saved) {
+    <p class="saved">
+      {{ m().saved }} <b>{{ saved }}</b>
+    </p>
+  } @else {
+    <p class="none">{{ m().noMoney }}</p>
+  }
+
+  @if (saving.goal; as goal) {
+    <app-progress-row
+      [percent]="goal.percent"
+      [label]="m().goalProgress(saving.title)"
+      [over]="false"
+    >
+      <span>{{ goal.targetText }}</span>
+      <b end>{{ goal.percent }}%</b>
+    </app-progress-row>
+    <p class="left">
+      @if (goal.reached) {
+        {{ m().reached }}
+      } @else {
+        {{ m().left }} <b>{{ goal.leftText }}</b>
+      }
+      @if (goal.dueText; as due) {
+        <span class="due">{{ due }}</span>
+      }
+      @if (goal.monthlyText; as monthly) {
+        <span class="monthly">{{ monthly }}</span>
+      }
+    </p>
+  }
+
+  @if (saving.depositsText && saving.withdrawalsText) {
+    <ul class="moves">
+      <li>
+        {{ m().deposits }} <b>{{ saving.depositsText }}</b>
+      </li>
+      <li>
+        {{ m().withdrawals }} <b>{{ saving.withdrawalsText }}</b>
+      </li>
+    </ul>
+  }
+
+  <div class="actions">
+    <button
+      matButton="filled"
+      type="button"
+      [attr.aria-label]="m().putInOf(saving.title)"
+      (click)="putIn.emit()"
+    >
+      {{ m().putIn }}
+    </button>
+    <button
+      matButton="outlined"
+      type="button"
+      [attr.aria-label]="m().takeOutOf(saving.title)"
+      (click)="takeOut.emit()"
+    >
+      {{ m().takeOut }}
+    </button>
+    <button
+      class="goal"
+      matButton
+      type="button"
+      [attr.aria-label]="
+        saving.goal ? m().changeGoalFor(saving.title) : m().setGoalFor(saving.title)
+      "
+      (click)="editGoal.emit()"
+    >
+      {{ saving.goal ? m().changeGoal : m().setGoal }}
+    </button>
+    @if (saving.goal) {
+      <button
+        matButton
+        type="button"
+        disabledInteractive
+        [disabled]="busy()"
+        [attr.aria-label]="m().removeGoalOf(saving.title)"
+        (click)="removeGoal.emit()"
+      >
+        {{ m().removeGoal }}
+      </button>
+    }
+  </div>
+  <ng-content />
+</article>

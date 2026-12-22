@@ -30,12 +30,6 @@ export function localMonth(): string {
   return localToday().slice(0, 7);
 }
 
-export function shiftMonth(month: string, by: number): string {
-  const parts = split(month);
-  const index = parts.year * 12 + (parts.month - 1) + by;
-  return `${pad(Math.floor(index / 12), 4)}-${pad((index % 12) + 1, 2)}`;
-}
-
 export function monthLabel(month: string, m: CoreMessages = CORE_EN): string {
   const parts = split(month);
   return `${m.monthNames[parts.month - 1] ?? ''} ${parts.year}`;
@@ -45,8 +39,4 @@ export function formatDay(day: string, m: CoreMessages = CORE_EN): string {
   const match = DAY_PATTERN.exec(day);
   if (!match) throw new Error(`not a day: ${day}`);
   return `${Number(match[3])} ${m.monthShortNames[Number(match[2]) - 1] ?? ''} ${match[1]}`;
-}
-
-export function formatPeriod(start: string, end: string, m: CoreMessages = CORE_EN): string {
-  return `${formatDay(start, m)} - ${formatDay(end, m)}`;
 }

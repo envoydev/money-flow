@@ -1,0 +1,38 @@
+<section class="card" aria-labelledby="payments-title">
+  <header>
+    <h2 id="payments-title">{{ m().nextPayments }}</h2>
+    <a class="see-all" routerLink="/bills" [queryParams]="{ period: start() }">{{ m().seeAll }}</a>
+  </header>
+  @if (bills.error()) {
+    <div class="failed" role="alert">
+      <p>{{ m().loadFailed }}</p>
+      <button type="button" class="retry" (click)="bills.reload()">{{ m().tryAgain }}</button>
+    </div>
+  } @else if (!bills.hasValue()) {
+    <p class="muted">{{ m().loading }}</p>
+  } @else if (rows().length === 0) {
+    <app-empty-state [text]="m().paymentsEmpty" />
+  } @else {
+    <ul class="rows" role="list">
+      @for (row of rows(); track row.id) {
+        <li class="payment-row">
+          <span class="icon-circle"><app-icon [icon]="row.icon" /></span>
+          <span class="payment-text">
+            @if (row.title) {
+              <b>{{ row.title }}</b>
+            } @else {
+              <b><app-category-name [name]="row.category" /></b>
+            }
+            <span class="muted">{{ row.day }}</span>
+          </span>
+          <span class="payment-amount">
+            <b>{{ row.amount }}</b>
+            @if (row.overdue) {
+              <span class="badge">{{ m().overdue }}</span>
+            }
+          </span>
+        </li>
+      }
+    </ul>
+  }
+</section>

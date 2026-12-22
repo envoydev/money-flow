@@ -1,0 +1,603 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  resource,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { FormField, form, submit, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import {
+  type IconDefinition,
+  faArrowDown,
+  faArrowUp,
+  faChevronDown,
+  faCreditCard,
+  faEllipsis,
+  faRightLeft,
+  faXmark,
+} from '@fortawesome/free-solid-svg-icons';
+import { AddRequest, AddTab } from '../../core/add-opener';
+import { ApiProblem, asApiProblem, problemMessage } from '../../core/api/api-error';
+import { Currency, Direction, MoneyRecord, NewRecord, Storage } from '../../core/api/api-types';
+import { BudgetApi } from '../../core/api/budget-api';
+import { PeriodsApi } from '../../core/api/periods-api';
+import { RecordsApi } from '../../core/api/records-api';
+import { NO_BLOCK } from '../../core/api/records-query';
+import { ReferenceApi } from '../../core/api/reference-api';
+import { WorkbookApi } from '../../core/api/workbook-api';
+import { Session } from '../../core/auth/session';
+import { spentPercent } from '../../core/budget';
+import { CORE_MESSAGES } from '../../core/core.messages';
+import { isDay, localToday } from '../../core/dates';
+import { focusFirstInvalid } from '../../core/focus';
+import { AlertSource, alertAfterChange } from '../../core/form-alert';
+import { provideFormFieldDefaults } from '../../core/form-field-defaults';
+import { I18n } from '../../core/i18n/i18n';
+import { Icon } from '../../core/icon/icon';
+import { categoryIcon } from '../../core/icon/icons';
+import { pickedIcons } from '../../core/icon/picked-icons';
+import { LabelsField } from '../../core/labels-field/labels-field';
+import { LastUsed } from '../../core/last-used';
+import { amountErrorText, formatAmount, formatMoney, parseAmount } from '../../core/money';
+import {
+  blockTitle,
+  categoryFromText,
+  categoryText,
+  withoutSavings,
+} from '../../core/period/period';
+import { RecordsChanged } from '../../core/records-changed';
+import { AddDraft, AddDraftStore, AddKind } from './add-draft';
+import { ADD_MESSAGES } from './add.messages';
+import { budgetHint } from './budget-hint';
+import { MoveTab } from './move-tab';
+
+const DEFAULT_CURRENCY = 'UAH';
+const DEFAULT_CATEGORY = 'daily';
+const INCOME_CATEGORY = 'income';
+const CARRY_OVER_CATEGORY = 'carry_over';
+const TILE_COUNT = 5;
+const MAX_NOTE_LENGTH = 200;
+const MAX_CATEGORY_LENGTH = 60;
+
+interface Start {
+  readonly currencies: readonly Currency[];
+  readonly accounts: readonly Storage[];
+  readonly categories: readonly string[];
+  readonly occurredOn: string;
+  readonly amount: string;
+}
+
+/** Savings and pots are reached through Move or Other, never as a quick tile. */
+function isTileCategory(name: string): boolean {
+  return (
+    name !== INCOME_CATEGORY &&
+    name !== CARRY_OVER_CATEGORY &&
+    !name.startsWith('savings:') &&
+    !name.startsWith('pot:')
+  );
+}
+
+/**
+ * The form of a spend or an income. The caller gives the `request` and listens for `saved`
+ * (a record was created) and `left` (the user closed the form); `dirty` tells whether
+ * leaving would lose typed text.
+ */
+@Component({
+  selector: 'app-add-form',
+  imports: [
+    FormField,
+    Icon,
+    LabelsField,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MoveTab,
+  ],
+  providers: [provideFormFieldDefaults()],
+  templateUrl: './add-form.html',
+  styleUrl: './add-form.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class AddForm {
+  readonly request = input.required<AddRequest>();
+  readonly saved = output<MoneyRecord>();
+  readonly left = output<void>();
+
+  readonly #records = inject(RecordsApi);
+  readonly #reference = inject(ReferenceApi);
+  readonly #periodsApi = inject(PeriodsApi);
+  readonly #workbook = inject(WorkbookApi);
+  readonly #budgetApi = inject(BudgetApi);
+  readonly #drafts = inject(AddDraftStore);
+  readonly #lastUsed = inject(LastUsed);
+  readonly #recordsChanged = inject(RecordsChanged);
+  readonly #i18n = inject(I18n);
+  readonly #core = this.#i18n.text(CORE_MESSAGES);
+  protected readonly m = this.#i18n.text(ADD_MESSAGES);
+  readonly #userId = inject(Session).user()?.id;
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly #injector = inject(Injector);
+  #restored: { draft: AddDraft | undefined } | undefined;
+
+  protected readonly closeIcon = faXmark;
+  protected readonly chevronIcon = faChevronDown;
+  protected readonly otherIcon = faEllipsis;
+  protected readonly accountIcon = faCreditCard;
+
+  readonly #currencies = resource({ loader: () => this.#reference.currencies() });
+  readonly #storages = resource({ loader: () => this.#reference.storages() });
+  readonly #names = resource({ loader: () => this.#periodsApi.names() });
+  readonly #periods = resource({
+    params: () => {
+      const { period } = this.request();
+      return period !== undefined && isDay(period) ? localToday() : undefined;
+    },
+    loader: ({ params }) => this.#periodsApi.periods(params),
+  });
+  readonly #cell = resource({
+    params: () => this.request().cellId,
+    loader: ({ params }) => this.#workbook.cell(params),
+  });
+
+  protected readonly failed = computed(
+    () =>
+      this.#currencies.error() !== undefined ||
+      this.#storages.error() !== undefined ||
+      this.#names.error() !== undefined ||
+      this.#periods.error() !== undefined ||
+      this.#cell.error() !== undefined,
+  );
+
+  readonly #start = computed<Start | undefined>(() => {
+    if (!this.#currencies.hasValue() || !this.#storages.hasValue() || !this.#names.hasValue()) {
+      return undefined;
+    }
+    const { period, cellId } = this.request();
+    const today = localToday();
+    let occurredOn = today;
+    let amount = '';
+    const currencies = this.#currencies.value().items;
+    if (cellId !== undefined) {
+      if (!this.#cell.hasValue()) return undefined;
+      const cell = this.#cell.value();
+      if (cell.periodStart !== null && isDay(cell.periodStart)) occurredOn = cell.periodStart;
+      const currency = currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? currencies[0];
+      const seen = cell.seen?.trim() ?? '';
+      if (currency !== undefined && seen !== '' && parseAmount(seen, currency.exponent).ok) {
+        amount = seen;
+      }
+    } else if (period !== undefined && isDay(period)) {
+      if (!this.#periods.hasValue()) return undefined;
+      const list = this.#periods.value();
+      const end =
+        list.periods.find((candidate) => candidate.start === period)?.end ??
+        (list.current.start === period ? list.current.end : undefined);
+      const inPeriod = end !== undefined && period <= today && today <= end;
+      occurredOn = inPeriod ? today : period;
+    }
+    return {
+      currencies,
+      accounts: this.#storages.value().items.filter((storage) => !storage.archived),
+      categories: this.#names.value().blocks,
+      occurredOn,
+      amount,
+    };
+  });
+
+  readonly #used = computed(() =>
+    this.#userId === undefined ? {} : this.#lastUsed.read(this.#userId),
+  );
+
+  readonly #model = linkedSignal<{ start: Start | undefined; request: AddRequest }, AddDraft>({
+    source: () => ({ start: this.#start(), request: this.request() }),
+    computation: ({ start, request }) => {
+      const kind: AddKind = request.tab === 'income' ? 'income' : 'spend';
+      if (start === undefined) return this.#blank(kind);
+      const wanted = request.account ?? this.#used().account;
+      const account = start.accounts.find((candidate) => candidate.id === wanted);
+      const initial: AddDraft = {
+        kind,
+        occurredOn: start.occurredOn,
+        amount: start.amount,
+        refund: false,
+        currency:
+          (start.currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? start.currencies[0])
+            ?.code ?? '',
+        note: '',
+        category: this.#defaultCategory(kind, start.categories, request.category),
+        accountId: account === undefined ? '' : String(account.id),
+        labels: [],
+        counted: true,
+        notPaid: request.notPaid ?? false,
+        leftOver: false,
+      };
+      return (request.cellId === undefined ? this.#restoredDraft() : undefined) ?? initial;
+    },
+  });
+
+  readonly #exponent = computed(
+    () => this.currencies().find((c) => c.code === this.#model().currency)?.exponent ?? 0,
+  );
+
+  protected readonly form = form(this.#model, (path) => {
+    validate(path.occurredOn, ({ value }) =>
+      value() ? undefined : { kind: 'date', message: this.m().chooseDate },
+    );
+    validate(path.amount, ({ value }) => {
+      const message = amountErrorText(value(), this.#exponent(), this.#core());
+      return message === undefined ? undefined : { kind: 'amount', message };
+    });
+    validate(path.note, ({ value }) =>
+      value().trim().length > MAX_NOTE_LENGTH
+        ? { kind: 'note', message: this.m().textTooLong(MAX_NOTE_LENGTH) }
+        : undefined,
+    );
+    validate(path.category, ({ value }) => {
+      const category = value().trim();
+      if (category === NO_BLOCK) {
+        return { kind: 'category', message: this.m().categoryReserved(NO_BLOCK) };
+      }
+      if (category === '' && this.#otherOpened() && !this.#model().leftOver) {
+        return { kind: 'category', message: this.m().categoryHint };
+      }
+      return category.length > MAX_CATEGORY_LENGTH
+        ? { kind: 'category', message: this.m().categoryTooLong(MAX_CATEGORY_LENGTH) }
+        : undefined;
+    });
+  });
+
+  readonly #problem = linkedSignal<AlertSource<AddDraft>, ApiProblem | undefined>({
+    source: () => [this.#model(), undefined],
+    computation: alertAfterChange,
+  });
+
+  protected readonly ready = computed(() => this.#start() !== undefined);
+  protected readonly currencies = computed(() => this.#start()?.currencies ?? []);
+  protected readonly accounts = computed(() => this.#start()?.accounts ?? []);
+  protected readonly categoryNames = computed(() => this.#start()?.categories ?? []);
+  readonly #spendNames = computed(() => withoutSavings(this.categoryNames()));
+  protected readonly categoryTexts = computed(() =>
+    this.#spendNames().map((name) => categoryText(name, this.#spendNames(), this.#core())),
+  );
+  protected readonly labelNames = computed(() =>
+    this.#names.hasValue() ? this.#names.value().labels : [],
+  );
+  protected readonly kind = computed(() => this.#model().kind);
+  protected readonly category = computed(() => this.#model().category);
+  protected readonly accountId = computed(() => this.#model().accountId);
+  protected readonly labels = computed(() => this.#model().labels);
+  protected readonly leftOver = computed(() => this.#model().leftOver);
+  protected readonly currencyCode = computed(() => this.#model().currency);
+  /** Opened from the start when it holds a mark the request already set. */
+  protected readonly moreOpen = linkedSignal(() => this.request().notPaid === true);
+  readonly #otherOpened = signal(false);
+
+  /** A workbook cell is settled by a spend or an income record, never by a move. */
+  readonly #moveAllowed = computed(() => this.request().cellId === undefined);
+  protected readonly moveOpen = linkedSignal(
+    () => this.request().tab === 'move' && this.#moveAllowed(),
+  );
+  protected readonly activeTab = computed<AddTab>(() => (this.moveOpen() ? 'move' : this.kind()));
+
+  protected readonly tabs = computed(() => {
+    const m = this.m();
+    const tabs: { value: AddTab; label: string; icon: IconDefinition }[] = [
+      { value: 'spend', label: m.spend, icon: faArrowUp },
+      { value: 'income', label: m.income, icon: faArrowDown },
+    ];
+    if (this.#moveAllowed()) tabs.push({ value: 'move', label: m.move, icon: faRightLeft });
+    return tabs;
+  });
+
+  protected readonly tiles = computed(() => {
+    const core = this.#core();
+    const icons = pickedIcons(this.#names.hasValue() ? this.#names.value() : undefined);
+    const names =
+      this.kind() === 'income' ? [INCOME_CATEGORY] : this.categoryNames().filter(isTileCategory);
+    const preferred = [this.request().category, this.#used().category, DEFAULT_CATEGORY].filter(
+      (name): name is string => name !== undefined && names.includes(name),
+    );
+    return [...new Set([...preferred, ...names])].slice(0, TILE_COUNT).map((name) => ({
+      name,
+      title: blockTitle(name, core),
+      icon: categoryIcon(name, icons.get(name)),
+    }));
+  });
+
+  protected readonly otherActive = computed(() => {
+    const category = this.category();
+    const tiles = this.tiles();
+    return (
+      this.#otherOpened() ||
+      tiles.length === 0 ||
+      (category !== '' && !tiles.some((tile) => tile.name === category))
+    );
+  });
+
+  protected readonly showAccounts = computed(() => {
+    const { notPaid, leftOver } = this.#model();
+    return this.accounts().length > 0 && !notPaid && !leftOver;
+  });
+  protected readonly accountTitle = computed(() =>
+    this.kind() === 'spend' ? this.m().spendAccount : this.m().incomeAccount,
+  );
+  protected readonly saveLabel = computed(() =>
+    this.kind() === 'spend' ? this.m().saveSpend : this.m().saveIncome,
+  );
+
+  /** True once something the user typed would be lost by leaving. */
+  readonly dirty = computed(() => {
+    if (this.moveOpen()) return this.moveTab()?.dirty() ?? false;
+    const model = this.#model();
+    return model.amount.trim() !== '' || model.note.trim() !== '' || model.labels.length > 0;
+  });
+
+  readonly #tried = signal(false);
+  protected readonly dateError = this.#firstError(() => this.form.occurredOn());
+  protected readonly amountError = this.#firstError(() => this.form.amount());
+  protected readonly noteError = this.#firstError(() => this.form.note());
+  protected readonly categoryError = this.#firstError(() => this.form.category());
+
+  protected readonly formError = computed(() => {
+    const problem = this.#problem();
+    if (!problem) return undefined;
+    return problem.code === 'network'
+      ? this.m().connectionLost
+      : problemMessage(problem, this.#core());
+  });
+
+  /** Keyed on the day alone, so typing a category sends no request. */
+  readonly #budget = resource({
+    params: () => {
+      const day = this.#model().occurredOn;
+      return isDay(day) ? day : undefined;
+    },
+    loader: ({ params }) => this.#budgetApi.forDay(params),
+  });
+
+  protected readonly budget = computed(() => {
+    const { kind, notPaid, occurredOn, category, currency } = this.#model();
+    if (kind !== 'spend' || notPaid || !isDay(occurredOn) || !this.#budget.hasValue()) {
+      return undefined;
+    }
+    const hint = budgetHint(this.#budget.value(), this.#storedCategory(category), currency);
+    if (hint === undefined) return undefined;
+    const m = this.m();
+    const exponent = this.#exponent();
+    const { plannedMinor, spentMinor, leftMinor } = hint;
+    if (plannedMinor === null || leftMinor === null) {
+      return {
+        text: m.noPlan(formatMoney(spentMinor, exponent, currency)),
+        percent: null,
+        over: false,
+      };
+    }
+    const over = leftMinor < 0;
+    const rest = over
+      ? m.overBy(formatAmount(-leftMinor, exponent))
+      : m.left(formatAmount(leftMinor, exponent));
+    return {
+      text: m.budgetLine(
+        formatMoney(plannedMinor, exponent, currency),
+        formatAmount(spentMinor, exponent),
+        rest,
+      ),
+      percent: spentPercent(plannedMinor, spentMinor),
+      over,
+    };
+  });
+
+  private readonly moveTab = viewChild(MoveTab);
+  private readonly amountInput = viewChild<ElementRef<HTMLInputElement>>('amountInput');
+  private readonly categoryInput = viewChild<ElementRef<HTMLInputElement>>('categoryInput');
+
+  constructor() {
+    effect(() => this.amountInput()?.nativeElement.focus());
+  }
+
+  /** An empty field is an error only after Save, so passing through it shows nothing. */
+  #firstError(
+    field: () => {
+      touched(): boolean;
+      value(): string;
+      errors(): readonly { message?: string }[];
+    },
+  ) {
+    return computed(() => {
+      const state = field();
+      const shown = state.touched() && (this.#tried() || state.value().trim() !== '');
+      return shown ? state.errors()[0]?.message : undefined;
+    });
+  }
+
+  #blank(kind: AddKind): AddDraft {
+    return {
+      kind,
+      occurredOn: '',
+      amount: '',
+      refund: false,
+      currency: '',
+      note: '',
+      category: '',
+      accountId: '',
+      labels: [],
+      counted: true,
+      notPaid: false,
+      leftOver: false,
+    };
+  }
+
+  #defaultCategory(kind: AddKind, categories: readonly string[], requested?: string): string {
+    if (requested !== undefined) return this.#fieldText(requested, categories);
+    if (kind === 'income') return INCOME_CATEGORY;
+    const used = this.#used().category;
+    if (used !== undefined && categories.includes(used)) return this.#fieldText(used, categories);
+    return categories.includes(DEFAULT_CATEGORY) ? DEFAULT_CATEGORY : '';
+  }
+
+  /** A tile holds the stored name; any other category stands in the text field under its page name. */
+  #fieldText(name: string, categories: readonly string[]): string {
+    if (name === INCOME_CATEGORY) return name;
+    if (isTileCategory(name) && categories.includes(name)) return name;
+    return categoryText(name, withoutSavings(categories), untracked(this.#core));
+  }
+
+  /** The draft a 401 left behind, read once: it is cleared from storage on read. */
+  #restoredDraft(): AddDraft | undefined {
+    this.#restored ??= {
+      draft: this.#userId === undefined ? undefined : this.#drafts.take(this.#userId),
+    };
+    return this.#restored.draft;
+  }
+
+  protected selectTab(tab: AddTab): void {
+    if (tab === 'move') {
+      this.moveOpen.set(true);
+      return;
+    }
+    this.moveOpen.set(false);
+    this.#selectKind(tab);
+  }
+
+  #selectKind(kind: AddKind): void {
+    if (kind === this.kind()) return;
+    this.#otherOpened.set(false);
+    this.#model.update((model) => ({
+      ...model,
+      kind,
+      category: this.#defaultCategory(kind, this.categoryNames()),
+      notPaid: false,
+      leftOver: false,
+    }));
+  }
+
+  protected selectCategory(name: string): void {
+    this.#otherOpened.set(false);
+    this.#model.update((model) => ({ ...model, category: name }));
+  }
+
+  protected openOther(): void {
+    this.#otherOpened.set(true);
+    if (this.tiles().some((tile) => tile.name === this.category())) {
+      this.#model.update((model) => ({ ...model, category: '' }));
+    }
+    afterNextRender(() => this.categoryInput()?.nativeElement.focus(), {
+      injector: this.#injector,
+    });
+  }
+
+  protected selectAccount(id: number): void {
+    const accountId = String(id);
+    this.#model.update((model) => ({
+      ...model,
+      accountId: model.accountId === accountId ? '' : accountId,
+    }));
+  }
+
+  protected setLabels(labels: readonly string[]): void {
+    this.#model.update((model) => ({ ...model, labels: [...labels] }));
+  }
+
+  protected onToggle(event: Event): void {
+    if (event.target instanceof HTMLDetailsElement) this.moreOpen.set(event.target.open);
+  }
+
+  protected onSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.form().submitting()) return;
+    this.#tried.set(true);
+    void submit(this.form, {
+      action: async () => {
+        this.#problem.set(undefined);
+        this.#saveDraft();
+        try {
+          const request = this.#newRecord();
+          const record = await this.#records.create(request);
+          this.#clearDraft();
+          this.#rememberUsed(request);
+          this.#recordsChanged.notify();
+          this.saved.emit(record);
+        } catch (error) {
+          const problem = asApiProblem(error);
+          // A 401 sends the user to log in; the draft brings the record back after.
+          if (problem.code !== 'unauthenticated') this.#clearDraft();
+          this.#problem.set(problem);
+        }
+        return undefined;
+      },
+      onInvalid: () => {
+        if (this.form.occurredOn().invalid() || this.form.note().invalid()) this.moreOpen.set(true);
+        focusFirstInvalid(this.#host.nativeElement, this.#injector);
+      },
+    });
+  }
+
+  /** A sheet cell form keeps no draft, and leaves the one of a form it is not. */
+  #saveDraft(): void {
+    if (this.#userId !== undefined && this.request().cellId === undefined) {
+      this.#drafts.save(this.#userId, this.#model());
+    }
+  }
+
+  #clearDraft(): void {
+    if (this.request().cellId === undefined) this.#drafts.clear();
+  }
+
+  #rememberUsed(record: NewRecord): void {
+    if (this.#userId === undefined) return;
+    const category = record.direction === 'spend' ? record.category : undefined;
+    this.#lastUsed.write(this.#userId, {
+      ...(category ? { category } : {}),
+      ...(record.storageId === undefined ? {} : { account: record.storageId }),
+    });
+  }
+
+  #storedCategory(text: string): string {
+    return categoryFromText(text, this.#spendNames(), this.#core());
+  }
+
+  #direction(model: AddDraft): Direction {
+    if (model.kind === 'spend') return model.notPaid ? 'planned' : 'spend';
+    return model.leftOver ? 'carry_over' : 'income';
+  }
+
+  #newRecord(): NewRecord {
+    const model = this.#model();
+    const parsed = parseAmount(model.amount, this.#exponent());
+    if (!parsed.ok) throw new Error('amount validated before submit');
+    const direction = this.#direction(model);
+    const category =
+      direction === 'carry_over' ? CARRY_OVER_CATEGORY : this.#storedCategory(model.category);
+    const note = model.note.trim();
+    const { cellId } = this.request();
+    return {
+      occurredOn: model.occurredOn,
+      amountMinor: model.refund ? -parsed.minor : parsed.minor,
+      currency: model.currency,
+      direction,
+      category: category === '' ? null : category,
+      labels: model.labels,
+      counted: model.counted,
+      ...(note === '' ? {} : { label: note }),
+      ...(this.showAccounts() && model.accountId !== ''
+        ? { storageId: Number(model.accountId) }
+        : {}),
+      ...(cellId === undefined ? {} : { unsettledCellId: cellId }),
+    };
+  }
+}

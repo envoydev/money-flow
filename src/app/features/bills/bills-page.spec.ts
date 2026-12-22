@@ -1,0 +1,345 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { CURRENCIES, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { AddOpener } from '../../core/add-opener';
+import type { Bill } from '../../core/api/bills-api';
+import { I18n } from '../../core/i18n/i18n';
+import { RecordsChanged } from '../../core/records-changed';
+import { BillsPage } from './bills-page';
+
+const bill = (overrides: Partial<Bill>): Bill => ({
+  ...aRecord({ currency: 'UAH', direction: 'planned', category: 'mandatory' }),
+  status: 'to_pay',
+  paidOn: null,
+  ...overrides,
+});
+
+const LATE = bill({
+  id: 1,
+  label: 'ZZ-Rent',
+  occurredOn: '2026-12-01',
+  amountMinor: 30000,
+  status: 'overdue',
+});
+const DUE = bill({ id: 2, label: 'ZZ-Power', occurredOn: '2026-12-20', amountMinor: 7000 });
+const ASIDE = bill({
+  id: 3,
+  label: 'ZZ-Pot',
+  occurredOn: null,
+  amountMinor: 2000,
+  status: 'set_aside',
+});
+const DONE = bill({
+  id: 4,
+  label: 'ZZ-Water',
+  occurredOn: '2026-12-02',
+  amountMinor: 1500,
+  direction: 'spend',
+  status: 'paid',
+  paidOn: '2026-12-03',
+});
+const FOUR = [LATE, DUE, ASIDE, DONE];
+
+const BILLS_URL = '/api/bills?period=2026-11-16&today=2026-12-07';
+const PAID_URL = '/api/bills/2/paid';
+
+describe('BillsPage', () => {
+  let harness: RouterTestingHarness;
+  let http: HttpTestingController;
+
+  const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
+  const text = (): string => root().textContent.replace(/\s+/g, ' ');
+  const names = (): string[] =>
+    [...root().querySelectorAll('li.bill .name')].map((n) => n.textContent.trim());
+  const tab = (word: string): HTMLButtonElement =>
+    [...root().querySelectorAll<HTMLButtonElement>('.tabs button')].find((b) =>
+      b.textContent.includes(word),
+    )!;
+  const billRow = (name: string): HTMLElement =>
+    [...root().querySelectorAll<HTMLElement>('li.bill')].find((r) =>
+      r.querySelector('.name')?.textContent.includes(name),
+    )!;
+
+  async function settle(): Promise<void> {
+    await harness.fixture.whenStable();
+    TestBed.tick();
+    harness.fixture.detectChanges();
+  }
+
+  async function until(check: () => void): Promise<void> {
+    await vi.waitFor(() => {
+      TestBed.tick();
+      harness.fixture.detectChanges();
+      check();
+    });
+  }
+
+  async function answer(url: string, body: unknown): Promise<void> {
+    const requests = await vi.waitFor(() => {
+      TestBed.tick();
+      const found = http.match((req) => req.method === 'GET' && req.urlWithParams === url);
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    for (const request of requests) request.flush(body as object);
+  }
+
+  async function open(
+    bills: readonly Bill[] = FOUR,
+    accounts = [aStorage({ id: 5, name: 'ZZ-Card' })],
+  ) {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/bills', BillsPage);
+    await answer('/api/periods?today=2026-12-07', {
+      periods: [aPeriod(), aPeriod({ start: '2026-10-16', end: '2026-11-15' })],
+      current: { start: '2026-11-16', end: '2026-12-15' },
+    });
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: accounts });
+    await answer(BILLS_URL, { items: bills });
+    await settle();
+  }
+
+  async function pressPay(name: string): Promise<void> {
+    billRow(name).querySelector<HTMLButtonElement>('button.pay')!.click();
+    await settle();
+  }
+
+  async function paid(body: object, answerBill: Bill): Promise<void> {
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual(body);
+    put.flush(answerBill);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'bills', component: BillsPage }]),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('splits four bills into the tabs the server statuses name, with counts', async () => {
+    await open();
+
+    expect(root().querySelector('h1')?.textContent).toContain('Bills');
+    expect(tab('All').textContent).toContain('4');
+    expect(tab('To pay').textContent).toContain('1');
+    expect(tab('Overdue').textContent).toContain('1');
+    expect(tab('Done').textContent).toContain('1');
+    expect(names()).toEqual(['ZZ-Rent', 'ZZ-Power', 'ZZ-Pot', 'ZZ-Water']);
+
+    tab('Overdue').click();
+    await settle();
+    expect(names()).toEqual(['ZZ-Rent']);
+    tab('To pay').click();
+    await settle();
+    expect(names()).toEqual(['ZZ-Power']);
+    tab('Done').click();
+    await settle();
+    expect(names()).toEqual(['ZZ-Water']);
+  });
+
+  it('gives each status a word and an icon, and no paid button to a set aside row', async () => {
+    await open();
+
+    expect(billRow('ZZ-Rent').querySelector('.status')?.textContent).toContain('Overdue');
+    expect(billRow('ZZ-Rent').querySelector('.status app-icon')).not.toBeNull();
+    expect(billRow('ZZ-Power').querySelector('.status')?.textContent).toContain('To pay');
+    expect(billRow('ZZ-Pot').querySelector('.status')?.textContent).toContain('Set aside');
+    expect(billRow('ZZ-Water').querySelector('.status')?.textContent).toContain('Paid');
+    expect(billRow('ZZ-Pot').querySelector('button.pay')).toBeNull();
+    expect(billRow('ZZ-Water').querySelector('button.pay')).toBeNull();
+  });
+
+  it('sums the shown bills per currency', async () => {
+    await open();
+    tab('To pay').click();
+    await settle();
+
+    expect(root().querySelector('.sums')?.textContent).toContain('70.00 UAH');
+  });
+
+  it('asks for the account when one exists, pays today, and moves the row to Done', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    const select = billRow('ZZ-Power').querySelector<HTMLSelectElement>('select');
+    expect(select?.value).toBe('5');
+
+    billRow('ZZ-Power')
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await paid(
+      { paidOn: '2026-12-07', storageId: 5 },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07', storageId: 5 },
+    );
+    await until(() => expect(root().querySelector('.notice')?.textContent).toContain('ZZ-Power'));
+
+    expect(tab('Done').textContent).toContain('2');
+    tab('Done').click();
+    await settle();
+    expect(names()).toEqual(['ZZ-Power', 'ZZ-Water']);
+  });
+
+  it('pays at once with no account question when there is no account', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+
+    expect(billRow('ZZ-Power').querySelector('select')).toBeNull();
+    await paid(
+      { paidOn: '2026-12-07' },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' },
+    );
+    await until(() => expect(tab('Done').textContent).toContain('2'));
+  });
+
+  it('brings a paid bill back with Undo from the notice', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+    await paid(
+      { paidOn: '2026-12-07' },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' },
+    );
+    await until(() => expect(root().querySelector('.notice button')).not.toBeNull());
+
+    root().querySelector<HTMLButtonElement>('.notice button')?.click();
+    const undo = await vi.waitFor(() => http.expectOne('/api/bills/2/paid?today=2026-12-07'));
+    expect(undo.request.method).toBe('DELETE');
+    undo.flush(DUE);
+    await until(() => expect(tab('To pay').textContent).toContain('1'));
+
+    expect(tab('Done').textContent).toContain('1');
+    expect(root().querySelector('.notice')).toBeNull();
+  });
+
+  it('leaves the row and shows the reason when the call is refused', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    put.flush(
+      { error: { code: 'conflict', message: 'No.', reason: 'bill_not_planned' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await until(() => expect(root().querySelector('[role="alert"]')).not.toBeNull());
+
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain(
+      'Only a bill that waits for payment can be marked as paid.',
+    );
+    expect(tab('To pay').textContent).toContain('1');
+    expect(names()).toContain('ZZ-Power');
+  });
+
+  it('explains an empty period with one button that opens the Add form', async () => {
+    await open([]);
+
+    const buttons = root().querySelectorAll('app-empty-state button');
+    expect(buttons).toHaveLength(1);
+    (buttons[0] as HTMLButtonElement).click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({
+      tab: 'spend',
+      category: 'mandatory',
+      period: '2026-11-16',
+      notPaid: true,
+    });
+  });
+
+  it('adds up only what is still to pay, not the paid and set aside rows', async () => {
+    await open();
+
+    expect(root().querySelector('.sums')?.textContent).toContain('Still to pay');
+    expect(root().querySelector('.sums')?.textContent).toContain('370.00 UAH');
+  });
+
+  it('keeps the keyboard on the row through Mark as paid, Cancel and Confirm', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    expect(document.activeElement).toBe(billRow('ZZ-Power').querySelector('select'));
+
+    billRow('ZZ-Power').querySelector<HTMLButtonElement>('form button[type="button"]')?.click();
+    await settle();
+    expect(document.activeElement).toBe(billRow('ZZ-Power').querySelector('button.pay'));
+
+    await pressPay('ZZ-Power');
+    billRow('ZZ-Power')
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await paid(
+      { paidOn: '2026-12-07', storageId: 5 },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07', storageId: 5 },
+    );
+    await until(() =>
+      expect(document.activeElement).toBe(billRow('ZZ-Power').querySelector('button.undo')),
+    );
+  });
+
+  it('shows the new period when a payment is answered after the period changed', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    await harness.navigateByUrl('/bills?period=2026-10-16');
+    TestBed.tick();
+    const late = http.expectOne('/api/bills?period=2026-10-16&today=2026-12-07');
+
+    put.flush({ ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    expect(late.cancelled).toBe(false);
+    late.flush({ items: [LATE] });
+    await settle();
+
+    expect(names()).toHaveLength(1);
+    expect(root().querySelector('.notice')).toBeNull();
+  });
+
+  it('drops the Paid notice and an open account question when the period changes', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+    await paid(
+      { paidOn: '2026-12-07' },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' },
+    );
+    await until(() => expect(root().querySelector('.notice')).not.toBeNull());
+
+    await harness.navigateByUrl('/bills?period=2026-10-16');
+    await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: FOUR });
+    await settle();
+
+    expect(root().querySelector('.notice')).toBeNull();
+  });
+
+  it('loads the numbers again after a record is saved elsewhere', async () => {
+    await open();
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+
+    await answer(BILLS_URL, { items: [LATE] });
+    await until(() => expect(tab('All').textContent).toContain('1'));
+    expect(names()).toEqual(['ZZ-Rent']);
+  });
+
+  it('speaks only Ukrainian in uk mode', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open();
+
+    expect(root().querySelector('h1')?.textContent).toContain('Платежі');
+    expect(text()).toContain('Прострочено');
+    expectNoEnglish(root(), ['ZZ-Rent', 'ZZ-Power', 'ZZ-Pot', 'ZZ-Water', 'UAH']);
+  });
+});

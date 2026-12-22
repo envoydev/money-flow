@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { CORE_MESSAGES } from '../core.messages';
 import {
   blockTitle,
+  categoryFromText,
+  categoryText,
   periodForMonth,
   periodRange,
   periodTitle,
   selectedStart,
-  sumCards,
-  sumLines,
+  withoutSavings,
 } from './period';
 
 const UK = CORE_MESSAGES.uk;
@@ -70,10 +71,14 @@ describe('selectedStart', () => {
 describe('blockTitle', () => {
   it.each([
     ['income', 'Income'],
-    ['carry_over', 'Carry over'],
-    ['pot', 'Pot'],
-    ['pot:ZZ-a', 'Pot ZZ-a'],
-    ['savings:ZZ-USD', 'Savings ZZ-USD'],
+    ['carry_over', 'Left from last period'],
+    ['daily', 'Everyday'],
+    ['mandatory', 'Fixed bills'],
+    ['planned', 'Planned buys'],
+    ['cash_ledger', 'Old cash book'],
+    ['pot', 'Set aside'],
+    ['pot:Cafe', 'Cafe'],
+    ['savings:Bank', 'Bank'],
     ['ZZ-custom', 'ZZ-custom'],
     [null, 'No category'],
   ])('names %s as %s', (name, title) => {
@@ -83,11 +88,14 @@ describe('blockTitle', () => {
 
 describe('blockTitle in Ukrainian', () => {
   it.each([
-    ['daily', 'Щоденні'],
-    ['carry_over', 'Перенесення'],
-    ['pot', 'Скарбничка'],
-    ['pot:ZZ-a', 'Скарбничка ZZ-a'],
-    ['savings:ZZ-USD', 'Заощадження ZZ-USD'],
+    ['daily', 'Щоденні витрати'],
+    ['mandatory', 'Обовʼязкові платежі'],
+    ['planned', 'Заплановані покупки'],
+    ['cash_ledger', 'Стара книга готівки'],
+    ['carry_over', 'Залишок з минулого періоду'],
+    ['pot', 'Відкладене'],
+    ['pot:ЗЗ-скриня', 'ЗЗ-скриня'],
+    ['savings:Банк', 'Банк'],
     ['ZZ-custom', 'ZZ-custom'],
     [null, 'Без категорії'],
   ])('names %s as %s', (name, title) => {
@@ -95,43 +103,36 @@ describe('blockTitle in Ukrainian', () => {
   });
 });
 
-describe('sumLines', () => {
-  const totals = [
-    { currency: 'UAH', income: 0, spend: 1250, transfer: 0, carryOver: 0, planned: 0 },
-  ];
-  const exponents = new Map([['UAH', 2]]);
+describe('the text of a category field', () => {
+  const names = withoutSavings(['daily', 'pot:Cafe', 'pot:Gifts', 'Gifts', 'savings:bank']);
 
-  it('reads each non-zero sum in English by default', () => {
-    expect(sumLines(totals, exponents)).toEqual(['Spend 12.50 UAH']);
+  it('shows the title and reads it back as the stored name, in any case', () => {
+    expect(categoryText('daily', names)).toBe('Everyday');
+    expect(categoryFromText(' everyday ', names)).toBe('daily');
+    expect(categoryText('pot:Cafe', names)).toBe('Cafe');
+    expect(categoryFromText('Cafe', names)).toBe('pot:Cafe');
+    expect(categoryText('daily', names, UK)).toBe('Щоденні витрати');
+    expect(categoryFromText('Щоденні витрати', names, UK)).toBe('daily');
   });
 
-  it('reads each non-zero sum in Ukrainian', () => {
-    expect(sumLines(totals, exponents, UK)).toEqual(['Витрата 12.50 UAH']);
-  });
-});
-
-describe('sumCards', () => {
-  const zero = { income: 0, spend: 0, transfer: 0, carryOver: 0, planned: 0 };
-  const totals = [
-    { currency: 'UAH', ...zero, income: 500000, spend: 1250 },
-    { currency: 'USD', ...zero, spend: 300 },
-    { currency: 'UAH', ...zero, spend: 750, planned: 100 },
-  ];
-  const exponents = new Map([
-    ['UAH', 2],
-    ['USD', 2],
-  ]);
-
-  it('sums each kind per currency, kind first, and drops the zero sums', () => {
-    expect(sumCards(totals, exponents).map((c) => `${c.title} ${c.amount} ${c.tone}`)).toEqual([
-      'Income 5\u00a0000.00 UAH income',
-      'Spend 20.00 UAH spend',
-      'Spend 3.00 USD spend',
-      'Planned 1.00 UAH none',
-    ]);
+  it('tells two categories with one title apart in plain words', () => {
+    expect(categoryText('pot:Gifts', names)).toBe('Gifts (spending)');
+    expect(categoryText('pot:Gifts', names, UK)).toBe('Gifts (витрати)');
+    expect(categoryFromText('gifts (spending)', names)).toBe('pot:Gifts');
+    const both = ['pot:Car', 'savings:Car'];
+    expect(categoryText('savings:Car', both)).toBe('Car (savings)');
+    expect(categoryText('savings:Car', both, UK)).toBe('Car (заощадження)');
+    expect(categoryFromText('Car (savings)', both)).toBe('savings:Car');
+    expect(categoryText('Gifts', names)).toBe('Gifts');
+    expect(categoryFromText('Gifts', names)).toBe('Gifts');
+    expect(categoryFromText('pot:Gifts', names)).toBe('pot:Gifts');
   });
 
-  it('names the sums in Ukrainian', () => {
-    expect(sumCards(totals, exponents, UK)[0]?.title).toBe('Дохід');
+  it('never reads a new name as a saving, and keeps an unknown name as it is', () => {
+    expect(categoryFromText('bank', names)).toBe('bank');
+    expect(categoryText('savings:bank', names)).toBe('savings:bank');
+    expect(categoryFromText('New one', names)).toBe('New one');
+    expect(categoryText('pot:Gone', names)).toBe('pot:Gone');
+    expect(categoryFromText('', names)).toBe('');
   });
 });

@@ -1,41 +1,52 @@
-<section class="login card">
-  <h1>{{ m().title }}</h1>
-  @if (sessionExpired) {
-    <p class="session-ended" role="status">{{ m().sessionEnded }}</p>
-  }
-  <form class="login-form" [formRoot]="form">
-    <mat-form-field>
-      <mat-label>{{ m().username }}</mat-label>
-      <input
-        matInput
-        id="login-username"
-        type="text"
-        autocomplete="username"
-        autocapitalize="none"
-        spellcheck="false"
-        [formField]="form.username"
-      />
-    </mat-form-field>
-
-    <mat-form-field>
-      <mat-label>{{ m().password }}</mat-label>
-      <input
-        matInput
-        id="login-password"
-        type="password"
-        autocomplete="current-password"
-        [formField]="form.password"
-      />
-    </mat-form-field>
-
-    @if (errorText(); as text) {
-      <p class="form-error" role="alert">
-        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
-      </p>
+<div class="screen">
+  <section class="brand-panel">
+    <span class="brand-icon"><app-icon [icon]="brandIcon" /></span>
+    <p class="brand-name">MoneyFlow</p>
+    <p class="brand-line">{{ m().tagline }}</p>
+  </section>
+  <section class="login">
+    <h1>{{ m().title }}</h1>
+    @if (sessionExpired) {
+      <p class="session-ended" role="status">{{ m().sessionEnded }}</p>
     }
+    <form class="login-form" [formRoot]="form">
+      <mat-form-field>
+        <mat-label>{{ m().username }}</mat-label>
+        <input
+          matInput
+          id="login-username"
+          type="text"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          [formField]="form.username"
+        />
+      </mat-form-field>
 
-    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
-      {{ m().submit }}
-    </button>
-  </form>
-</section>
+      <mat-form-field>
+        <mat-label>{{ m().password }}</mat-label>
+        <input
+          matInput
+          id="login-password"
+          type="password"
+          autocomplete="current-password"
+          [formField]="form.password"
+        />
+      </mat-form-field>
+
+      @if (errorText(); as text) {
+        <p class="form-error" role="alert">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+
+      <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+        {{ m().submit }}
+      </button>
+    </form>
+  </section>
+  <div class="switches">
+    <app-language-switch />
+    <app-theme-toggle />
+  </div>
+</div>

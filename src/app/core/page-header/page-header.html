@@ -1,0 +1,47 @@
+<header class="page-header">
+  @if (back(); as target) {
+    <app-back-link class="back" [to]="target.to" [text]="target.text" />
+  }
+  <h1>{{ title() }}</h1>
+  @if (withPeriod()) {
+    <nav class="switcher" [attr.aria-label]="m().periods">
+      @if (previous(); as older) {
+        <a
+          matIconButton
+          [routerLink]="[]"
+          [queryParams]="{ period: older.start }"
+          queryParamsHandling="merge"
+          (click)="press('previous')"
+          [attr.aria-label]="m().previous"
+          ><app-icon [icon]="previousIcon"
+        /></a>
+      } @else {
+        <button matIconButton type="button" disabled [attr.aria-label]="m().previous">
+          <app-icon [icon]="previousIcon" />
+        </button>
+      }
+      <span class="range">{{ range() }}</span>
+      @if (next(); as newer) {
+        <a
+          matIconButton
+          [routerLink]="[]"
+          [queryParams]="{ period: newer.start }"
+          queryParamsHandling="merge"
+          (click)="press('next')"
+          [attr.aria-label]="m().next"
+          ><app-icon [icon]="nextIcon"
+        /></a>
+      } @else {
+        <button matIconButton type="button" disabled [attr.aria-label]="m().next">
+          <app-icon [icon]="nextIcon" />
+        </button>
+      }
+    </nav>
+  }
+  <div class="actions">
+    <ng-content />
+    <button matButton="filled" class="add" type="button" (click)="openAdd()">
+      <span class="add-label"><app-icon [icon]="plusIcon" />{{ m().add }}</span>
+    </button>
+  </div>
+</header>

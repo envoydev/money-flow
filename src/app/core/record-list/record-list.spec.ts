@@ -32,10 +32,24 @@ describe('RecordList', () => {
     expect(chips[0]?.textContent.trim()).toBe('ZZ-food');
   });
 
-  it('marks a planned record as not paid', async () => {
-    await render([aRecord({ direction: 'planned' })]);
+  it('marks a planned record in the future as To pay', async () => {
+    await render([aRecord({ direction: 'planned', occurredOn: '2999-01-01' })]);
 
-    expect(root().textContent).toContain('not paid');
+    expect(root().querySelector('.status')?.textContent.trim()).toBe('To pay');
+    expect(root().querySelector('.overdue')).toBeNull();
+  });
+
+  it('marks a planned record whose day has passed as Overdue', async () => {
+    await render([aRecord({ direction: 'planned', occurredOn: '2020-01-01' })]);
+
+    expect(root().querySelector('.status')?.textContent.trim()).toBe('Overdue');
+    expect(root().querySelector('.overdue')).not.toBeNull();
+  });
+
+  it('shows no status on a record already paid', async () => {
+    await render([aRecord({ direction: 'spend' })]);
+
+    expect(root().querySelector('.status')).toBeNull();
   });
 
   it('says no day when the record has none', async () => {
@@ -44,10 +58,24 @@ describe('RecordList', () => {
     expect(root().querySelector('.when')?.textContent.trim()).toBe('no day');
   });
 
-  it('links the row to its record page', async () => {
+  it('links the row to its transaction page', async () => {
     await render([aRecord({ id: 7 })]);
 
-    expect(root().querySelector('a')?.getAttribute('href')).toBe('/records/7');
+    expect(root().querySelector('a')?.getAttribute('href')).toBe('/transactions/7');
+  });
+
+  it('titles a row by its note, with the category under it', async () => {
+    await render([aRecord({ id: 1, label: 'ZZ-note', category: 'daily' })]);
+
+    expect(root().querySelector('.title')?.textContent.trim()).toBe('ZZ-note');
+    expect(root().querySelector('.category')?.textContent.trim()).toBe('Everyday');
+  });
+
+  it('titles a row with no note by its category', async () => {
+    await render([aRecord({ id: 1, label: null, category: 'daily' })]);
+
+    expect(root().querySelector('.title')?.textContent.trim()).toBe('Everyday');
+    expect(root().querySelector('.category')).toBeNull();
   });
 
   it('reads 1250 minor units with exponent 2 as 12.50, and names the storage', async () => {
@@ -76,13 +104,7 @@ describe('RecordList', () => {
     const texts = (selector: string) =>
       [...root().querySelectorAll(selector)].map((el) => el.textContent.trim());
     expect(texts('.flow')).toEqual(['Withdraw', 'Deposit', 'Withdraw', 'Deposit', 'Withdraw']);
-    expect(texts('.kind')).toEqual([
-      'Transfer',
-      'Transfer',
-      'Spend',
-      'Spend (money back)',
-      'Move out',
-    ]);
+    expect(texts('.kind')).toEqual(['Move', 'Move', 'Spend', 'Refund', 'Move out']);
     expect(texts('.amount')[0]).toBe('500.00 USD');
   });
 
@@ -114,21 +136,24 @@ describe('RecordList', () => {
     expect(amounts[3]?.className).not.toMatch(/income-text|spend-text/);
   });
 
-  it('is a table with a header per column and the category of each record', async () => {
-    await render([aRecord({ category: 'daily' }), aRecord({ id: 2, category: null })]);
+  it('is a table with a header per column', async () => {
+    await render([aRecord()]);
 
     const headers = [...root().querySelectorAll('th[scope="col"]')];
     expect(headers.map((h) => h.textContent.trim())).toEqual([
+      'What',
+      'Account',
       'Date',
-      'Description',
-      'Category',
       'Type',
       'Amount',
     ]);
-    expect([...root().querySelectorAll('.category')].map((c) => c.textContent.trim())).toEqual([
-      'Daily',
-      'No category',
-    ]);
+  });
+
+  it('shows the category icon of each row and the plain name of its category', async () => {
+    await render([aRecord({ id: 1, label: 'ZZ-note', category: 'pot:Cafe' })]);
+
+    expect(root().querySelector('.icon-circle app-icon')).not.toBeNull();
+    expect(root().querySelector('.category')?.textContent.trim()).toBe('Cafe');
   });
 
   it('speaks only Ukrainian in uk mode', async () => {

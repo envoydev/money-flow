@@ -1,0 +1,30 @@
+<div class="legend">
+  @for (item of series(); track item.name) {
+    <span class="key"><i class="swatch" [attr.data-tone]="item.tone"></i>{{ item.name }}</span>
+  }
+</div>
+
+<div class="plot">
+  <ol class="axis" aria-hidden="true">
+    @for (tick of ticks(); track $index) {
+      <li>{{ tick }}</li>
+    }
+  </ol>
+  <div class="groups" role="group" [attr.aria-label]="caption()">
+    @for (column of columns(); track column.label) {
+      <div class="group" tabindex="0" role="img" [attr.aria-label]="column.description">
+        <span class="bars">
+          @for (bar of column.bars; track $index) {
+            <span class="bar" [attr.data-tone]="bar.tone" [style.block-size.%]="bar.height"></span>
+          }
+        </span>
+        <span class="label">{{ column.label }}</span>
+        <span class="tip" aria-hidden="true">
+          @for (bar of column.bars; track $index) {
+            <span>{{ bar.text }}</span>
+          }
+        </span>
+      </div>
+    }
+  </div>
+</div>

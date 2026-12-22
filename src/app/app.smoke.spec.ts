@@ -11,35 +11,40 @@ import { appConfig } from './app.config';
 describe('App smoke (real appConfig with Material)', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('boots signed in and renders the header, the eleven nav links and the Log out and Menu buttons', async () => {
+  it('boots signed in and renders the header, the eight nav links and the Log out and Menu buttons', async () => {
     TestBed.configureTestingModule({
       providers: [...appConfig.providers, provideHttpClientTesting()],
     });
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(App);
-    void TestBed.inject(Router).navigateByUrl('/storages');
+    void TestBed.inject(Router).navigateByUrl('/settings');
     (await vi.waitFor(() => http.expectOne('/api/auth/me'))).flush({
       user: { id: 1, username: 'ada', name: 'Ada Lovelace' },
     });
-    (await vi.waitFor(() => http.expectOne('/api/currencies'))).flush({ items: CURRENCIES });
-    (await vi.waitFor(() => http.expectOne('/api/storages'))).flush({ items: [] });
+    (await vi.waitFor(() => http.expectOne('/api/settings'))).flush({ periodStartDay: 16 });
+    (await vi.waitFor(() => http.expectOne((req) => req.url === '/api/unsettled'))).flush({
+      items: [],
+      nextCursor: null,
+    });
     await fixture.whenStable();
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('header')?.textContent).toContain('MoneyFlow');
+    expect(root.querySelector('aside')?.textContent).toContain('MoneyFlow');
     expect(await loader.getHarness(MatButtonHarness.with({ text: 'Log out' }))).toBeTruthy();
-    expect(await loader.getHarness(MatButtonHarness.with({ text: 'Menu' }))).toBeTruthy();
+    expect(root.querySelector('nav.bottom-bar button.menu-button')?.textContent.trim()).toBe(
+      'Menu',
+    );
     const nav = [...root.querySelectorAll('nav.main-nav a')].map((a) => a.textContent.trim());
-    expect(nav).toHaveLength(11);
+    expect(nav).toHaveLength(8);
     expect(root.querySelector('nav.main-nav a[aria-current="page"]')?.textContent.trim()).toBe(
-      'Storages',
+      'Settings',
     );
   });
 
   it.each([
-    ['/budget', 'Budget', ['/api/currencies', '/api/names', '/api/budget']],
-    ['/categories', 'Categories', ['/api/names']],
+    ['/budget', 'Budget', ['/api/periods', '/api/currencies', '/api/names', '/api/budget']],
+    ['/settings/categories', 'Categories and labels', ['/api/names']],
   ])('renders %s under the guard', async (url, heading, loads) => {
     TestBed.configureTestingModule({
       providers: [...appConfig.providers, provideHttpClientTesting()],
@@ -51,6 +56,10 @@ describe('App smoke (real appConfig with Material)', () => {
       user: { id: 1, username: 'ada', name: 'Ada Lovelace' },
     });
     const bodies: Record<string, object> = {
+      '/api/periods': {
+        periods: [{ start: '2026-11-16', end: '2026-12-15', records: 0 }],
+        current: { start: '2026-11-16', end: '2026-12-15' },
+      },
       '/api/currencies': { items: CURRENCIES },
       '/api/names': { blocks: [], labels: [] },
       '/api/budget': {

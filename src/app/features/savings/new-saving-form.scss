@@ -1,0 +1,51 @@
+:host {
+  display: block;
+}
+
+.new-saving {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+
+.field,
+.goal {
+  display: grid;
+  gap: var(--space-1);
+  inline-size: 100%;
+}
+
+.goal {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+}
+
+legend {
+  padding-inline: var(--space-1);
+  font: var(--mat-sys-title-small);
+}
+
+mat-form-field {
+  inline-size: 100%;
+}
+
+button {
+  min-block-size: 44px;
+}
+
+p {
+  margin: 0;
+}
+
+.field-error,
+.form-error {
+  color: var(--color-danger-text);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}

@@ -1,0 +1,40 @@
+:host {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+.start {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.end {
+  flex: none;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  block-size: 0.5rem;
+  border-radius: 0.3rem;
+  background: var(--color-track);
+  overflow: hidden;
+}
+
+.fill {
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--color-chart-out);
+}
+
+.over .fill {
+  background: var(--color-danger-text);
+}

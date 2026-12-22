@@ -24,6 +24,13 @@ export interface PlanInput {
   readonly amountMinor: number;
 }
 
+export interface CopiedPlans {
+  readonly copied: number;
+  /** The month the plans come from; null when no earlier month has one. */
+  readonly from: string | null;
+  readonly budget: Budget;
+}
+
 @Injectable({ providedIn: 'root' })
 export class BudgetApi {
   readonly #http = inject(HttpClient);
@@ -40,5 +47,10 @@ export class BudgetApi {
   /** An amount of 0 removes the plan. */
   setPlan(input: PlanInput): Promise<BudgetLine> {
     return sendApi(this.#http.put<BudgetLine>(`${BUDGET_URL}/plans`, input));
+  }
+
+  /** Fills the month from the latest earlier month with plans; a plan it already has stays. */
+  copyPlans(month: string): Promise<CopiedPlans> {
+    return sendApi(this.#http.post<CopiedPlans>(`${BUDGET_URL}/plans/copy`, { month }));
   }
 }

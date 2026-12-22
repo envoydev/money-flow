@@ -46,6 +46,15 @@ describe('injectRecordPages', () => {
     expect(pages.moreError()).toBe('Something went wrong on the server. Try again later.');
   });
 
+  it('asks for the first page again on reload', async () => {
+    pages.reload();
+    TestBed.tick();
+
+    const request = await vi.waitFor(() => http.expectOne((req) => req.url === '/api/records'));
+    expect(request.request.params.has('cursor')).toBe(false);
+    request.flush({ items: [], nextCursor: null });
+  });
+
   it('shows the failed More page in Ukrainian', async () => {
     await failMore();
     TestBed.inject(I18n).setLang('uk');

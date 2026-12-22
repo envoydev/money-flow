@@ -1,0 +1,113 @@
+<div class="page">
+  <app-page-header [title]="m().title" />
+
+  @if (selection.start(); as start) {
+    @if (summary.error()) {
+      <div class="failed" role="alert">
+        <p>{{ m().loadFailed }}</p>
+        <button type="button" class="retry" (click)="summary.reload()">{{ m().tryAgain }}</button>
+      </div>
+    } @else if (!summary.hasValue()) {
+      <p class="muted">{{ m().loading }}</p>
+    } @else if (isEmpty()) {
+      <section class="card">
+        <app-empty-state [text]="m().emptyPeriod">
+          <button matButton="filled" type="button" (click)="open('spend')">
+            <app-icon [icon]="plusIcon" />{{ m().add }}
+          </button>
+        </app-empty-state>
+      </section>
+    } @else {
+      <div class="top">
+        <section class="card panel" aria-labelledby="left-title">
+          <h2 id="left-title">{{ m().left }}</h2>
+          @for (line of leftLines(); track line.currency; let first = $first) {
+            @if (first) {
+              <p class="big">{{ line.left }}</p>
+              <p class="note">{{ m().leftFormula }}</p>
+              <p class="note">
+                {{ m().afterBills }} <b>{{ line.afterBills }}</b>
+              </p>
+            } @else {
+              <p class="other">
+                <b>{{ line.left }}</b>
+                <span class="note">{{ m().afterBills }} {{ line.afterBills }}</span>
+              </p>
+            }
+          }
+          <div class="quick">
+            @for (action of quickActions(); track action.tab) {
+              <button type="button" class="quick-button" (click)="open(action.tab)">
+                {{ action.text }}
+              </button>
+            }
+          </div>
+        </section>
+
+        @for (stat of stats(); track stat.title) {
+          <section class="card stat" [attr.aria-label]="stat.title">
+            <h2>{{ stat.title }}</h2>
+            @for (line of stat.lines; track line.currency; let first = $first) {
+              <p [class.big]="first" [class.other]="!first">{{ line.text }}</p>
+              @if (line.back) {
+                <p class="note">{{ line.back }}</p>
+              }
+              @if (line.last) {
+                <p class="note">{{ line.last }}</p>
+              }
+            }
+          </section>
+        }
+      </div>
+
+      <div class="middle">
+        <section class="card chart" aria-labelledby="chart-title">
+          <header>
+            <h2 id="chart-title">{{ m().cashFlow }}</h2>
+            <span class="note">{{ chartNote() }}</span>
+          </header>
+          @if (history.error()) {
+            <div class="failed" role="alert">
+              <p>{{ m().loadFailed }}</p>
+              <button type="button" class="retry" (click)="history.reload()">
+                {{ m().tryAgain }}
+              </button>
+            </div>
+          } @else if (!history.hasValue()) {
+            <p class="muted">{{ m().loading }}</p>
+          } @else {
+            <app-bar-chart
+              [series]="series()"
+              [groups]="groups()"
+              [caption]="m().cashFlow"
+              [axisText]="axisText"
+            />
+          }
+        </section>
+
+        <app-spending-card
+          [start]="start"
+          [icons]="icons()"
+          [currency]="mainCurrency()"
+          [exponents]="exponents()"
+        />
+        <app-next-payments-card [start]="start" [icons]="icons()" [exponents]="exponents()" />
+      </div>
+    }
+
+    <div class="bottom">
+      <app-recent-card [start]="start" [icons]="icons()" [exponents]="exponents()" />
+      <app-accounts-card [start]="start" [currency]="mainCurrency()" [exponents]="exponents()" />
+      <app-budget-left-card [start]="start" [currency]="mainCurrency()" [exponents]="exponents()" />
+    </div>
+  } @else if (selection.list.error()) {
+    <div class="failed" role="alert">
+      <p>{{ m().loadFailed }}</p>
+      <button type="button" class="retry" (click)="selection.list.reload()">
+        {{ m().tryAgain }}
+      </button>
+    </div>
+  } @else {
+    <p class="muted">{{ m().loading }}</p>
+  }
+</div>

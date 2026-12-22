@@ -55,6 +55,19 @@ describe('authInterceptor', () => {
     );
   });
 
+  it('leaves the searched text out of the address to return to', async () => {
+    session.signIn(aUser());
+    await router.navigateByUrl('/?month=2026-11&q=ZZ-secret');
+    const failure = expect(firstValueFrom(http.get('/api/records'))).rejects.toMatchObject({
+      status: 401,
+    });
+    controller.expectOne('/api/records').flush(...unauthorized('unauthenticated'));
+    await failure;
+    await vi.waitFor(() =>
+      expect(router.url).toBe('/login?expired=1&returnUrl=%2F%3Fmonth%3D2026-11'),
+    );
+  });
+
   it('ends a 401 unauthenticated while signed in at /login, signed out', async () => {
     session.signIn(aUser());
     const result = firstValueFrom(http.get('/api/records'));

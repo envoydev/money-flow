@@ -1,22 +1,32 @@
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { translations } from '../../core/i18n/i18n';
 
+function ukrainianPlans(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+  if (last === 1 && lastTwo !== 11) return 'план';
+  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return 'плани';
+  return 'планів';
+}
+
 export const BUDGET_MESSAGES = translations({
   en: {
     title: 'Budget',
-    previousMonth: 'Previous month',
-    nextMonth: 'Next month',
     addPlan: 'Add a plan',
     newPlan: 'New plan',
     loading: CORE_MESSAGES.en.loading,
     loadFailed: 'The budget could not be loaded. Reload the page to try again.',
-    empty: 'Nothing is planned or spent in this month yet.',
+    empty: 'No plans for this period yet. Copy last month, or add the first plan.',
+    copyPlans: 'Copy plans from last month',
+    copied: (count: number) => `Copied ${count} ${count === 1 ? 'plan' : 'plans'}`,
+    nothingToCopy: 'No earlier month has plans to copy.',
+    moreActions: 'More actions',
+    noPlanYet: 'No plan yet',
     planned: 'Planned',
     spent: 'Spent',
     left: 'Left',
     overBy: 'Over by',
-    noPlan: 'No plan',
-    plan: 'Plan',
+    spentOf: (spent: string, planned: string) => `${spent} of ${planned}`,
     save: 'Save',
     cancel: 'Cancel',
     category: 'Category',
@@ -30,19 +40,21 @@ export const BUDGET_MESSAGES = translations({
   },
   uk: {
     title: 'Бюджет',
-    previousMonth: 'Попередній місяць',
-    nextMonth: 'Наступний місяць',
     addPlan: 'Додати план',
     newPlan: 'Новий план',
     loading: CORE_MESSAGES.uk.loading,
     loadFailed: 'Не вдалося завантажити бюджет. Оновіть сторінку, щоб спробувати ще раз.',
-    empty: 'У цьому місяці ще нічого не заплановано й не витрачено.',
+    empty: 'На цей період ще немає планів. Скопіюйте минулий місяць або додайте перший план.',
+    copyPlans: 'Скопіювати плани з минулого місяця',
+    copied: (count: number) => `Скопійовано ${count} ${ukrainianPlans(count)}`,
+    nothingToCopy: 'Жоден попередній місяць не має планів для копіювання.',
+    moreActions: 'Інші дії',
+    noPlanYet: 'Ще без плану',
     planned: 'Заплановано',
     spent: 'Витрачено',
     left: 'Залишок',
     overBy: 'Перевищено на',
-    noPlan: 'Без плану',
-    plan: 'Запланувати',
+    spentOf: (spent: string, planned: string) => `${spent} з ${planned}`,
     save: 'Зберегти',
     cancel: 'Скасувати',
     category: 'Категорія',

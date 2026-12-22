@@ -1,7 +1,13 @@
-import type { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { type RedirectFunction, Router, type Routes } from '@angular/router';
 
 import { signedInGuard, signedOutGuard } from './core/auth/auth-guard';
 import { titleKey } from './core/i18n/titles.messages';
+
+/** An old address opens its new one with the same query values. */
+function movedTo(path: (params: Record<string, string>) => string): RedirectFunction {
+  return ({ params, queryParams }) => inject(Router).createUrlTree([path(params)], { queryParams });
+}
 
 export const routes: Routes = [
   {
@@ -14,68 +20,28 @@ export const routes: Routes = [
     path: '',
     pathMatch: 'full',
     canActivate: [signedInGuard],
-    title: titleKey('period'),
-    loadComponent: () => import('./features/period/period-page').then((m) => m.PeriodPage),
+    title: titleKey('home'),
+    loadComponent: () => import('./features/home/home-page').then((m) => m.HomePage),
   },
   {
-    path: 'block/:name',
+    path: 'transactions',
     canActivate: [signedInGuard],
-    title: titleKey('category'),
-    loadComponent: () => import('./features/block/block-page').then((m) => m.BlockPage),
+    title: titleKey('transactions'),
+    loadComponent: () =>
+      import('./features/transactions/transactions-page').then((m) => m.TransactionsPage),
   },
   {
-    path: 'expected',
-    canActivate: [signedInGuard],
-    title: titleKey('expected'),
-    loadComponent: () => import('./features/expected/expected-page').then((m) => m.ExpectedPage),
-  },
-  {
-    path: 'history',
-    canActivate: [signedInGuard],
-    title: titleKey('history'),
-    loadComponent: () => import('./features/history/history-page').then((m) => m.HistoryPage),
-  },
-  {
-    path: 'records/new',
-    canActivate: [signedInGuard],
-    title: titleKey('add'),
-    loadComponent: () => import('./features/record/record-page').then((m) => m.RecordPage),
-  },
-  {
-    path: 'records/:id',
+    path: 'transactions/:id',
     canActivate: [signedInGuard],
     title: titleKey('record'),
-    loadComponent: () => import('./features/record/record-page').then((m) => m.RecordPage),
+    loadComponent: () =>
+      import('./features/transaction/transaction-page').then((m) => m.TransactionPage),
   },
   {
-    path: 'check',
+    path: 'add',
     canActivate: [signedInGuard],
-    title: titleKey('check'),
-    loadComponent: () => import('./features/check/check-page').then((m) => m.CheckPage),
-  },
-  {
-    path: 'unsettled',
-    canActivate: [signedInGuard],
-    title: titleKey('unsettled'),
-    loadComponent: () => import('./features/check/unsettled-page').then((m) => m.UnsettledPage),
-  },
-  {
-    path: 'year',
-    canActivate: [signedInGuard],
-    title: titleKey('year'),
-    loadComponent: () => import('./features/year/year-page').then((m) => m.YearPage),
-  },
-  {
-    path: 'storages',
-    canActivate: [signedInGuard],
-    title: titleKey('storages'),
-    loadComponent: () => import('./features/storages/storages-page').then((m) => m.StoragesPage),
-  },
-  {
-    path: 'settings',
-    canActivate: [signedInGuard],
-    title: titleKey('settings'),
-    loadComponent: () => import('./features/settings/settings-page').then((m) => m.SettingsPage),
+    title: titleKey('add'),
+    loadComponent: () => import('./features/add/add-page').then((m) => m.AddPage),
   },
   {
     path: 'budget',
@@ -84,10 +50,69 @@ export const routes: Routes = [
     loadComponent: () => import('./features/budget/budget-page').then((m) => m.BudgetPage),
   },
   {
-    path: 'categories',
+    path: 'bills',
+    canActivate: [signedInGuard],
+    title: titleKey('bills'),
+    loadComponent: () => import('./features/bills/bills-page').then((m) => m.BillsPage),
+  },
+  {
+    path: 'accounts',
+    canActivate: [signedInGuard],
+    title: titleKey('accounts'),
+    loadComponent: () => import('./features/accounts/accounts-page').then((m) => m.AccountsPage),
+  },
+  {
+    path: 'savings',
+    canActivate: [signedInGuard],
+    title: titleKey('savings'),
+    loadComponent: () => import('./features/savings/savings-page').then((m) => m.SavingsPage),
+  },
+  {
+    path: 'reports',
+    canActivate: [signedInGuard],
+    title: titleKey('reports'),
+    loadComponent: () => import('./features/reports/reports-page').then((m) => m.ReportsPage),
+  },
+  {
+    path: 'settings',
+    canActivate: [signedInGuard],
+    title: titleKey('settings'),
+    loadComponent: () => import('./features/settings/settings-page').then((m) => m.SettingsPage),
+  },
+  {
+    path: 'settings/workbook',
+    canActivate: [signedInGuard],
+    title: titleKey('workbook'),
+    loadComponent: () => import('./features/settings/workbook-page').then((m) => m.WorkbookPage),
+  },
+  {
+    path: 'settings/cells',
+    canActivate: [signedInGuard],
+    title: titleKey('cells'),
+    loadComponent: () => import('./features/settings/cells-page').then((m) => m.CellsPage),
+  },
+  {
+    path: 'settings/categories',
     canActivate: [signedInGuard],
     title: titleKey('categories'),
-    loadComponent: () => import('./features/names/names-page').then((m) => m.NamesPage),
+    loadComponent: () =>
+      import('./features/settings/categories-page').then((m) => m.CategoriesPage),
   },
+  {
+    path: 'block/:name',
+    redirectTo: ({ params, queryParams }) =>
+      inject(Router).createUrlTree(['/transactions'], {
+        queryParams: { category: params['name'], ...queryParams },
+      }),
+  },
+  { path: 'expected', redirectTo: movedTo(() => '/bills') },
+  { path: 'history', redirectTo: movedTo(() => '/transactions') },
+  { path: 'records/new', redirectTo: movedTo(() => '/add') },
+  { path: 'records/:id', redirectTo: movedTo(({ id }) => `/transactions/${id}`) },
+  { path: 'check', redirectTo: movedTo(() => '/settings/workbook') },
+  { path: 'unsettled', redirectTo: movedTo(() => '/settings/cells') },
+  { path: 'year', redirectTo: movedTo(() => '/reports') },
+  { path: 'storages', redirectTo: movedTo(() => '/accounts') },
+  { path: 'categories', redirectTo: movedTo(() => '/settings/categories') },
   { path: '**', redirectTo: '' },
 ];

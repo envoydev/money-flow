@@ -5,46 +5,39 @@
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
-h1,
 h2,
 p {
   margin: 0;
 }
 
-.section-header {
-  margin-block-end: 0;
+h2 {
+  margin-block-end: var(--space-2);
+  font-size: 1rem;
+  font-weight: 700;
 }
 
-.month-switcher {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-
-  h2 {
-    min-inline-size: 10rem;
-    text-align: center;
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-}
-
-.range {
-  text-align: center;
+.notice {
   color: var(--color-text-muted);
+}
+
+.error {
+  color: var(--color-danger-text);
 }
 
 .summary {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: var(--space-4);
 }
 
-.budget-grid {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.rest {
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.over {
+  color: var(--color-danger-text);
 }

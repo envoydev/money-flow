@@ -16,8 +16,8 @@
       }
     </mat-form-field>
     <datalist id="new-plan-categories">
-      @for (option of categories(); track option.name) {
-        <option [value]="option.name">{{ option.title }}</option>
+      @for (name of categoryTexts(); track name) {
+        <option [value]="name"></option>
       }
     </datalist>
     <mat-form-field>

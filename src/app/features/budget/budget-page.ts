@@ -5,24 +5,31 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   resource,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { MatMenuModule } from '@angular/material/menu';
+import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
 import { BudgetApi, type BudgetLine } from '../../core/api/budget-api';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { ReferenceApi, exponentsOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
-import { MONTH_PATTERN, localMonth, localToday, monthLabel, shiftMonth } from '../../core/dates';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
-import { categoryIcon, nextIcon, previousIcon } from '../../core/icon/icons';
+import { categoryIcon, moreIcon, overBudgetIcon } from '../../core/icon/icons';
+import { pickedIcons } from '../../core/icon/picked-icons';
+import { focusAfterRender, focusAfterRenderIfLost } from '../../core/focus';
 import { formatMoney } from '../../core/money';
-import { blockTitle, periodRange } from '../../core/period/period';
+import { EmptyState } from '../../core/empty-state/empty-state';
+import { PageHeader } from '../../core/page-header/page-header';
+import { blockTitle, withoutSavings } from '../../core/period/period';
+import { injectPeriodSelection } from '../../core/period/period-selection';
+import { injectReloadOnChange } from '../../core/records-changed';
 import { BudgetCard } from './budget-card';
 import { PlanForm } from './plan-form';
 import { BUDGET_MESSAGES } from './budget.messages';
@@ -35,9 +42,11 @@ interface CurrencySum {
   readonly over: boolean;
 }
 
+type Notice = { readonly kind: 'copied'; readonly count: number } | { readonly kind: 'nothing' };
+
 @Component({
   selector: 'app-budget-page',
-  imports: [BudgetCard, Icon, MatButtonModule, PlanForm, RouterLink],
+  imports: [BudgetCard, EmptyState, Icon, MatButtonModule, MatMenuModule, PageHeader, PlanForm],
   templateUrl: './budget-page.html',
   styleUrl: './budget-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -47,62 +56,60 @@ export class BudgetPage {
   readonly #periodsApi = inject(PeriodsApi);
   readonly #referenceApi = inject(ReferenceApi);
   readonly #injector = inject(Injector);
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
-  readonly #query = toSignal(inject(ActivatedRoute).queryParamMap);
+  readonly #selection = injectPeriodSelection();
   private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('addButton');
 
-  readonly #askedMonth = computed(() => {
-    const month = this.#query()?.get('month');
-    return month && MONTH_PATTERN.test(month) ? month : undefined;
-  });
   readonly #budget = resource({
-    params: () => ({ month: this.#askedMonth() }),
-    loader: ({ params }) =>
-      params.month === undefined
-        ? this.#budgetApi.forDay(localToday())
-        : this.#budgetApi.forMonth(params.month),
+    params: () => this.#selection.start(),
+    loader: ({ params }) => this.#budgetApi.forDay(params),
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
   readonly #names = resource({ loader: () => this.#periodsApi.names() });
 
   protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
-  protected readonly previousIcon = previousIcon;
-  protected readonly nextIcon = nextIcon;
+  protected readonly moreIcon = moreIcon;
+  protected readonly overBudgetIcon = overBudgetIcon;
   protected readonly adding = signal(false);
+  protected readonly editingKey = signal<string | null>(null);
+  protected readonly copying = signal(false);
+  /** The row the keyboard goes back to once the reload has drawn it again. */
+  #savedKey: string | undefined;
+  readonly #notice = signal<Notice | null>(null);
+  readonly #copyProblem = signal<ApiProblem | undefined>(undefined);
 
   readonly #shown = computed(() => (this.#budget.hasValue() ? this.#budget.value() : undefined));
   protected readonly loaded = computed(() => this.#shown() !== undefined);
   protected readonly loadFailed = computed(() => this.#budget.error() !== undefined);
-  protected readonly month = computed(
-    () => this.#shown()?.month ?? this.#askedMonth() ?? localMonth(),
-  );
-  protected readonly monthTitle = computed(() => monthLabel(this.month(), this.#core()));
-  protected readonly previousMonth = computed(() => shiftMonth(this.month(), -1));
-  protected readonly nextMonth = computed(() => shiftMonth(this.month(), 1));
-  protected readonly range = computed(() => {
-    const period = this.#shown()?.period;
-    return period === undefined ? '' : periodRange(period.start, period.end, this.#core());
-  });
+  protected readonly month = computed(() => this.#shown()?.month ?? '');
 
   protected readonly exponents = computed(() =>
     exponentsOf(this.#currencies.hasValue() ? this.#currencies.value().items : []),
   );
   protected readonly categoryOptions = computed(() =>
-    (this.#names.hasValue() ? this.#names.value().blocks : []).map((name) => ({
-      name,
-      title: blockTitle(name, this.#core()),
-    })),
+    withoutSavings(this.#names.hasValue() ? this.#names.value().blocks : []),
   );
 
-  protected readonly cards = computed(() =>
+  readonly #icons = computed(() =>
+    pickedIcons(this.#names.hasValue() ? this.#names.value() : undefined),
+  );
+
+  readonly #rows = computed(() =>
     (this.#shown()?.lines ?? []).map((line) => ({
-      key: `${line.category ?? ''}\u0000${line.currency}`,
+      key: `${line.category ?? ''} ${line.currency}`,
       line,
       title: blockTitle(line.category, this.#core()),
-      icon: categoryIcon(line.category),
+      icon: categoryIcon(line.category, this.#icons().get(line.category ?? '')),
       exponent: this.exponents().get(line.currency) ?? 0,
     })),
+  );
+  protected readonly plannedRows = computed(() =>
+    this.#rows().filter((row) => row.line.plannedMinor !== null),
+  );
+  protected readonly unplannedRows = computed(() =>
+    this.#rows().filter((row) => row.line.plannedMinor === null),
   );
 
   protected readonly sums = computed(() => {
@@ -125,7 +132,35 @@ export class BudgetPage {
     });
   });
 
-  protected reload(): void {
+  protected readonly noticeText = computed(() => {
+    const notice = this.#notice();
+    if (notice === null) return '';
+    return notice.kind === 'copied' ? this.m().copied(notice.count) : this.m().nothingToCopy;
+  });
+  protected readonly copyError = computed(() => {
+    const problem = this.#copyProblem();
+    return problem === undefined ? '' : problemMessage(problem, this.#core());
+  });
+
+  constructor() {
+    injectReloadOnChange(this.#budget);
+    effect(() => {
+      if (this.#budget.isLoading() || this.#savedKey === undefined) return;
+      const key = this.#savedKey;
+      this.#savedKey = undefined;
+      untracked(() => this.#focusRow(key, focusAfterRenderIfLost));
+    });
+  }
+
+  protected toggleEditing(key: string): void {
+    const closes = this.editingKey() === key;
+    this.editingKey.set(closes ? null : key);
+    if (closes) this.#focusRow(key);
+  }
+
+  protected planSaved(key: string): void {
+    this.editingKey.set(null);
+    this.#savedKey = key;
     this.#budget.reload();
   }
 
@@ -138,5 +173,38 @@ export class BudgetPage {
   protected closeAdd(): void {
     this.adding.set(false);
     afterNextRender(() => this.addButton()?.nativeElement.focus(), { injector: this.#injector });
+  }
+
+  /** From an empty month a copy that finds nothing leads to the plan form instead. */
+  protected async copyPlans(openFormWhenNone: boolean): Promise<void> {
+    if (this.copying()) return;
+    this.copying.set(true);
+    const month = this.month();
+    this.#notice.set(null);
+    this.#copyProblem.set(undefined);
+    try {
+      const result = await this.#budgetApi.copyPlans(month);
+      if (this.month() !== month) return;
+      if (result.copied === 0) {
+        if (openFormWhenNone) this.adding.set(true);
+        else this.#notice.set({ kind: 'nothing' });
+        return;
+      }
+      this.#budget.set(result.budget);
+      this.#notice.set({ kind: 'copied', count: result.copied });
+    } catch (error) {
+      if (this.month() === month) this.#copyProblem.set(asApiProblem(error));
+    } finally {
+      this.copying.set(false);
+    }
+  }
+
+  #focusRow(key: string, focus = focusAfterRender): void {
+    focus(
+      this.#host.nativeElement,
+      this.#injector,
+      `[data-row="${CSS.escape(key)}"] .row-button`,
+      '.add-plan',
+    );
   }
 }

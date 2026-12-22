@@ -2,9 +2,9 @@
   <table class="data-table">
     <thead>
       <tr>
+        <th scope="col">{{ m().what }}</th>
+        <th scope="col" class="account-head">{{ m().account }}</th>
         <th scope="col">{{ m().date }}</th>
-        <th scope="col">{{ m().description }}</th>
-        <th scope="col">{{ m().category }}</th>
         <th scope="col">{{ m().type }}</th>
         <th scope="col" class="amount-head">{{ m().amount }}</th>
       </tr>
@@ -12,36 +12,39 @@
     <tbody>
       @for (row of rows(); track row.id) {
         <tr>
-          <td class="when-cell">
-            <a class="when" [routerLink]="['/records', row.id]">{{ row.when }}</a>
+          <td class="what">
+            <div class="what-line">
+              <span class="icon-circle"><app-icon [icon]="row.icon" /></span>
+              <span class="text">
+                <a class="title" [routerLink]="['/transactions', row.id]">{{ row.title }}</a>
+                @if (row.label) {
+                  <span class="category"><app-category-name [name]="row.categoryName" /></span>
+                }
+                @if (row.labels.length > 0) {
+                  <span class="chips">
+                    @for (name of row.labels; track name) {
+                      <span class="chip">{{ name }}</span>
+                    }
+                  </span>
+                }
+              </span>
+            </div>
+          </td>
+          <td class="account">{{ row.storage }}</td>
+          <td class="date">
+            <span class="when">{{ row.when }}</span>
             @if (showPeriod()) {
               <span class="period">{{ row.period }}</span>
             }
           </td>
-          <td class="text">
-            @if (row.label) {
-              <span class="label">{{ row.label }}</span>
-            }
-            @if (row.labels.length > 0) {
-              <span class="chips">
-                @for (name of row.labels; track name) {
-                  <span class="chip">{{ name }}</span>
-                }
-              </span>
-            }
-          </td>
-          <td class="category">{{ row.category }}</td>
-          <td class="direction">
+          <td class="type">
             <span class="flow">{{ row.flow }}</span>
-            <span class="kind">{{ row.kind }}</span>
-            @if (row.notPaid) {
-              <span class="not-paid">{{ m().notPaid }}</span>
+            @if (row.status) {
+              <span class="status" [class.overdue]="row.overdue">{{ row.status }}</span>
             }
+            <span class="kind">{{ row.kind }}</span>
             @if (row.notCounted) {
               <span class="not-counted">{{ core().notCounted }}</span>
-            }
-            @if (row.storage) {
-              <span class="storage">{{ row.storage }}</span>
             }
           </td>
           <td

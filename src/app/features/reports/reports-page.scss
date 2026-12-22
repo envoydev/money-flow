@@ -1,0 +1,236 @@
+:host {
+  display: block;
+}
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+p,
+h2 {
+  margin: 0;
+}
+
+h2 {
+  font: var(--mat-sys-title-medium);
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.years,
+.currencies {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.year {
+  min-inline-size: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-heading);
+}
+
+.chip {
+  min-block-size: 44px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-heading);
+  font: inherit;
+  cursor: pointer;
+
+  &[aria-pressed='true'] {
+    background: var(--color-button);
+    color: var(--color-on-button);
+    border-color: var(--color-button);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-button);
+    outline-offset: 2px;
+  }
+}
+
+.card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.year-totals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note,
+.muted {
+  color: var(--color-text-muted);
+}
+
+.note {
+  font-size: 0.875rem;
+}
+
+.big {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.table-box {
+  overflow-x: auto;
+}
+
+table {
+  min-inline-size: 22rem;
+}
+
+@media (max-width: 599px) {
+  .months {
+    display: block;
+    min-inline-size: 0;
+
+    thead {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tbody {
+      display: block;
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas:
+        'month month'
+        'in out'
+        'net net';
+      row-gap: var(--space-1);
+      column-gap: var(--space-3);
+      padding-block: var(--space-2);
+      border-block-end: 1px solid var(--color-line);
+    }
+
+    th,
+    td {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+
+    th[scope='row'] {
+      grid-area: month;
+    }
+
+    .net {
+      grid-area: net;
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+    }
+
+    .in {
+      grid-area: in;
+    }
+
+    .out {
+      grid-area: out;
+    }
+
+    .in {
+      text-align: start;
+    }
+
+    .in::before,
+    .out::before {
+      content: attr(data-label);
+      display: block;
+    }
+
+    .num::before {
+      content: attr(data-label);
+      color: var(--color-text-muted);
+      font-size: 0.875rem;
+      font-weight: 400;
+    }
+  }
+}
+
+th[scope='row'] {
+  text-align: start;
+}
+
+.month-link {
+  display: inline-block;
+  min-block-size: 44px;
+  line-height: 44px;
+}
+
+.num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.picker {
+  display: grid;
+  gap: var(--space-1);
+  max-inline-size: 20rem;
+
+  select {
+    min-block-size: 44px;
+    padding-inline: var(--space-3);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius);
+    background: var(--color-field);
+    color: var(--color-heading);
+    font: inherit;
+  }
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-danger-text);
+}
+
+.retry {
+  min-block-size: 44px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-heading);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (min-width: 600px) {
+  .year-totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

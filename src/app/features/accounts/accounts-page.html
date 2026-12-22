@@ -1,0 +1,100 @@
+<div class="page">
+  <app-page-header [title]="m().title" [withPeriod]="false">
+    <button matButton="outlined" type="button" (click)="moveMoney()">{{ m().moveMoney }}</button>
+    <button
+      matButton="outlined"
+      type="button"
+      [attr.aria-expanded]="adding()"
+      (click)="toggleForm()"
+    >
+      {{ adding() ? m().close : m().addAccount }}
+    </button>
+  </app-page-header>
+
+  <p role="status" class="notice">{{ notice() }}</p>
+
+  @if (error(); as text) {
+    <p role="alert" class="problem">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+    <button matButton="outlined" type="button" (click)="reload()">{{ m().retry }}</button>
+  }
+
+  @if (ready()) {
+    @if (adding()) {
+      <section class="card" aria-labelledby="add-heading">
+        <h2 id="add-heading">{{ m().addAccount }}</h2>
+        <app-account-form
+          [currencies]="currencyItems()"
+          [usedCurrencies]="usedCurrencies()"
+          [listVersion]="listVersion()"
+          (created)="onCreated()"
+          (reloadRequested)="storages.reload()"
+        />
+      </section>
+    }
+
+    @if (rows().length === 0) {
+      @if (!adding()) {
+        <section class="card">
+          <app-empty-state [text]="m().empty">
+            <button matButton="filled" type="button" (click)="toggleForm()">
+              {{ m().addAccount }}
+            </button>
+          </app-empty-state>
+        </section>
+      }
+    } @else {
+      <section aria-labelledby="accounts-heading">
+        <h2 #heading id="accounts-heading" tabindex="-1">{{ m().listHeading }}</h2>
+        @if (totals().length > 0) {
+          <div class="card summary">
+            <span>{{ m().inAll }}</span>
+            <ul class="totals">
+              @for (total of totals(); track total) {
+                <li>
+                  <b>{{ total }}</b>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+        <ul class="cards">
+          @for (row of activeRows(); track row.id) {
+            <li>
+              <app-account-card
+                [account]="row"
+                [listVersion]="listVersion()"
+                (changed)="onChanged($event)"
+                (listChanged)="onListChanged($event)"
+                (reloadRequested)="storages.reload()"
+              />
+            </li>
+          }
+        </ul>
+      </section>
+
+      @if (archivedRows().length > 0) {
+        <section class="archived" aria-labelledby="archived-heading">
+          <h2 id="archived-heading">{{ m().archived }}</h2>
+          <p class="hint">{{ m().archivedHint }}</p>
+          <ul class="cards">
+            @for (row of archivedRows(); track row.id) {
+              <li>
+                <app-account-card
+                  [account]="row"
+                  [listVersion]="listVersion()"
+                  (changed)="onChanged($event)"
+                  (listChanged)="onListChanged($event)"
+                  (reloadRequested)="storages.reload()"
+                />
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    }
+  } @else if (!error()) {
+    <p>{{ m().loading }}</p>
+  }
+</div>

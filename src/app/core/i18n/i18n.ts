@@ -2,8 +2,6 @@ import { DOCUMENT, computed, effect, inject, Injectable, type Signal, signal } f
 
 export type Lang = 'en' | 'uk';
 
-export const LANGS: readonly Lang[] = ['en', 'uk'];
-
 export interface PluralForms {
   readonly one: string;
   readonly few: string;

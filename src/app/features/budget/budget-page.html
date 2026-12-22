@@ -1,32 +1,38 @@
 <div class="page">
-  <div class="section-header">
-    <h1>{{ m().title }}</h1>
+  <app-page-header [title]="m().title">
     @if (!adding()) {
-      <button #addButton matButton="filled" type="button" (click)="adding.set(true)">
+      <button
+        #addButton
+        class="add-plan"
+        matButton="outlined"
+        type="button"
+        (click)="adding.set(true)"
+      >
         {{ m().addPlan }}
       </button>
     }
-  </div>
+    @if (plannedRows().length > 0) {
+      <button
+        matIconButton
+        type="button"
+        [matMenuTriggerFor]="pageMenu"
+        [attr.aria-label]="m().moreActions"
+      >
+        <app-icon [icon]="moreIcon" />
+      </button>
+      <mat-menu #pageMenu="matMenu">
+        <button mat-menu-item type="button" [disabled]="copying()" (click)="copyPlans(false)">
+          {{ m().copyPlans }}
+        </button>
+      </mat-menu>
+    }
+  </app-page-header>
 
-  <div class="month-switcher">
-    <a
-      matIconButton
-      [routerLink]="[]"
-      [queryParams]="{ month: previousMonth() }"
-      [attr.aria-label]="m().previousMonth"
-      ><app-icon [icon]="previousIcon"
-    /></a>
-    <h2>{{ monthTitle() }}</h2>
-    <a
-      matIconButton
-      [routerLink]="[]"
-      [queryParams]="{ month: nextMonth() }"
-      [attr.aria-label]="m().nextMonth"
-      ><app-icon [icon]="nextIcon"
-    /></a>
-  </div>
-  @if (range(); as text) {
-    <p class="range">{{ text }}</p>
+  @if (noticeText(); as text) {
+    <p class="notice" role="status">{{ text }}</p>
+  }
+  @if (copyError(); as text) {
+    <p class="notice error" role="alert">{{ text }}</p>
   }
 
   @if (adding()) {
@@ -43,34 +49,74 @@
     <p role="alert">{{ m().loadFailed }}</p>
   } @else if (!loaded()) {
     <p>{{ m().loading }}</p>
-  } @else if (cards().length === 0) {
-    <p>{{ m().empty }}</p>
   } @else {
-    <div class="summary">
-      @for (sum of sums(); track sum.currency) {
-        <section class="summary-card" [attr.aria-label]="sum.currency">
-          <h3 class="summary-title">{{ sum.currency }}</h3>
-          <p>
-            {{ m().planned }} <span class="summary-amount">{{ sum.planned }}</span>
-          </p>
-          <p>{{ m().spent }} {{ sum.spent }}</p>
-          <p [class.spend-text]="sum.over">{{ sum.rest }}</p>
-        </section>
-      }
-    </div>
-    <ul class="budget-grid">
-      @for (card of cards(); track card.key) {
-        <li>
+    @if (sums().length > 0) {
+      <div class="summary">
+        @for (sum of sums(); track sum.currency) {
+          <section class="summary-card" [attr.aria-label]="sum.currency">
+            <h3 class="summary-title">{{ sum.currency }}</h3>
+            <p>{{ m().planned }} {{ sum.planned }}</p>
+            <p>{{ m().spent }} {{ sum.spent }}</p>
+            <p class="rest" [class.over]="sum.over">
+              @if (sum.over) {
+                <app-icon [icon]="overBudgetIcon" />
+              }
+              {{ sum.rest }}
+            </p>
+          </section>
+        }
+      </div>
+    }
+
+    @if (plannedRows().length === 0) {
+      <section class="card">
+        <app-empty-state [text]="m().empty">
+          <button
+            matButton="filled"
+            type="button"
+            disabledInteractive
+            [disabled]="copying()"
+            (click)="copyPlans(true)"
+          >
+            {{ m().copyPlans }}
+          </button>
+        </app-empty-state>
+      </section>
+    } @else {
+      <section class="card planned" [attr.aria-label]="m().planned">
+        @for (row of plannedRows(); track row.key) {
           <app-budget-card
-            [line]="card.line"
-            [title]="card.title"
-            [icon]="card.icon"
-            [exponent]="card.exponent"
+            [attr.data-row]="row.key"
+            [line]="row.line"
+            [title]="row.title"
+            [icon]="row.icon"
+            [exponent]="row.exponent"
             [month]="month()"
-            (saved)="reload()"
+            [editing]="editingKey() === row.key"
+            (toggled)="toggleEditing(row.key)"
+            (saved)="planSaved(row.key)"
           />
-        </li>
-      }
-    </ul>
+        }
+      </section>
+    }
+
+    @if (unplannedRows().length > 0) {
+      <section class="card unplanned" aria-labelledby="unplanned-title">
+        <h2 id="unplanned-title">{{ m().noPlanYet }}</h2>
+        @for (row of unplannedRows(); track row.key) {
+          <app-budget-card
+            [attr.data-row]="row.key"
+            [line]="row.line"
+            [title]="row.title"
+            [icon]="row.icon"
+            [exponent]="row.exponent"
+            [month]="month()"
+            [editing]="editingKey() === row.key"
+            (toggled)="toggleEditing(row.key)"
+            (saved)="planSaved(row.key)"
+          />
+        }
+      </section>
+    }
   }
 </div>

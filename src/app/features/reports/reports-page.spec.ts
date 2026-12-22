@@ -1,0 +1,252 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { CURRENCIES, aRecord, aTotal } from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { problemText } from '../../core/api/api-error';
+import type { YearTotals } from '../../core/api/api-types';
+import { I18n } from '../../core/i18n/i18n';
+import { RecordsChanged } from '../../core/records-changed';
+import { ReportsPage } from './reports-page';
+
+const YEAR: YearTotals = {
+  year: 2026,
+  months: [
+    {
+      month: '2026-03',
+      totals: [
+        aTotal({ currency: 'UAH', incomeMinor: 100000, spendMinor: 25000 }),
+        aTotal({ currency: 'JPY', incomeMinor: 0, spendMinor: 700 }),
+      ],
+    },
+    { month: '2026-05', totals: [aTotal({ currency: 'UAH', incomeMinor: 0, spendMinor: 5000 })] },
+  ],
+  totals: [
+    aTotal({ currency: 'JPY', incomeMinor: 0, spendMinor: 700 }),
+    aTotal({ currency: 'UAH', incomeMinor: 100000, spendMinor: 30000 }),
+  ],
+};
+
+const LABELS = {
+  items: [
+    {
+      label: 'ZZ-trip',
+      count: 2,
+      currency: 'UAH',
+      incomeMinor: 3000,
+      spendMinor: 12000,
+      savedMinor: 0,
+      takenMinor: 0,
+      setAsideMinor: 0,
+      carriedMinor: 0,
+      plannedMinor: 0,
+    },
+  ],
+};
+
+describe('ReportsPage', () => {
+  let harness: RouterTestingHarness;
+  let http: HttpTestingController;
+
+  const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
+  const getOne = (url: string) =>
+    http.expectOne((req) => req.method === 'GET' && req.urlWithParams === url);
+  const press = (name: RegExp): HTMLButtonElement => {
+    const found = Array.from(root().querySelectorAll('button')).find((b) =>
+      name.test(b.textContent),
+    );
+    if (!found) throw new Error(`no button matching ${name}`);
+    return found;
+  };
+  const tableRows = (): string[] =>
+    [...root().querySelectorAll('table.data-table tbody tr')].map((row) =>
+      [...row.children]
+        .map((cell) => cell.textContent.trim())
+        .join(' ')
+        .replace(/\s+/g, ' '),
+    );
+
+  async function settle(): Promise<void> {
+    await harness.fixture.whenStable();
+    TestBed.tick();
+    harness.fixture.detectChanges();
+  }
+
+  function flushLists(blocks: string[] = ['daily', 'mandatory']): void {
+    http.match('/api/currencies').forEach((r) => r.flush({ items: CURRENCIES }));
+    http
+      .match((req) => req.url === '/api/periods')
+      .forEach((r) =>
+        r.flush({ periods: [], current: { start: '2027-01-16', end: '2027-02-15' } }),
+      );
+    http.match('/api/storages').forEach((r) => r.flush({ items: [] }));
+    http.match('/api/names').forEach((r) => r.flush({ blocks, labels: [] }));
+  }
+
+  async function open(
+    url: string,
+    year = '2026',
+    body: YearTotals = YEAR,
+    blocks?: string[],
+  ): Promise<void> {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(url, ReportsPage);
+    TestBed.tick();
+    flushLists(blocks);
+    getOne(`/api/totals?year=${year}`).flush(body);
+    await settle();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2027, 1, 3, 12, 0));
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'reports', component: ReportsPage }]),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('draws twelve in and out pairs for the main currency', async () => {
+    await open('/reports?year=2026');
+
+    const groups = root().querySelectorAll('app-bar-chart .group');
+    expect(groups.length).toBe(12);
+    expect(groups[2]?.getAttribute('aria-label')?.replace(/\s/g, ' ')).toContain('1 000.00 UAH');
+  });
+
+  it('switches the currency and never mixes two on one chart', async () => {
+    await open('/reports?year=2026');
+    press(/JPY/).click();
+    await settle();
+
+    const groups = root().querySelectorAll('app-bar-chart .group');
+    expect(groups[2]?.getAttribute('aria-label')).toContain('700 JPY');
+    expect(groups[2]?.getAttribute('aria-label')).not.toContain('UAH');
+  });
+
+  it('shows the year totals of the chosen currency, as the API gives them', async () => {
+    await open('/reports?year=2026');
+
+    const totals = root().querySelector('.year-totals')?.textContent.replace(/\s+/g, ' ');
+    expect(totals).toContain('1 000.00 UAH');
+    expect(totals).toContain('300.00 UAH');
+    expect(totals).toContain('700.00 UAH');
+  });
+
+  it('lists each month with a link to its transactions', async () => {
+    await open('/reports?year=2026');
+
+    expect(tableRows()).toHaveLength(12);
+    expect(tableRows()[2]).toBe('March 2026 1 000.00 UAH 250.00 UAH 750.00 UAH');
+    expect(tableRows()[0]).toBe('January 2026 0.00 UAH 0.00 UAH 0.00 UAH');
+    const link = [...root().querySelectorAll('a')].find((a) => a.textContent.includes('March'));
+    expect(link?.getAttribute('href')).toBe('/transactions?month=2026-03');
+  });
+
+  it('links the previous and next year', async () => {
+    await open('/reports?year=2026');
+    const hrefs = [...root().querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain('/reports?year=2025');
+    expect(hrefs).toContain('/reports?year=2027');
+  });
+
+  it('does not offer a year after the current one', async () => {
+    await open('/reports?year=2027', '2027', { ...YEAR, year: 2027 });
+    const next = [...root().querySelectorAll('button')].find(
+      (b) => b.getAttribute('aria-label') === 'Next year',
+    );
+    expect(next?.disabled).toBe(true);
+  });
+
+  it('tells two categories of the same name apart in the category list', async () => {
+    await open('/reports?year=2026', '2026', YEAR, ['ZZ-Cafe', 'pot:ZZ-Cafe']);
+
+    const options = [...root().querySelectorAll('select option')].map((o) => o.textContent.trim());
+    expect(options).toContain('ZZ-Cafe');
+    expect(options).toContain('ZZ-Cafe (spending)');
+  });
+
+  it('asks for the label sums of a chosen category in that year', async () => {
+    await open('/reports?year=2026');
+    const select = root().querySelector<HTMLSelectElement>('select');
+    if (!select) throw new Error('no category picker');
+    select.value = 'daily';
+    select.dispatchEvent(new Event('change'));
+    TestBed.tick();
+    getOne('/api/records/labels?year=2026&category=daily').flush(LABELS);
+    await settle();
+
+    expect(root().textContent).toContain('ZZ-trip');
+    expect(root().textContent).toContain('120.00 UAH');
+    expect(root().textContent).toContain('30.00 UAH');
+  });
+
+  it('explains an empty year and links the last year that has records', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2027', ReportsPage);
+    TestBed.tick();
+    flushLists([]);
+    getOne('/api/totals?year=2027').flush({ year: 2027, months: [], totals: [] });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/records?limit=1').flush({
+        items: [aRecord({ periodStart: '2026-12-16' })],
+        nextCursor: null,
+      });
+    });
+    await settle();
+
+    expect(root().textContent).toContain('No records in 2027');
+    const link = [...root().querySelectorAll('a')].find((a) => a.textContent.includes('2026'));
+    expect(link?.getAttribute('href')).toBe('/reports?year=2026');
+  });
+
+  it('loads the numbers again after a record is saved', async () => {
+    await open('/reports?year=2026');
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+    getOne('/api/totals?year=2026').flush(YEAR);
+    await settle();
+  });
+
+  it('shows the problem with a way to try again', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2026', ReportsPage);
+    TestBed.tick();
+    flushLists([]);
+    getOne('/api/totals?year=2026').flush(
+      { error: { code: 'internal', message: 'x' } },
+      { status: 500, statusText: 'Server Error' },
+    );
+    await settle();
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain(problemText('internal'));
+    press(/Try again/).click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/totals?year=2026').flush(YEAR);
+    });
+    await settle();
+    expect(root().querySelectorAll('app-bar-chart .group').length).toBe(12);
+  });
+
+  it('speaks only Ukrainian in uk mode', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open('/reports?year=2026');
+
+    expect(root().querySelector('h1')?.textContent.trim()).toBe('Звіти');
+    expect(tableRows()[2]).toContain('Березень 2026');
+    expectNoEnglish(root(), ['UAH', 'JPY']);
+  });
+});

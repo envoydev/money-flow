@@ -1,0 +1,266 @@
+<div class="add-form">
+  <header class="head">
+    <h2 id="add-title">{{ m().title }}</h2>
+    <button type="button" class="close" [attr.aria-label]="m().close" (click)="left.emit()">
+      <app-icon [icon]="closeIcon" />
+    </button>
+  </header>
+
+  @if (failed()) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ m().loadFailed }}
+    </p>
+  } @else if (ready()) {
+    <div class="kinds" role="group" [attr.aria-label]="m().kinds">
+      @for (tab of tabs(); track tab.value) {
+        <button
+          type="button"
+          class="kind"
+          [attr.aria-pressed]="activeTab() === tab.value"
+          (click)="selectTab(tab.value)"
+        >
+          <app-icon [icon]="tab.icon" />{{ tab.label }}
+        </button>
+      }
+    </div>
+
+    @if (moveOpen()) {
+      <app-move-tab
+        [request]="request()"
+        [accounts]="accounts()"
+        [currencies]="currencies()"
+        [categories]="categoryNames()"
+        (saved)="saved.emit($event)"
+      />
+    } @else {
+      <form class="fields" novalidate (submit)="onSubmit($event)">
+        <div class="section">
+          <label class="section-title" for="add-amount">{{ m().howMuch }}</label>
+          <div class="amount" [class.invalid]="amountError()">
+            <input
+              #amountInput
+              id="add-amount"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              [formField]="form.amount"
+              [attr.aria-invalid]="amountError() ? 'true' : null"
+              [attr.aria-describedby]="amountError() ? 'add-amount-error' : null"
+            />
+            <span class="currency-code">{{ currencyCode() }}</span>
+          </div>
+          @if (amountError(); as text) {
+            <p class="field-error" id="add-amount-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          }
+        </div>
+
+        @if (!leftOver()) {
+          <div class="section">
+            <span class="section-title" id="add-category-title">{{ m().whatFor }}</span>
+            <div class="tiles" role="group" aria-labelledby="add-category-title">
+              @for (tile of tiles(); track tile.name) {
+                <button
+                  type="button"
+                  class="tile"
+                  [attr.aria-pressed]="category() === tile.name"
+                  (click)="selectCategory(tile.name)"
+                >
+                  <app-icon [icon]="tile.icon" />
+                  <span>{{ tile.title }}</span>
+                </button>
+              }
+              <button
+                type="button"
+                class="tile"
+                [attr.aria-pressed]="otherActive()"
+                [attr.aria-expanded]="otherActive()"
+                aria-controls="add-category"
+                (click)="openOther()"
+              >
+                <app-icon [icon]="otherIcon" />
+                <span>{{ m().other }}</span>
+              </button>
+            </div>
+            @if (otherActive()) {
+              <mat-form-field>
+                <mat-label>{{ m().newCategory }}</mat-label>
+                <input
+                  matInput
+                  #categoryInput
+                  id="add-category"
+                  type="text"
+                  autocomplete="off"
+                  list="add-category-names"
+                  [formField]="form.category"
+                  [attr.aria-invalid]="categoryError() ? 'true' : null"
+                  [attr.aria-describedby]="
+                    categoryError() ? 'add-category-error' : 'add-category-hint'
+                  "
+                />
+              </mat-form-field>
+              <datalist id="add-category-names">
+                @for (name of categoryTexts(); track name) {
+                  <option [value]="name"></option>
+                }
+              </datalist>
+              @if (categoryError(); as text) {
+                <p class="field-error" id="add-category-error">
+                  <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+                </p>
+              } @else {
+                <p class="hint" id="add-category-hint">{{ m().categoryHint }}</p>
+              }
+            }
+            <div class="budget-hint" id="add-budget-hint" aria-live="polite">
+              @if (budget(); as line) {
+                <p [class.over]="line.over">{{ line.text }}</p>
+                @if (line.percent !== null) {
+                  <div
+                    class="budget-progress"
+                    role="progressbar"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    [attr.aria-valuenow]="line.percent"
+                    [attr.aria-label]="m().budgetBar"
+                  >
+                    <div
+                      class="budget-progress-bar"
+                      [class.over]="line.over"
+                      [style.inline-size.%]="line.percent"
+                    ></div>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+
+        @if (showAccounts()) {
+          <div class="section">
+            <span class="section-title" id="add-account-title">{{ accountTitle() }}</span>
+            <div class="chips" role="group" aria-labelledby="add-account-title">
+              @for (account of accounts(); track account.id) {
+                <button
+                  type="button"
+                  class="chip"
+                  [attr.aria-pressed]="accountId() === '' + account.id"
+                  (click)="selectAccount(account.id)"
+                >
+                  <app-icon [icon]="accountIcon" />{{ account.name }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        <details class="more" [open]="moreOpen()" (toggle)="onToggle($event)">
+          <summary>
+            <span class="more-text">
+              <span class="more-title">{{ m().moreOptions }}</span>
+              <span class="more-hint">{{ m().moreOptionsHint }}</span>
+            </span>
+            <app-icon [icon]="chevronIcon" />
+          </summary>
+          <div class="more-fields">
+            <div class="field">
+              <mat-form-field>
+                <mat-label>{{ m().date }}</mat-label>
+                <input
+                  matInput
+                  id="add-date"
+                  type="date"
+                  [formField]="form.occurredOn"
+                  [attr.aria-invalid]="dateError() ? 'true' : null"
+                  [attr.aria-describedby]="dateError() ? 'add-date-error' : null"
+                />
+              </mat-form-field>
+              @if (dateError(); as text) {
+                <p class="field-error" id="add-date-error">
+                  <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+                </p>
+              }
+            </div>
+
+            <div class="field">
+              <mat-form-field>
+                <mat-label>{{ m().currencyCode }}</mat-label>
+                <select matNativeControl id="add-currency" [formField]="form.currency">
+                  @for (currency of currencies(); track currency.code) {
+                    <option [value]="currency.code">{{ currency.code }}</option>
+                  }
+                </select>
+              </mat-form-field>
+            </div>
+
+            <div class="field field-wide">
+              <mat-form-field>
+                <mat-label>{{ m().note }}</mat-label>
+                <input
+                  matInput
+                  id="add-note"
+                  type="text"
+                  autocomplete="off"
+                  [formField]="form.note"
+                  [attr.aria-invalid]="noteError() ? 'true' : null"
+                  [attr.aria-describedby]="noteError() ? 'add-note-error' : null"
+                />
+              </mat-form-field>
+              @if (noteError(); as text) {
+                <p class="field-error" id="add-note-error">
+                  <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+                </p>
+              }
+            </div>
+
+            <div class="field-wide">
+              <app-labels-field
+                fieldId="add-labels"
+                [labels]="labels()"
+                [suggestions]="labelNames()"
+                (labelsChange)="setLabels($event)"
+              />
+            </div>
+
+            <mat-checkbox id="add-refund" [formField]="form.refund">{{ m().refund }}</mat-checkbox>
+            @if (kind() === 'spend') {
+              <mat-checkbox id="add-not-paid" [formField]="form.notPaid">{{
+                m().notPaid
+              }}</mat-checkbox>
+            } @else {
+              <mat-checkbox id="add-left-over" [formField]="form.leftOver">{{
+                m().leftOver
+              }}</mat-checkbox>
+            }
+            <div class="field-wide">
+              <mat-checkbox
+                id="add-counted"
+                aria-describedby="add-counted-hint"
+                [formField]="form.counted"
+                >{{ m().counted }}</mat-checkbox
+              >
+              <p class="hint" id="add-counted-hint">{{ m().countedHint }}</p>
+            </div>
+          </div>
+        </details>
+
+        @if (formError(); as text) {
+          <p class="form-error" role="alert">
+            <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+          </p>
+        }
+
+        <button
+          matButton="filled"
+          class="save"
+          type="submit"
+          disabledInteractive
+          [disabled]="form().submitting()"
+        >
+          {{ saveLabel() }}
+        </button>
+      </form>
+    }
+  }
+</div>

@@ -4,60 +4,102 @@
 
 .table-box {
   max-inline-size: 100%;
-  overflow-x: auto;
 }
 
 .data-table {
-  min-inline-size: 40rem;
+  inline-size: 100%;
+  border-collapse: collapse;
+
+  th {
+    padding: var(--space-3) var(--space-4);
+    text-align: start;
+    font: var(--mat-sys-label-large);
+    color: var(--color-muted-text);
+    background: var(--color-field);
+  }
+
+  td {
+    padding: var(--space-3) var(--space-4);
+    vertical-align: middle;
+    border-block-end: 1px solid var(--color-line);
+    overflow-wrap: anywhere;
+  }
 }
 
-td {
-  vertical-align: top;
-  overflow-wrap: anywhere;
+.what-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
-.when {
-  display: inline-block;
-  min-block-size: 1.5rem;
-  white-space: nowrap;
+.text {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.title {
+  color: var(--color-heading);
+  font-weight: 700;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .amount,
-.amount-head {
+.data-table .amount-head {
   text-align: end;
 }
 
 .amount {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.label,
-.chips,
+.when,
+.period,
 .flow,
 .kind,
-.storage,
-.period,
-.not-paid,
+.status,
 .not-counted {
   display: block;
 }
 
-.chips {
+.date,
+.account,
+.kind,
+.period,
+.category,
+.not-counted {
+  color: var(--color-muted-text);
+}
+
+.flow,
+.status {
+  inline-size: fit-content;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--color-field);
+  font-weight: 700;
+}
+
+.status {
   margin-block-start: var(--space-1);
+
+  &.overdue {
+    background: var(--color-danger-bg);
+    color: var(--color-on-danger);
+  }
 }
 
 .kind,
-.storage,
 .period,
-.not-paid,
 .not-counted {
-  font: var(--mat-sys-body-medium);
-  color: var(--color-text-muted);
+  font: var(--mat-sys-body-small);
 }
 
-.not-paid,
 .not-counted {
   font-style: italic;
 }
@@ -66,4 +108,87 @@ td {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+
+@media (max-width: 599.98px) {
+  thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .data-table,
+  tbody {
+    display: block;
+  }
+
+  tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'what amount'
+      'what type'
+      'what date';
+    column-gap: var(--space-3);
+    min-block-size: 3.5rem;
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--color-line);
+  }
+
+  .data-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .what {
+    grid-area: what;
+    align-self: center;
+  }
+
+  .amount {
+    grid-area: amount;
+  }
+
+  .type {
+    grid-area: type;
+    text-align: end;
+  }
+
+  .date {
+    grid-area: date;
+    text-align: end;
+  }
+
+  .account,
+  .kind,
+  .period {
+    display: none;
+  }
+
+  .flow,
+  .status {
+    display: inline;
+    padding: 0;
+    background: none;
+    color: var(--color-muted-text);
+    font-weight: 400;
+  }
+
+  .status.overdue {
+    background: none;
+  }
+
+  .flow:has(+ .status) {
+    display: none;
+  }
+
+  .title::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
 }

@@ -1,0 +1,83 @@
+<form class="new-saving" novalidate (submit)="onSubmit($event)">
+  <div class="field">
+    <mat-form-field>
+      <mat-label>{{ m().name }}</mat-label>
+      <input
+        #nameInput
+        matInput
+        id="saving-name"
+        type="text"
+        autocomplete="off"
+        [formField]="form.name"
+        [attr.aria-invalid]="nameMessage() ? 'true' : null"
+        [attr.aria-describedby]="nameMessage() ? 'saving-name-error' : null"
+      />
+    </mat-form-field>
+    @if (nameMessage(); as text) {
+      <p class="field-error" id="saving-name-error">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+  </div>
+
+  <fieldset class="goal">
+    <legend>{{ m().goalOptional }}</legend>
+    <mat-form-field>
+      <mat-label>{{ m().currency }}</mat-label>
+      <select matNativeControl id="new-goal-currency" [formField]="form.currency">
+        @for (currency of currencies(); track currency.code) {
+          <option [value]="currency.code" [selected]="currency.code === currencyCode()">
+            {{ currency.code }}
+          </option>
+        }
+      </select>
+    </mat-form-field>
+    <div class="field">
+      <mat-form-field>
+        <mat-label>{{ m().targetOptional }}</mat-label>
+        <input
+          matInput
+          id="new-goal-target"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          [formField]="form.target"
+          [attr.aria-invalid]="targetMessage() ? 'true' : null"
+          [attr.aria-describedby]="targetMessage() ? 'new-goal-target-error' : null"
+        />
+      </mat-form-field>
+      @if (targetMessage(); as text) {
+        <p class="field-error" id="new-goal-target-error">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+    </div>
+    <div class="field">
+      <mat-form-field>
+        <mat-label>{{ m().dueOn }}</mat-label>
+        <input
+          matInput
+          id="new-goal-date"
+          type="date"
+          [formField]="form.dueOn"
+          [attr.aria-invalid]="dueMessage() ? 'true' : null"
+          [attr.aria-describedby]="dueMessage() ? 'new-goal-date-error' : null"
+        />
+      </mat-form-field>
+      @if (dueMessage(); as text) {
+        <p class="field-error" id="new-goal-date-error">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+    </div>
+  </fieldset>
+
+  @if (problem(); as text) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+  <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+    {{ m().add }}
+  </button>
+</form>

@@ -1,0 +1,193 @@
+<section class="page" aria-labelledby="transaction-title">
+  <div class="title">
+    <app-back-link [to]="list()" [text]="m().backToList" />
+    <h1 id="transaction-title">{{ m().title }}</h1>
+  </div>
+
+  @if (notFound()) {
+    <p role="alert">{{ m().notFound }}</p>
+  } @else if (failed()) {
+    <p role="alert">{{ m().loadFailed }}</p>
+  } @else if (view(); as view) {
+    <div class="summary card">
+      <p class="amount" [class.deposit]="view.flowKey === 'deposit'">{{ view.amount }}</p>
+      <p class="tags">
+        <span class="flow">{{ view.flow }}</span>
+        <span class="kind">{{ view.kind }}</span>
+      </p>
+      <p class="when">{{ view.day }} · {{ view.period }}</p>
+    </div>
+
+    <form class="edit card" novalidate (submit)="save($event)">
+      @if (lockedText(); as reason) {
+        <dl class="facts">
+          <div>
+            <dt>{{ m().amount }}</dt>
+            <dd>{{ view.amount }}</dd>
+          </div>
+          <div>
+            <dt>{{ m().day }}</dt>
+            <dd>{{ view.day }}</dd>
+          </div>
+          @if (view.note) {
+            <div>
+              <dt>{{ m().note }}</dt>
+              <dd>{{ view.note }}</dd>
+            </div>
+          }
+          @if (view.hasAccount) {
+            <div>
+              <dt>{{ m().account }}</dt>
+              <dd>{{ view.account }}</dd>
+            </div>
+          }
+        </dl>
+        <p class="locked">{{ reason }}</p>
+      } @else {
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().amount }}</mat-label>
+            <input
+              matInput
+              id="transaction-amount"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              [formField]="fields.amount"
+              [attr.aria-invalid]="submitted() && amountError() ? 'true' : null"
+              [attr.aria-describedby]="
+                submitted() && amountError() ? 'transaction-amount-error' : null
+              "
+            />
+            <span matTextSuffix>{{ view.record.currency }}</span>
+          </mat-form-field>
+          @if (submitted() && amountError(); as text) {
+            <p class="field-error" id="transaction-amount-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          }
+        </div>
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().day }}</mat-label>
+            <input
+              matInput
+              id="transaction-day"
+              type="date"
+              [formField]="fields.day"
+              [attr.aria-invalid]="submitted() && dayError() ? 'true' : null"
+              [attr.aria-describedby]="submitted() && dayError() ? 'transaction-day-error' : null"
+            />
+          </mat-form-field>
+          @if (submitted() && dayError(); as text) {
+            <p class="field-error" id="transaction-day-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          }
+        </div>
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().note }}</mat-label>
+            <input
+              matInput
+              id="transaction-note"
+              type="text"
+              autocomplete="off"
+              [formField]="fields.note"
+            />
+          </mat-form-field>
+        </div>
+        @if (view.hasAccount) {
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().account }}</mat-label>
+              <select matNativeControl id="transaction-account" [formField]="fields.storageId">
+                <option value="">{{ m().noAccount }}</option>
+                @for (account of view.accounts; track account.id) {
+                  <option [value]="account.id">{{ account.name }}</option>
+                }
+              </select>
+            </mat-form-field>
+          </div>
+        }
+      }
+
+      <div class="field">
+        <mat-form-field>
+          <mat-label>{{ m().category }}</mat-label>
+          <input
+            matInput
+            id="transaction-category"
+            type="text"
+            autocomplete="off"
+            list="transaction-category-names"
+            [formField]="fields.category"
+          />
+        </mat-form-field>
+        <datalist id="transaction-category-names">
+          @for (name of categoryTexts(); track name) {
+            <option [value]="name"></option>
+          }
+        </datalist>
+      </div>
+      <app-labels-field
+        fieldId="transaction-labels"
+        [labels]="labels()"
+        [suggestions]="labelNames()"
+        (labelsChange)="setLabels($event)"
+      />
+      <div class="field">
+        <mat-checkbox
+          id="transaction-counted"
+          aria-describedby="transaction-counted-hint"
+          [formField]="fields.counted"
+          >{{ core().countInTotals }}</mat-checkbox
+        >
+        <p class="hint" id="transaction-counted-hint">
+          {{ view.record.moveId === null ? core().countInTotalsHint : m().countsBothSides }}
+        </p>
+      </div>
+      @if (problem(); as text) {
+        <p class="form-error" role="alert">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+      <div class="actions">
+        <button matButton="filled" type="submit" disabledInteractive [disabled]="saving()">
+          {{ m().save }}
+        </button>
+      </div>
+    </form>
+
+    <div class="delete">
+      @if (confirming()) {
+        <p>{{ view.confirmText }}</p>
+        <button
+          #confirmButton
+          class="danger"
+          matButton="filled"
+          type="button"
+          [disabled]="deleting()"
+          (click)="confirmDelete()"
+        >
+          {{ m().confirmDelete }}
+        </button>
+        <button matButton type="button" [disabled]="deleting()" (click)="cancelDelete()">
+          {{ m().cancel }}
+        </button>
+      } @else {
+        <button
+          #deleteButton
+          class="danger"
+          matButton="outlined"
+          type="button"
+          (click)="askToDelete()"
+        >
+          {{ m().delete }}
+        </button>
+      }
+    </div>
+  } @else {
+    <p>{{ m().loading }}</p>
+  }
+</section>

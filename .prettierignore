@@ -1,0 +1,4 @@
+# alfred-code: the stack's data and copies, never this project's code - the installer keeps this block
+/.alfred/
+/.claude/
+# alfred-code: end

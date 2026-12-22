@@ -2,27 +2,46 @@
   display: block;
 }
 
-.budget-card {
-  block-size: 100%;
-  box-sizing: border-box;
+.row {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-line);
 }
 
-.head {
-  display: flex;
+.row-button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
 }
 
-h3 {
-  flex: 1;
+.rest {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
+  padding-inline-start: calc(var(--space-3) + 2.5rem);
+  color: var(--color-text-muted);
 
-.planned {
-  font-weight: 600;
+  &.over {
+    color: var(--color-danger-text);
+    font-weight: 600;
+  }
 }
 
 form {
@@ -30,14 +49,11 @@ form {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-2);
+  padding-block-start: var(--space-2);
 }
 
 mat-form-field {
   flex: 1 1 8rem;
-}
-
-button {
-  margin-block-start: var(--space-2);
 }
 
 p {
@@ -45,6 +61,7 @@ p {
 }
 
 .form-error {
+  flex-basis: 100%;
   color: var(--mat-sys-error);
   font: var(--mat-sys-body-medium);
 }

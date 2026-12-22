@@ -1,42 +1,14 @@
-<header class="app-header">
-  <div class="brand">
-    <span class="brand-icon"><app-icon [icon]="brandIcon" /></span>
-    <div>
-      <p class="brand-name">MoneyFlow</p>
-      <p class="subtitle">{{ m().subtitle }}</p>
-    </div>
-  </div>
-  <div class="header-actions">
-    <app-language-switch />
-    <app-theme-toggle />
-  </div>
-</header>
 @if (logOutFailed()) {
   <p class="alert" role="alert">{{ m().logOutFailed }}</p>
 }
 <div class="layout" [class.signed-in]="user()">
   @if (user(); as signedIn) {
-    <aside class="sidebar card">
-      <div class="user">
-        <span class="avatar" aria-hidden="true">{{ initial() }}</span>
-        <p>
-          <span class="visually-hidden">{{ m().signedInAs }} </span><span class="user-name">{{
-            signedIn.name
-          }}</span>
-        </p>
+    <aside #sideMenu id="side-menu" class="sidebar" [class.open]="menuOpen()">
+      <div class="brand">
+        <span class="brand-icon"><app-icon [icon]="brandIcon" /></span>
+        <p class="brand-name">MoneyFlow</p>
       </div>
-      <button
-        matButton="outlined"
-        class="menu-button"
-        type="button"
-        aria-controls="main-nav"
-        [attr.aria-expanded]="menuOpen()"
-        (click)="toggleMenu()"
-      >
-        <app-icon [icon]="menuIcon" />
-        {{ m().menu }}
-      </button>
-      <nav id="main-nav" class="main-nav" [attr.aria-label]="m().mainNav" [hidden]="!menuOpen()">
+      <nav class="main-nav" [attr.aria-label]="m().mainNav">
         <ul>
           @for (link of links(); track link.path) {
             <li>
@@ -51,13 +23,23 @@
           }
         </ul>
       </nav>
-      <button matButton="outlined" class="log-out" type="button" (click)="logOut()">
-        <app-icon [icon]="logOutIcon" />
-        {{ m().logOut }}
+      <div class="side-tools">
+        <app-theme-toggle />
+      </div>
+      <div class="user">
+        <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+        <p>
+          <span class="visually-hidden">{{ m().signedInAs }} </span><span class="user-name">{{
+            signedIn.name
+          }}</span>
+        </p>
+      </div>
+      <button matButton class="log-out" type="button" (click)="logOut()">
+        <span class="with-icon"><app-icon [icon]="logOutIcon" />{{ m().logOut }}</span>
       </button>
     </aside>
   }
-  <main class="content" [class.card]="user()">
+  <main class="content" [attr.inert]="menuOpen() ? '' : null">
     @if (checkingSession()) {
       <div class="loading" role="status">
         <mat-progress-bar mode="indeterminate" aria-hidden="true" />
@@ -72,3 +54,38 @@
     }
   </main>
 </div>
+@if (user()) {
+  <nav class="bottom-bar" [attr.aria-label]="m().quickNav">
+    @for (link of barBeforeAdd(); track link.path) {
+      <a
+        [routerLink]="link.path"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        [routerLinkActiveOptions]="link.exact ? exactPath : { exact: false }"
+        ><app-icon [icon]="link.icon" /><span>{{ link.name }}</span></a
+      >
+    }
+    <button class="add" type="button" (click)="openAdd()">
+      <span class="add-circle"><app-icon [icon]="plusIcon" /></span><span>{{ m().add }}</span>
+    </button>
+    @for (link of barAfterAdd(); track link.path) {
+      <a
+        [routerLink]="link.path"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        [routerLinkActiveOptions]="{ exact: false }"
+        ><app-icon [icon]="link.icon" /><span>{{ link.name }}</span></a
+      >
+    }
+    <button
+      #menuButton
+      class="menu-button"
+      type="button"
+      aria-controls="side-menu"
+      [attr.aria-expanded]="menuOpen()"
+      (click)="toggleMenu()"
+    >
+      <app-icon [icon]="menuIcon" /><span>{{ m().menu }}</span>
+    </button>
+  </nav>
+}

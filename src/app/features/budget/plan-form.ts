@@ -22,12 +22,8 @@ import { type AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { amountErrorText, parseAmount } from '../../core/money';
+import { categoryFromText, categoryText } from '../../core/period/period';
 import { BUDGET_MESSAGES } from './budget.messages';
-
-export interface CategoryOption {
-  readonly name: string;
-  readonly title: string;
-}
 
 interface NewPlan {
   category: string;
@@ -49,7 +45,7 @@ const DEFAULT_CURRENCY = 'UAH';
 })
 export class PlanForm {
   readonly month = input.required<string>();
-  readonly categories = input.required<readonly CategoryOption[]>();
+  readonly categories = input.required<readonly string[]>();
   readonly exponents = input.required<ReadonlyMap<string, number>>();
   readonly saved = output();
   readonly cancelled = output();
@@ -60,6 +56,9 @@ export class PlanForm {
   private readonly categoryField = viewChild.required<ElementRef<HTMLInputElement>>('category');
 
   protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
+  protected readonly categoryTexts = computed(() =>
+    this.categories().map((name) => categoryText(name, this.categories(), this.#core())),
+  );
   protected readonly currencies = computed(() => [...this.exponents().keys()]);
 
   readonly #model = linkedSignal<readonly string[], NewPlan>({
@@ -123,7 +122,7 @@ export class PlanForm {
         try {
           await this.#api.setPlan({
             month,
-            category: category.trim(),
+            category: categoryFromText(category, this.categories(), this.#core()),
             currency,
             amountMinor: parsed.minor,
           });

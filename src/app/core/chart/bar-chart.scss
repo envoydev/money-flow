@@ -1,0 +1,132 @@
+:host {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+[data-tone='in'] {
+  --tone: var(--color-chart-in);
+}
+
+[data-tone='out'] {
+  --tone: var(--color-chart-out);
+}
+
+.legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  font-size: 0.875rem;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 3px;
+  background: var(--tone);
+}
+
+.plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 0 1.5rem;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.groups {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-end: 1px solid var(--color-line);
+}
+
+.group {
+  position: relative;
+  display: grid;
+  grid-template-rows: 11rem 1.5rem;
+  justify-items: center;
+  border-radius: var(--radius-1);
+  min-inline-size: 0;
+  min-block-size: 44px;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--color-field);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-button);
+    outline-offset: 2px;
+  }
+
+  &:hover .tip,
+  &:focus-visible .tip {
+    display: grid;
+  }
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  inline-size: 100%;
+  justify-content: center;
+}
+
+.bar {
+  flex: 0 1 1.5rem;
+  min-inline-size: 0.25rem;
+  border-radius: 4px 4px 0 0;
+  background: var(--tone);
+}
+
+.label {
+  align-self: end;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  :host(.dense) .group:nth-child(even) .label {
+    visibility: hidden;
+  }
+}
+
+.tip {
+  display: none;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  z-index: 1;
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-1);
+  background: var(--color-panel);
+  color: var(--color-on-panel);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  box-shadow: var(--shadow-raised);
+}

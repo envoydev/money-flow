@@ -1,0 +1,28 @@
+<section class="card" aria-labelledby="budget-title">
+  <header>
+    <h2 id="budget-title">{{ m().budgetLeft }}</h2>
+    <a class="see-all" routerLink="/budget" [queryParams]="{ period: start() }">{{ m().seeAll }}</a>
+  </header>
+  @if (budget.error()) {
+    <div class="failed" role="alert">
+      <p>{{ m().loadFailed }}</p>
+      <button type="button" class="retry" (click)="budget.reload()">{{ m().tryAgain }}</button>
+    </div>
+  } @else if (!budget.hasValue()) {
+    <p class="muted">{{ m().loading }}</p>
+  } @else if (rows().length === 0) {
+    <app-empty-state [text]="m().budgetEmpty" />
+  } @else {
+    <ul class="rows" role="list">
+      @for (row of rows(); track row.key) {
+        <li class="budget-row" [class.over]="row.over">
+          <app-progress-row [percent]="row.percent" [over]="row.over" [label]="row.label">
+            <app-category-name [name]="row.name" />
+            <b end class="headline">{{ row.headline }}</b>
+          </app-progress-row>
+          <span class="detail">{{ row.detail }}</span>
+        </li>
+      }
+    </ul>
+  }
+</section>

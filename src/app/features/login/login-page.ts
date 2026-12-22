@@ -9,6 +9,10 @@ import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error'
 import { AuthService } from '../../core/auth/auth';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { I18n } from '../../core/i18n/i18n';
+import { LanguageSwitch } from '../../core/i18n/language-switch';
+import { Icon } from '../../core/icon/icon';
+import { brandIcon } from '../../core/icon/icons';
+import { ThemeToggle } from '../../core/theme/theme-toggle';
 import { LOGIN_MESSAGES } from './login.messages';
 
 interface LoginModel {
@@ -32,7 +36,16 @@ function safeReturnUrl(value: string | null): string {
 
 @Component({
   selector: 'app-login-page',
-  imports: [FormField, FormRoot, MatButtonModule, MatFormFieldModule, MatInputModule],
+  imports: [
+    FormField,
+    FormRoot,
+    Icon,
+    LanguageSwitch,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    ThemeToggle,
+  ],
   providers: [provideFormFieldDefaults()],
   templateUrl: './login-page.html',
   styleUrl: './login-page.scss',
@@ -48,6 +61,7 @@ export class LoginPage {
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(LOGIN_MESSAGES);
 
+  protected readonly brandIcon = brandIcon;
   protected readonly sessionExpired = this.#query.get('expired') === '1';
 
   readonly #model = signal<LoginModel>({ username: '', password: '' });

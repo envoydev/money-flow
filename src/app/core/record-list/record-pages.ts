@@ -13,6 +13,8 @@ export interface RecordPages {
   readonly loadingMore: Signal<boolean>;
   readonly moreError: Signal<string>;
   showMore(): Promise<void>;
+  /** Asks for the first page again, for a list a saved record may have changed. */
+  reload(): boolean;
 }
 
 interface More {
@@ -45,6 +47,7 @@ export function injectRecordPages(filter: () => RecordsFilter | undefined): Reco
       const problem = more().problem;
       return problem === undefined ? '' : problemMessage(problem, core());
     }),
+    reload: () => first.reload(),
     async showMore(): Promise<void> {
       const params = filter();
       const cursor = more().cursor;

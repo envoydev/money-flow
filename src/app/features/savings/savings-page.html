@@ -1,0 +1,111 @@
+<div class="page">
+  <app-page-header [title]="m().title">
+    <button
+      class="new-saving"
+      matButton="outlined"
+      type="button"
+      [attr.aria-expanded]="adding()"
+      (click)="toggleAdding()"
+    >
+      {{ adding() ? m().close : m().newSaving }}
+    </button>
+  </app-page-header>
+
+  <p role="status" class="notice">{{ notice() }}</p>
+  @if (problem(); as text) {
+    <p class="problem" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+
+  @if (adding()) {
+    <section class="card" aria-labelledby="new-saving-heading">
+      <h2 id="new-saving-heading">{{ m().newSaving }}</h2>
+      <app-new-saving-form
+        [currencies]="currencyItems()"
+        (created)="onCreated()"
+        (reloadRequested)="reload()"
+      />
+    </section>
+  }
+
+  @if (loadFailed()) {
+    <p role="alert">{{ m().loadFailed }}</p>
+  } @else if (!loaded()) {
+    <p>{{ m().loading }}</p>
+  } @else if (isEmpty()) {
+    @if (!adding()) {
+      <section class="card">
+        <app-empty-state [text]="m().empty">
+          <button matButton="filled" type="button" (click)="toggleAdding()">
+            {{ m().newSaving }}
+          </button>
+        </app-empty-state>
+      </section>
+    }
+  } @else {
+    @if (savings().length > 0) {
+      <section class="savings" aria-labelledby="savings-heading">
+        <h2 id="savings-heading" class="visually-hidden">{{ m().savingsHeading }}</h2>
+        <ul class="cards">
+          @for (row of savings(); track row.category) {
+            <li>
+              <app-saving-card
+                [attr.data-saving]="row.category"
+                [row]="row"
+                [busy]="busy()"
+                (putIn)="move(row.category, false)"
+                (takeOut)="move(row.category, true)"
+                (editGoal)="editGoal(row.category)"
+                (removeGoal)="removeGoal(row)"
+              >
+                @if (editing() === row.category) {
+                  <app-goal-form
+                    [category]="row.category"
+                    [currency]="row.currency"
+                    [currencies]="currencyItems()"
+                    [goal]="row.goalValue"
+                    (saved)="onGoalSaved(row.category)"
+                    (cancelled)="editGoal(row.category)"
+                  />
+                }
+              </app-saving-card>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (pots().length > 0) {
+      <section class="pots" aria-labelledby="pots-heading">
+        <h2 id="pots-heading">{{ m().potsHeading }}</h2>
+        <p class="hint">{{ m().potsHint }}</p>
+        <ul class="cards">
+          @for (pot of pots(); track pot.category) {
+            <li class="card pot">
+              <h3><app-category-name [name]="pot.category" /></h3>
+              @if (pot.spentText; as spent) {
+                <p>
+                  {{ m().spent }} <b>{{ spent }}</b>
+                </p>
+              }
+              @if (pot.gotBackText; as back) {
+                <p>
+                  {{ m().gotBack }} <b>{{ back }}</b>
+                </p>
+              }
+              @if (pot.leftText; as left) {
+                <p class="rest" [class.over]="pot.over">
+                  @if (pot.over) {
+                    <app-icon [icon]="overBudgetIcon" />
+                  }
+                  {{ pot.over ? m().overBy : m().leftInBudget }} <b>{{ left }}</b>
+                </p>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+</div>

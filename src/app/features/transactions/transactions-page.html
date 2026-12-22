@@ -1,0 +1,152 @@
+<div class="page">
+  <app-page-header [title]="m().title" [addRequest]="addRequest()" />
+  @if (notice(); as text) {
+    <p class="notice">{{ text }}</p>
+  }
+
+  <section class="card list" [attr.aria-label]="m().title">
+    <div class="tools" role="search">
+      <label class="search">
+        <app-icon [icon]="searchIcon" />
+        <input
+          #box
+          type="search"
+          [attr.aria-label]="m().searchLabel"
+          [placeholder]="m().search"
+          [value]="searchDraft()"
+          (input)="type(box.value)"
+        />
+      </label>
+      <button
+        class="filters-button"
+        matButton="filled"
+        type="button"
+        [attr.aria-label]="m().filters"
+        (click)="openFilters()"
+      >
+        <app-icon [icon]="filtersIcon" />
+      </button>
+      <div class="selects">
+        <ng-container [ngTemplateOutlet]="fields" />
+      </div>
+    </div>
+
+    @if (allDates()) {
+      <p class="dates-note">
+        <span class="chip">{{ m().allDates }}</span>
+      </p>
+    }
+
+    <p class="stats" [attr.aria-label]="m().summary">
+      <b>{{ count() }}</b>
+      @for (stat of stats(); track stat.key) {
+        <span
+          >{{ stat.name }} <b>{{ stat.amount }}</b></span
+        >
+      }
+    </p>
+
+    @if (category() !== '' && labelRows().length > 0) {
+      <section class="label-sums" [attr.aria-label]="m().byLabel">
+        <h2>{{ m().byLabel }}</h2>
+        <ul>
+          @for (row of labelRows(); track row.key) {
+            <li>
+              @if (row.label !== null) {
+                <a
+                  [routerLink]="[]"
+                  [queryParams]="{ label: row.active ? null : row.label }"
+                  queryParamsHandling="merge"
+                  [attr.aria-current]="row.active ? 'true' : null"
+                  [attr.aria-label]="m().showLabel(row.name)"
+                  >{{ row.name }}</a
+                >
+              } @else {
+                <span>{{ row.name }}</span>
+              }
+              <span class="label-count">{{ row.count }}</span>
+              <span class="label-amounts">{{ row.amounts }}</span>
+            </li>
+          }
+        </ul>
+        <p class="label-note">{{ m().labelNote }}</p>
+      </section>
+    }
+
+    @if (pages.failed()) {
+      <p role="alert">{{ m().loadFailed }}</p>
+    } @else if (!pages.loaded()) {
+      <p>{{ m().loading }}</p>
+    } @else if (pages.records().length === 0) {
+      @if (isFiltered()) {
+        <app-empty-state [text]="m().emptyFiltered">
+          <button matButton="outlined" type="button" (click)="clear()">
+            {{ m().clearFilters }}
+          </button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state [text]="m().empty">
+          <button matButton="filled" type="button" (click)="add()">{{ m().add }}</button>
+        </app-empty-state>
+      }
+    } @else {
+      <app-record-list
+        [icons]="icons()"
+        [records]="pages.records()"
+        [exponents]="money.exponents()"
+        [storageNames]="money.storageNames()"
+        [showPeriod]="allDates()"
+      />
+      @if (pages.moreError()) {
+        <p role="alert">{{ pages.moreError() }}</p>
+      }
+      @if (pages.hasMore()) {
+        <button
+          class="show-more"
+          matButton="outlined"
+          type="button"
+          [disabled]="pages.loadingMore()"
+          (click)="pages.showMore()"
+        >
+          {{ m().showMore }}
+        </button>
+      }
+    }
+
+    @if (isFiltered() && pages.records().length > 0) {
+      <button class="clear" matButton type="button" (click)="clear()">
+        {{ m().clearFilters }}
+      </button>
+    }
+  </section>
+</div>
+
+<ng-template #fields>
+  @for (select of selects(); track select.name) {
+    <label class="select">
+      <span>{{ select.title }}:</span>
+      <select #control [name]="select.name" (change)="choose(select.name, control.value)">
+        @for (option of select.options; track option.value) {
+          <option [value]="option.value" [selected]="option.value === select.value">
+            {{ option.title }}
+          </option>
+        }
+      </select>
+    </label>
+  }
+</ng-template>
+
+<ng-template #sheet>
+  <div class="sheet" role="group" [attr.aria-label]="m().filters">
+    <h2>{{ m().filters }}</h2>
+    <div class="sheet-fields">
+      <ng-container [ngTemplateOutlet]="fields" />
+    </div>
+    <div class="sheet-actions">
+      @if (isFiltered()) {
+        <button matButton type="button" (click)="clear()">{{ m().clearFilters }}</button>
+      }
+      <button matButton="filled" type="button" (click)="closeFilters()">{{ m().done }}</button>
+    </div>
+  </div>
+</ng-template>

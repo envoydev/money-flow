@@ -13,7 +13,7 @@ html {
       ),
       typography: (
         plain-family: (
-          Poppins,
+          'Manrope Variable',
           system-ui,
           -apple-system,
           'Segoe UI',
@@ -21,7 +21,7 @@ html {
           sans-serif,
         ),
         brand-family: (
-          Poppins,
+          'Manrope Variable',
           system-ui,
           -apple-system,
           'Segoe UI',
@@ -37,14 +37,32 @@ html {
 @include mat.strong-focus-indicators();
 
 html {
+  scroll-padding-block-end: 6rem;
   @include mat.button-overrides(
     (
+      filled-container-color: var(--color-button),
+      filled-label-text-color: var(--color-on-button),
       filled-container-shape: var(--radius),
       outlined-container-shape: var(--radius),
       text-container-shape: var(--radius),
       tonal-container-shape: var(--radius),
     )
   );
+  @include mat.form-field-overrides(
+    (
+      outlined-container-shape: var(--radius),
+    )
+  );
+}
+
+@media (max-width: 599.98px) {
+  html {
+    @include mat.dialog-overrides(
+      (
+        container-shape: 0,
+      )
+    );
+  }
 }
 
 .danger {
@@ -73,29 +91,38 @@ html {
 @layer tokens {
   :root {
     --radius-1: var(--mat-sys-corner-small);
-    --radius-2: var(--mat-sys-corner-medium);
-    --color-bg: var(--mat-sys-surface);
-    --color-surface: var(--mat-sys-surface-container-low);
     --color-text: var(--mat-sys-on-surface);
-    --color-text-muted: var(--mat-sys-on-surface-variant);
+    --color-text-muted: var(--color-muted-text);
     --color-border: var(--mat-sys-outline-variant);
     --color-border-strong: var(--mat-sys-outline);
-    --color-primary: var(--mat-sys-primary);
 
-    // The example's look (docs/income-and-expense-tracker/style.css).
-    --radius: 8px;
-    --shadow: 0 4px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 30%));
-    --shadow-raised: 0 10px 20px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
-    --color-ground: light-dark(#e9ecef, #343a40);
-    --color-card: light-dark(#f8f9fa, #212529);
-    --color-track: light-dark(#e9ecef, #343a40);
-    --color-income: #4cc9f0;
-    --color-spend: #f94144;
-    --color-warning: #f8961e;
-    --color-accent: #f72585;
-    // The example's income and spend colours fail 4.5:1 as text, so text takes these shades.
-    --color-income-text: light-dark(#08779b, #7dd8f5);
-    --color-spend-text: light-dark(#c81d25, #ff8a8c);
+    --radius: 12px;
+    --shadow: 0 1px 2px light-dark(rgb(30 72 65 / 8%), rgb(0 0 0 / 30%));
+    --shadow-raised: 0 8px 20px light-dark(rgb(30 72 65 / 14%), rgb(0 0 0 / 45%));
+    --color-ground: light-dark(#ecf4e9, #0f1715);
+    --color-card: light-dark(#fbfbfc, #17211f);
+    --color-track: light-dark(#dfeeda, #2a3b36);
+    --color-field: light-dark(#eff2ef, #22302c);
+    --color-line: light-dark(#e1e5e2, #2a3734);
+    --color-control-border: light-dark(#6f7977, #8a9591);
+    --color-panel: #1e4841;
+    --color-on-panel: #fbfbfc;
+    --color-lime: #bbf49c;
+    --color-on-lime: #1e4841;
+    --color-button: light-dark(#1e4841, #bbf49c);
+    --color-on-button: light-dark(#ffffff, #1e4841);
+    --color-heading: light-dark(#1e4841, #d5f3c5);
+    --color-muted-text: light-dark(#5a6160, #a3b0ab);
+    --color-chart-in: light-dark(#58a032, #74b04f);
+    --color-chart-out: light-dark(#007a5c, #0b8068);
+    --color-danger-text: light-dark(#c21f2c, #ff9aa0);
+    --color-danger-bg: light-dark(#fdd9db, #5a1a20);
+    --color-on-danger: light-dark(#9c1420, #ffd5d8);
+    --color-income: var(--color-chart-in);
+    --color-spend: var(--color-danger-text);
+    // Text takes darker or lighter shades of the chart colours, which fail 4.5:1 as text.
+    --color-income-text: light-dark(#2b6b1e, #a9e389);
+    --color-spend-text: light-dark(#c21f2c, #ff9aa0);
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 0.75rem;
@@ -115,11 +142,11 @@ html {
   }
 
   .card,
-  .summary-card,
-  .budget-card {
+  .summary-card {
     background: var(--color-card);
     border-radius: var(--radius);
     padding: var(--space-5);
+    border: 1px solid var(--color-line);
     box-shadow: var(--shadow);
   }
 
@@ -132,26 +159,6 @@ html {
       margin: 0;
       font: var(--mat-sys-title-small);
       color: var(--color-text-muted);
-    }
-
-    .summary-amount {
-      font-size: 1.5rem;
-      font-weight: 600;
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .card,
-    .summary-card {
-      transition:
-        transform 0.3s ease,
-        box-shadow 0.3s ease;
-    }
-
-    .card:hover,
-    .summary-card:hover {
-      transform: translateY(-5px);
-      box-shadow: var(--shadow-raised);
     }
   }
 
@@ -166,9 +173,9 @@ html {
     h1,
     h2 {
       margin: 0;
-      font-size: 1.375rem;
-      font-weight: 600;
-      color: var(--mat-sys-primary);
+      font-size: 1.125rem;
+      font-weight: 700;
+      color: var(--color-heading);
     }
   }
 
@@ -179,8 +186,8 @@ html {
     inline-size: 2.5rem;
     block-size: 2.5rem;
     border-radius: 50%;
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
+    background: var(--color-lime);
+    color: var(--color-on-lime);
   }
 
   .data-table {
@@ -191,71 +198,20 @@ html {
     td {
       padding: var(--space-3) var(--space-4);
       text-align: start;
-      border-block-end: 1px solid var(--color-track);
+      border-block-end: 1px solid var(--color-line);
     }
 
     th {
       font-weight: 600;
-      color: var(--mat-sys-primary);
-      background: var(--color-track);
+    }
+
+    thead th {
+      color: var(--color-muted-text);
+      background: var(--color-field);
     }
 
     tbody tr:hover {
       background: light-dark(rgb(0 0 0 / 2%), rgb(255 255 255 / 4%));
-    }
-  }
-
-  .form-group {
-    display: grid;
-    gap: var(--space-2);
-    margin-block-end: var(--space-5);
-
-    > label {
-      font-size: 0.875rem;
-      color: var(--color-text-muted);
-    }
-  }
-
-  .budget-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-    gap: var(--space-5);
-  }
-
-  .budget-card {
-    display: grid;
-    gap: var(--space-3);
-
-    .budget-progress {
-      block-size: 6px;
-      border-radius: 3px;
-      background: var(--color-track);
-      overflow: hidden;
-    }
-
-    .budget-progress-bar {
-      block-size: 100%;
-      border-radius: 3px;
-      background: var(--mat-sys-primary);
-    }
-
-    .budget-progress-bar.over {
-      background: var(--color-spend);
-    }
-
-    .budget-stats {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: var(--space-2);
-      font-size: 0.75rem;
-      color: var(--color-text-muted);
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .budget-progress-bar {
-      transition: inline-size 0.5s ease;
     }
   }
 

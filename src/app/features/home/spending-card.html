@@ -1,0 +1,36 @@
+<section class="card" aria-labelledby="spending-title">
+  <header>
+    <h2 id="spending-title">{{ m().spendingByCategory }}</h2>
+    <a class="see-all" routerLink="/transactions" [queryParams]="{ period: start() }">{{
+      m().seeAll
+    }}</a>
+  </header>
+  @if (blocks.error()) {
+    <div class="failed" role="alert">
+      <p>{{ m().loadFailed }}</p>
+      <button type="button" class="retry" (click)="blocks.reload()">{{ m().tryAgain }}</button>
+    </div>
+  } @else if (!blocks.hasValue()) {
+    <p class="muted">{{ m().loading }}</p>
+  } @else if (rows().length === 0) {
+    <app-empty-state [text]="m().spendingEmpty" />
+  } @else {
+    <ul class="rows" role="list">
+      @for (row of rows(); track row.key) {
+        <li class="spending-row">
+          <span class="icon-circle"><app-icon [icon]="row.icon" /></span>
+          <app-progress-row [percent]="row.percent" [label]="m().shareLabel(row.percent)">
+            <a
+              class="name"
+              routerLink="/transactions"
+              [queryParams]="{ category: row.key, period: start() }"
+              ><app-category-name [name]="row.name"
+            /></a>
+            <b end>{{ row.amount }}</b>
+          </app-progress-row>
+          <span class="percent">{{ row.percent }}%</span>
+        </li>
+      }
+    </ul>
+  }
+</section>

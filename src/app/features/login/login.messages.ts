@@ -3,6 +3,7 @@ import { translations } from '../../core/i18n/i18n';
 
 export const LOGIN_MESSAGES = translations({
   en: {
+    tagline: 'Your money in one calm place.',
     title: 'Log in',
     sessionEnded: 'Your session ended - log in again.',
     username: 'Username',
@@ -12,6 +13,7 @@ export const LOGIN_MESSAGES = translations({
     errorPrefix: CORE_MESSAGES.en.errorPrefix,
   },
   uk: {
+    tagline: 'Ваші гроші в одному спокійному місці.',
     title: 'Вхід',
     sessionEnded: 'Ваш сеанс завершився - увійдіть знову.',
     username: 'Імʼя користувача',

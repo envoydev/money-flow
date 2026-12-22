@@ -1,0 +1,62 @@
+<form class="goal-form" novalidate (submit)="onSubmit($event)">
+  @if (fixedCurrency() === null) {
+    <mat-form-field>
+      <mat-label>{{ m().currency }}</mat-label>
+      <select matNativeControl id="goal-currency" [formField]="form.currency">
+        @for (currency of currencies(); track currency.code) {
+          <option [value]="currency.code">{{ currency.code }}</option>
+        }
+      </select>
+    </mat-form-field>
+  }
+  <div class="field">
+    <mat-form-field>
+      <mat-label>{{ m().target }}</mat-label>
+      <input
+        #targetInput
+        matInput
+        id="goal-target"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        [formField]="form.target"
+        [attr.aria-invalid]="targetMessage() ? 'true' : null"
+        [attr.aria-describedby]="targetMessage() ? 'goal-target-error' : null"
+      />
+    </mat-form-field>
+    @if (targetMessage(); as text) {
+      <p class="field-error" id="goal-target-error">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+  </div>
+  <div class="field">
+    <mat-form-field>
+      <mat-label>{{ m().dueOn }}</mat-label>
+      <input
+        matInput
+        id="goal-date"
+        type="date"
+        [formField]="form.dueOn"
+        [attr.aria-invalid]="dueMessage() ? 'true' : null"
+        [attr.aria-describedby]="dueMessage() ? 'goal-date-error' : null"
+      />
+    </mat-form-field>
+    @if (dueMessage(); as text) {
+      <p class="field-error" id="goal-date-error">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+  </div>
+  @if (problem(); as text) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+  <div class="actions">
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+      {{ m().save }}
+    </button>
+    <button matButton type="button" (click)="cancelled.emit()">{{ m().cancel }}</button>
+  </div>
+</form>

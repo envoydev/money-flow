@@ -221,6 +221,21 @@ describe('LoginPage', () => {
     await settled(() => expect(alertText()).toContain(problemText('network')));
   });
 
+  it('holds the brand panel with the name and one sentence', () => {
+    const panel = required('.brand-panel');
+    expect(panel.querySelector('.brand-name')?.textContent.trim()).toBe('MoneyFlow');
+    expect(panel.querySelector('.brand-line')?.textContent.trim()).toBe(
+      'Your money in one calm place.',
+    );
+  });
+
+  it('can press only the language switch, the theme switch and Log in', () => {
+    const pressable = Array.from(host.querySelectorAll('button, a, [role="button"]'));
+    expect(pressable).toHaveLength(3);
+    expect(host.querySelectorAll('app-language-switch, app-theme-toggle')).toHaveLength(2);
+    expect(host.querySelectorAll('input')).toHaveLength(2);
+  });
+
   it('reads Log in in the heading', () => {
     expect(host.querySelector('h1')?.textContent.trim()).toBe('Log in');
   });

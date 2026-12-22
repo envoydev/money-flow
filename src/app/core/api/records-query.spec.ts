@@ -37,6 +37,46 @@ describe('RecordsQuery', () => {
     expect(await result).toEqual({ items: [], nextCursor: null });
   });
 
+  it('sends every filter it is given, and one qc for each category', async () => {
+    const result = api.listRecords({
+      year: 2026,
+      label: 'Food',
+      account: 3,
+      flow: 'withdraw',
+      counted: 'yes',
+      planned: 'no',
+      text: 'tea & milk',
+      textCategories: ['daily', 'pot:Tea'],
+      limit: 5,
+    });
+
+    const req = httpMock.expectOne((r) => r.url === '/api/records');
+    expect(req.request.params.toString()).toBe(
+      'year=2026&label=Food&account=3&flow=withdraw&counted=yes&planned=no&q=tea%20%26%20milk&qc=daily&qc=pot:Tea&limit=5',
+    );
+    req.flush({ items: [], nextCursor: null });
+    await result;
+  });
+
+  it('reads the sums of a filter without a page size', async () => {
+    const result = api.summary({ category: 'daily' });
+
+    httpMock
+      .expectOne((r) => r.urlWithParams === '/api/records/summary?category=daily')
+      .flush({ count: 2, totals: [] });
+    expect(await result).toEqual({ count: 2, totals: [] });
+  });
+
+  it('reads the sums by label', async () => {
+    const line = { label: 'Food', currency: 'UAH', count: 1, spendMinor: 5 };
+    const result = api.labelSums({ category: 'daily', year: 2026 });
+
+    httpMock
+      .expectOne((r) => r.urlWithParams === '/api/records/labels?year=2026&category=daily')
+      .flush({ items: [line] });
+    expect(await result).toEqual([line]);
+  });
+
   it('turns an error answer into an API problem', async () => {
     const result = api.listRecords({});
 

@@ -1,35 +1,97 @@
-<section class="page" aria-labelledby="settings-title">
-  <h1 id="settings-title">{{ m().title }}</h1>
+<div class="page">
+  <app-page-header [title]="m().title" [withPeriod]="false" />
 
-  @if (loadFailed()) {
-    <p role="alert">{{ m().loadFailed }}</p>
-  } @else if (!loaded()) {
-    <p>{{ m().loading }}</p>
-  } @else {
-    <form class="card" novalidate (submit)="onSubmit($event)">
-      <mat-form-field>
-        <mat-label>{{ m().startDay }}</mat-label>
-        <select
-          matNativeControl
-          id="settings-start-day"
-          aria-describedby="settings-start-day-hint"
-          [formField]="form.day"
-        >
-          @for (day of days; track day) {
-            <option [value]="day">{{ day }}</option>
-          }
-        </select>
-      </mat-form-field>
-      <p class="hint" id="settings-start-day-hint">{{ m().hint }}</p>
-      @if (error(); as text) {
-        <p class="form-error" role="alert">
-          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
-        </p>
+  <div class="grid">
+    <section class="card profile" aria-labelledby="profile-title">
+      <h2 id="profile-title">{{ m().profile }}</h2>
+      @if (user(); as signedIn) {
+        <dl>
+          <dt>{{ m().userName }}</dt>
+          <dd>{{ signedIn.name }}</dd>
+          <dt>{{ m().userLogin }}</dt>
+          <dd>{{ signedIn.username }}</dd>
+        </dl>
       }
-      <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
-        {{ m().save }}
-      </button>
-      <p class="saved" role="status">{{ saved() }}</p>
-    </form>
-  }
-</section>
+    </section>
+
+    <section class="card" aria-labelledby="appearance-title">
+      <h2 id="appearance-title">{{ m().appearance }}</h2>
+      <div class="row">
+        <span>{{ m().language }}</span>
+        <app-language-switch />
+      </div>
+      <div class="row">
+        <span id="theme-label">{{ m().theme }}</span>
+        <div class="themes" role="group" aria-labelledby="theme-label">
+          @for (mode of themeModes; track mode) {
+            <button
+              type="button"
+              [attr.aria-pressed]="themeMode() === mode"
+              (click)="chooseTheme(mode)"
+            >
+              {{ m().themes[mode] }}
+            </button>
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="start-day-title">
+      <h2 id="start-day-title">{{ m().startDayTitle }}</h2>
+      @if (loadFailed()) {
+        <p role="alert">{{ m().loadFailed }}</p>
+      } @else if (!loaded()) {
+        <p>{{ m().loading }}</p>
+      } @else {
+        <form novalidate (submit)="onSubmit($event)">
+          <mat-form-field>
+            <mat-label>{{ m().startDay }}</mat-label>
+            <select
+              matNativeControl
+              id="settings-start-day"
+              aria-describedby="settings-start-day-hint"
+              [formField]="form.day"
+            >
+              @for (day of days; track day) {
+                <option [value]="day">{{ day }}</option>
+              }
+            </select>
+          </mat-form-field>
+          <p class="hint" id="settings-start-day-hint">{{ m().hint }}</p>
+          @if (error(); as text) {
+            <p class="form-error" role="alert">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          }
+          <button
+            matButton="filled"
+            type="submit"
+            disabledInteractive
+            [disabled]="form().submitting()"
+          >
+            {{ m().save }}
+          </button>
+          <p class="saved" role="status">{{ saved() }}</p>
+        </form>
+      }
+    </section>
+
+    <nav class="links" [attr.aria-label]="m().title">
+      <a routerLink="/settings/categories">
+        <span class="link-title">{{ m().categoriesLink }}</span>
+        <span class="hint">{{ m().categoriesHint }}</span>
+      </a>
+      <a routerLink="/settings/workbook">
+        <span class="link-title">{{ m().workbookLink }}</span>
+        <span class="hint">{{ m().workbookHint }}</span>
+      </a>
+      <a routerLink="/settings/cells">
+        <span class="link-title">{{ m().cellsLink }}</span>
+        <span class="hint">{{ m().cellsHint }}</span>
+        @if (openCellCount(); as count) {
+          <span class="count">{{ m().openCells(count) }}</span>
+        }
+      </a>
+    </nav>
+  </div>
+</div>

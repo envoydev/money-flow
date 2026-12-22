@@ -1,14 +1,37 @@
 import {
+  faBaby,
+  faBolt,
+  faBus,
+  faCar,
+  faDumbbell,
+  faFilm,
+  faGamepad,
+  faGasPump,
+  faGift,
+  faGraduationCap,
+  faHeartPulse,
+  faMobileScreen,
+  faMugHot,
+  faPaw,
+  faPills,
+  faPlane,
+  faShirt,
+  faUtensils,
   faBars,
-  faCalendarDays,
+  faCheck,
+  faCircleExclamation,
+  faClock,
+  faEllipsisVertical,
+  faTriangleExclamation,
   faChartColumn,
   faChartPie,
-  faClockRotateLeft,
+  faCreditCard,
   faGear,
-  faListCheck,
+  faHouse,
   faPlus,
   faRightFromBracket,
-  faTags,
+  faRightLeft,
+  faArrowLeft,
   faChevronLeft,
   faChevronRight,
   faBuilding,
@@ -19,8 +42,10 @@ import {
   faMoneyBillWave,
   faMoon,
   faPiggyBank,
+  faMagnifyingGlass,
   faRepeat,
   faRotate,
+  faSliders,
   faSun,
   faTag,
   faUser,
@@ -41,11 +66,36 @@ const SHEET_ICONS: Readonly<Record<string, IconDefinition>> = {
   cash_ledger: faWallet,
 };
 
+/** The icons a user can pick for a category; the server stores the key. */
+export const CATEGORY_ICONS: Readonly<Record<string, IconDefinition>> = {
+  'cart-shopping': faCartShopping,
+  utensils: faUtensils,
+  'mug-hot': faMugHot,
+  house: faHouse,
+  bolt: faBolt,
+  car: faCar,
+  bus: faBus,
+  'gas-pump': faGasPump,
+  plane: faPlane,
+  shirt: faShirt,
+  'heart-pulse': faHeartPulse,
+  pills: faPills,
+  paw: faPaw,
+  baby: faBaby,
+  'graduation-cap': faGraduationCap,
+  gamepad: faGamepad,
+  film: faFilm,
+  gift: faGift,
+  'mobile-screen': faMobileScreen,
+  dumbbell: faDumbbell,
+};
+
 /** The icon of a category's kind, as the server's blockKind sorts them. */
-export function categoryIcon(name: string | null): IconDefinition {
+export function categoryIcon(name: string | null, picked?: string | null): IconDefinition {
   if (name === null) return faCircleQuestion;
   const sheet = SHEET_ICONS[name];
   if (sheet) return sheet;
+  if (picked && Object.hasOwn(CATEGORY_ICONS, picked)) return CATEGORY_ICONS[picked] ?? faTag;
   if (name === 'pot' || name.startsWith('pot:')) return faPiggyBank;
   if (name.startsWith('savings:')) return faVault;
   return faTag;
@@ -53,20 +103,28 @@ export function categoryIcon(name: string | null): IconDefinition {
 
 export const darkModeIcon = faMoon;
 export const lightModeIcon = faSun;
+export const backIcon = faArrowLeft;
 export const previousIcon = faChevronLeft;
 export const nextIcon = faChevronRight;
 
+export const plusIcon = faPlus;
+export const moreIcon = faEllipsisVertical;
+export const overBudgetIcon = faTriangleExclamation;
+export const paidIcon = faCheck;
+export const toPayIcon = faClock;
+export const overdueIcon = faCircleExclamation;
+export const setAsideIcon = faPiggyBank;
+export const searchIcon = faMagnifyingGlass;
+export const filtersIcon = faSliders;
+
 export const NAV_ICONS = {
-  period: faCalendarDays,
-  income: faMoneyBillWave,
-  expected: faCalendarCheck,
-  history: faClockRotateLeft,
-  add: faPlus,
+  home: faHouse,
+  transactions: faRightLeft,
   budget: faChartPie,
-  categories: faTags,
-  check: faListCheck,
-  year: faChartColumn,
-  storages: faVault,
+  bills: faFileInvoice,
+  accounts: faCreditCard,
+  savings: faPiggyBank,
+  reports: faChartColumn,
   settings: faGear,
 } as const satisfies Readonly<Record<string, IconDefinition>>;
 export const brandIcon = faWallet;

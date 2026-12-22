@@ -1,0 +1,258 @@
+<div class="move-tab">
+  <div class="kinds" role="group" [attr.aria-label]="m().moveKinds">
+    @for (option of kinds(); track option.value) {
+      <button
+        type="button"
+        class="kind"
+        [attr.aria-pressed]="kind() === option.value"
+        (click)="selectKind(option.value)"
+      >
+        {{ option.label }}
+      </button>
+    }
+  </div>
+
+  @if (kind() === 'accounts' && accounts().length === 0) {
+    <div class="notice">
+      <p>{{ m().noAccounts }}</p>
+      <a matButton="filled" routerLink="/accounts" replaceUrl>{{ m().addAccount }}</a>
+    </div>
+  } @else if (kind() !== 'accounts' && savings().length === 0) {
+    <p class="notice">{{ m().noSavings }}</p>
+  } @else {
+    <form class="fields" novalidate (submit)="onSubmit($event)">
+      @if (kind() === 'accounts') {
+        <div class="section">
+          <label class="section-title" for="move-from-amount">{{
+            sameCurrency() ? m().howMuch : m().amountLeaves
+          }}</label>
+          <div class="amount" [class.invalid]="fromAmountError()">
+            <input
+              #firstAmount
+              id="move-from-amount"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              [formField]="form.fromAmount"
+              [attr.aria-invalid]="fromAmountError() ? 'true' : null"
+              [attr.aria-describedby]="fromAmountError() ? 'move-from-amount-error' : null"
+            />
+            <span class="currency-code">{{ fromCurrency() }}</span>
+          </div>
+          @if (fromAmountError(); as text) {
+            <p class="field-error" id="move-from-amount-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          }
+        </div>
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().fromAccount }}</mat-label>
+            <select
+              matNativeControl
+              id="move-from-account"
+              [formField]="form.fromAccount"
+              [attr.aria-describedby]="fromAccountName() ? 'move-from-account-name' : null"
+            >
+              @for (account of accounts(); track account.id) {
+                <option [value]="account.id">{{ account.name }}</option>
+              }
+            </select>
+          </mat-form-field>
+          @if (fromAccountName(); as name) {
+            <p class="hint" id="move-from-account-name">{{ name }}</p>
+          }
+        </div>
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().toAccount }}</mat-label>
+            <select
+              matNativeControl
+              id="move-to-account"
+              [formField]="form.toAccount"
+              [attr.aria-invalid]="toAccountError() ? 'true' : null"
+              [attr.aria-describedby]="
+                toAccountError()
+                  ? 'move-to-account-error'
+                  : toAccountName()
+                    ? 'move-to-account-name'
+                    : null
+              "
+            >
+              @for (account of accounts(); track account.id) {
+                <option [value]="account.id">{{ account.name }}</option>
+              }
+            </select>
+          </mat-form-field>
+          @if (toAccountError(); as text) {
+            <p class="field-error" id="move-to-account-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          } @else if (toAccountName(); as name) {
+            <p class="hint" id="move-to-account-name">{{ name }}</p>
+          }
+        </div>
+        @if (!sameCurrency()) {
+          <ng-container [ngTemplateOutlet]="arriving" />
+        }
+      } @else {
+        <div class="section">
+          <label class="section-title" for="move-amount">{{ m().howMuch }}</label>
+          <div class="amount" [class.invalid]="amountError()">
+            <input
+              #firstAmount
+              id="move-amount"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              [formField]="form.amount"
+              [attr.aria-invalid]="amountError() ? 'true' : null"
+              [attr.aria-describedby]="amountError() ? 'move-amount-error' : null"
+            />
+            <span class="currency-code">{{ currency() }}</span>
+          </div>
+          @if (amountError(); as text) {
+            <p class="field-error" id="move-amount-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          }
+        </div>
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().saving }}</mat-label>
+            <select matNativeControl id="move-saving" [formField]="form.saving">
+              @for (saving of savingTitles(); track saving.name) {
+                <option [value]="saving.name">{{ saving.title }}</option>
+              }
+            </select>
+          </mat-form-field>
+        </div>
+        @if (accounts().length > 0) {
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().savingAccount }}</mat-label>
+              <select matNativeControl id="move-account" [formField]="form.account">
+                <option value="">{{ m().noAccount }}</option>
+                @for (account of accounts(); track account.id) {
+                  <option [value]="account.id">{{ account.name }}</option>
+                }
+              </select>
+            </mat-form-field>
+          </div>
+        }
+      }
+
+      <details class="more" [open]="moreOpen()" (toggle)="onToggle($event)">
+        <summary>
+          <span class="more-text">
+            <span class="more-title">{{ m().moreOptions }}</span>
+            <span class="more-hint">{{ m().moveOptionsHint }}</span>
+          </span>
+          <app-icon [icon]="chevronIcon" />
+        </summary>
+        <div class="more-fields">
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().date }}</mat-label>
+              <input
+                matInput
+                id="move-date"
+                type="date"
+                [formField]="form.occurredOn"
+                [attr.aria-invalid]="dateError() ? 'true' : null"
+                [attr.aria-describedby]="dateError() ? 'move-date-error' : null"
+              />
+            </mat-form-field>
+            @if (dateError(); as text) {
+              <p class="field-error" id="move-date-error">
+                <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+              </p>
+            }
+          </div>
+          @if (kind() === 'accounts') {
+            <div class="field">
+              <mat-form-field>
+                <mat-label>{{ m().currencyLeaves }}</mat-label>
+                <select matNativeControl id="move-from-currency" [formField]="form.fromCurrency">
+                  @for (currency of currencies(); track currency.code) {
+                    <option [value]="currency.code">{{ currency.code }}</option>
+                  }
+                </select>
+              </mat-form-field>
+            </div>
+            <div class="field">
+              <mat-form-field>
+                <mat-label>{{ m().currencyArrives }}</mat-label>
+                <select matNativeControl id="move-to-currency" [formField]="form.toCurrency">
+                  @for (currency of currencies(); track currency.code) {
+                    <option [value]="currency.code">{{ currency.code }}</option>
+                  }
+                </select>
+              </mat-form-field>
+            </div>
+            @if (sameCurrency()) {
+              <ng-container [ngTemplateOutlet]="arriving" />
+            }
+          } @else {
+            <div class="field">
+              <mat-form-field>
+                <mat-label>{{ m().currencyCode }}</mat-label>
+                <select matNativeControl id="move-currency" [formField]="form.currency">
+                  @for (currency of currencies(); track currency.code) {
+                    <option [value]="currency.code">{{ currency.code }}</option>
+                  }
+                </select>
+              </mat-form-field>
+            </div>
+          }
+        </div>
+      </details>
+
+      @if (formError(); as text) {
+        <p class="form-error" role="alert">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+
+      <button
+        matButton="filled"
+        class="save"
+        type="submit"
+        disabledInteractive
+        [disabled]="form().submitting()"
+      >
+        {{ saveLabel() }}
+      </button>
+      <ng-template #arriving>
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().amountArrives }}</mat-label>
+            <input
+              matInput
+              id="move-to-amount"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              [formField]="form.toAmount"
+              [attr.aria-invalid]="toAmountError() ? 'true' : null"
+              [attr.aria-describedby]="
+                toAmountError()
+                  ? 'move-to-amount-error'
+                  : sameCurrency()
+                    ? 'move-to-amount-hint'
+                    : null
+              "
+            />
+          </mat-form-field>
+          @if (toAmountError(); as text) {
+            <p class="field-error" id="move-to-amount-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
+          } @else if (sameCurrency()) {
+            <p class="hint" id="move-to-amount-hint">{{ m().sameAmountHint }}</p>
+          }
+        </div>
+      </ng-template>
+    </form>
+  }
+</div>

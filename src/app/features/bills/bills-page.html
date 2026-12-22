@@ -1,0 +1,123 @@
+<div class="page">
+  <app-page-header [title]="m().title" />
+
+  @if (notice(); as paid) {
+    <p class="notice" role="status">
+      {{ m().paidNotice(paid.name) }}
+      <button
+        matButton
+        type="button"
+        disabledInteractive
+        [disabled]="busy()"
+        (click)="undoNotice()"
+      >
+        {{ m().undo }}
+      </button>
+    </p>
+  }
+  @if (error(); as text) {
+    <p class="problem" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+
+  @if (loadFailed()) {
+    <p role="alert">{{ m().loadFailed }}</p>
+  } @else if (!loaded()) {
+    <p>{{ m().loading }}</p>
+  } @else if (isEmpty()) {
+    <section class="card">
+      <app-empty-state [text]="m().empty">
+        <button matButton="filled" type="button" (click)="openAdd()">{{ m().addBill }}</button>
+      </app-empty-state>
+    </section>
+  } @else {
+    <div class="tabs" role="group" [attr.aria-label]="m().filters">
+      @for (tab of tabs(); track tab.key) {
+        <button
+          type="button"
+          [attr.aria-pressed]="selectedTab() === tab.key"
+          (click)="select(tab.key)"
+        >
+          {{ tab.label }} <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+
+    <section class="card">
+      @if (rows().length === 0) {
+        <p class="empty">{{ m().emptyTab }}</p>
+      } @else {
+        <ul class="bills">
+          @for (row of rows(); track row.bill.id) {
+            <li class="bill" [attr.data-bill]="row.bill.id">
+              <div class="line">
+                <div class="what">
+                  <span class="name">{{ row.name }}</span>
+                  <span class="when">{{ row.when }}</span>
+                </div>
+                <b class="amount">{{ row.amount }}</b>
+                <span class="status" [class.late]="row.bill.status === 'overdue'">
+                  <app-icon [icon]="row.icon" />{{ row.statusText }}
+                </span>
+                @if (row.canPay && paying() !== row.bill.id) {
+                  <button
+                    class="pay"
+                    matButton="outlined"
+                    type="button"
+                    disabledInteractive
+                    [disabled]="busy()"
+                    (click)="startPay(row.bill)"
+                  >
+                    {{ m().markPaid }}
+                  </button>
+                }
+                @if (row.canUndo) {
+                  <button
+                    class="undo"
+                    matButton
+                    type="button"
+                    disabledInteractive
+                    [disabled]="busy()"
+                    (click)="undo(row.bill)"
+                  >
+                    {{ m().undo }}
+                  </button>
+                }
+              </div>
+              @if (paying() === row.bill.id) {
+                <form class="pay-form" novalidate (submit)="confirmPay($event, row.bill)">
+                  <mat-form-field>
+                    <mat-label>{{ m().account }}</mat-label>
+                    <select matNativeControl (change)="chooseAccount($event)">
+                      @for (account of accounts(); track account.id) {
+                        <option [value]="account.id" [selected]="account.id + '' === accountId()">
+                          {{ account.name }}
+                        </option>
+                      }
+                      <option value="">{{ m().noAccount }}</option>
+                    </select>
+                  </mat-form-field>
+                  <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
+                    {{ m().confirm }}
+                  </button>
+                  <button matButton="text" type="button" (click)="cancelPay(row.bill)">
+                    {{ m().cancel }}
+                  </button>
+                </form>
+              }
+            </li>
+          }
+        </ul>
+        @if (sums().length > 0) {
+          <p class="sums">
+            {{ sumsTitle() }}
+            @for (sum of sums(); track sum) {
+              <b>{{ sum }}</b>
+            }
+          </p>
+        }
+      }
+    </section>
+  }
+</div>

@@ -6,6 +6,7 @@ import {
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { aUser } from '../../../testing/api-fixtures';
+import { LastUsed } from '../last-used';
 import { AuthService } from './auth';
 import { Session } from './session';
 
@@ -100,6 +101,31 @@ describe('AuthService', () => {
 
   describe('logout', () => {
     beforeEach(() => session.signIn(aUser()));
+
+    it('forgets the category and account used last in this browser', async () => {
+      const lastUsed = TestBed.inject(LastUsed);
+      lastUsed.write(aUser().id, { category: 'ZZ-daily', account: 3 });
+      const done = auth.logout();
+      http.expectOne('/api/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
+      await done;
+      expect(lastUsed.read(aUser().id)).toEqual({});
+    });
+
+    it('forgets them too when the session had already ended on the server', async () => {
+      const lastUsed = TestBed.inject(LastUsed);
+      lastUsed.write(aUser().id, { category: 'ZZ-daily' });
+      const done = auth.logout();
+      // The interceptor signs the user out before logout() sees the 401.
+      session.signOut();
+      http
+        .expectOne('/api/auth/logout')
+        .flush(
+          { error: { code: 'unauthenticated', message: 'x' } },
+          { status: 401, statusText: 'Unauthorized' },
+        );
+      await done;
+      expect(lastUsed.read(aUser().id)).toEqual({});
+    });
 
     it('posts and signs out on 204', async () => {
       const done = auth.logout();

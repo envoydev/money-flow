@@ -1,0 +1,120 @@
+:host {
+  display: block;
+}
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  max-inline-size: 40rem;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+.title {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.summary {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.amount {
+  color: var(--color-spend);
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+
+  &.deposit {
+    color: var(--color-income);
+  }
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.flow {
+  font-weight: 600;
+}
+
+.kind,
+.when,
+.hint {
+  color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
+}
+
+.edit,
+.field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.edit {
+  gap: var(--space-4);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+
+  dt {
+    color: var(--color-text-muted);
+    font: var(--mat-sys-body-medium);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.locked {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-field);
+  font: var(--mat-sys-body-medium);
+}
+
+mat-form-field {
+  inline-size: 100%;
+}
+
+.actions,
+.delete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.form-error,
+.field-error {
+  color: var(--color-danger-text);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}
+
+.danger {
+  --mat-button-outlined-label-text-color: var(--color-danger-text);
+  --mat-button-filled-container-color: var(--color-danger-text);
+  --mat-button-filled-label-text-color: var(--color-panel);
+}
+
+button {
+  min-block-size: 2.75rem;
+}

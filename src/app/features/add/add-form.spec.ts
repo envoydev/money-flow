@@ -1,0 +1,584 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+  CURRENCIES,
+  aCell,
+  aPeriod,
+  aRecord,
+  aStorage,
+  aUser,
+} from '../../../testing/api-fixtures';
+import { expectNoEnglish } from '../../../testing/no-english';
+import { AddRequest } from '../../core/add-opener';
+import type { Names, Storage, UnsettledCell } from '../../core/api/api-types';
+import type { Budget } from '../../core/api/budget-api';
+import { Session } from '../../core/auth/session';
+import { I18n } from '../../core/i18n/i18n';
+import { LastUsed } from '../../core/last-used';
+import { RecordsChanged } from '../../core/records-changed';
+import { AddDraft, AddDraftStore } from './add-draft';
+import { AddForm } from './add-form';
+
+const RECORDS_URL = '/api/records';
+const NAMES: Names = { blocks: ['daily', 'cafe', 'income', 'ZZ-rent'], labels: ['ZZ-work'] };
+const STORAGES: Storage[] = [
+  aStorage({ id: 3, name: 'ZZ-card' }),
+  aStorage({ id: 4, name: 'ZZ-cash' }),
+  aStorage({ id: 5, name: 'ZZ-old', archived: true }),
+];
+const NO_BUDGET: Budget = {
+  month: '2026-11',
+  period: { start: '2026-11-16', end: '2026-12-15' },
+  lines: [],
+};
+const BUDGET: Budget = {
+  ...NO_BUDGET,
+  lines: [
+    { category: 'daily', currency: 'UAH', plannedMinor: 50000, spentMinor: 15000 },
+    { category: 'ZZ-rent', currency: 'UAH', plannedMinor: null, spentMinor: 15000 },
+  ],
+};
+
+interface Setup {
+  request?: Partial<AddRequest>;
+  storages?: Storage[];
+  names?: Names;
+  budget?: Budget | 'fail';
+  cell?: UnsettledCell;
+  periods?: { start: string; end: string }[];
+}
+
+describe('AddForm', () => {
+  let fixture: ComponentFixture<AddForm>;
+  let httpMock: HttpTestingController;
+  let host: HTMLElement;
+
+  async function answer(
+    match: string | ((url: string) => boolean),
+    body: object | 'fail',
+  ): Promise<void> {
+    const test = typeof match === 'string' ? (url: string) => url === match : match;
+    const request = await vi.waitFor(() => {
+      TestBed.tick();
+      fixture.detectChanges();
+      return httpMock.expectOne((req) => test(req.url));
+    });
+    if (body === 'fail') {
+      request.flush(
+        { error: { code: 'internal', message: 'x' } },
+        { status: 500, statusText: 'Server Error' },
+      );
+    } else {
+      request.flush(body);
+    }
+  }
+
+  async function create(setup: Setup = {}): Promise<void> {
+    fixture = TestBed.createComponent(AddForm);
+    fixture.componentRef.setInput('request', { tab: 'spend', ...setup.request });
+    host = fixture.nativeElement;
+    document.body.appendChild(host);
+    fixture.detectChanges();
+    await answer('/api/currencies', { items: CURRENCIES.filter((c) => c.code !== 'JPY') });
+    await answer('/api/storages', { items: setup.storages ?? STORAGES });
+    await answer('/api/names', setup.names ?? NAMES);
+    if (setup.cell) await answer(`/api/unsettled/${setup.cell.id}`, setup.cell);
+    if (setup.periods) {
+      await answer('/api/periods', {
+        current: { start: '2026-11-16', end: '2026-12-15' },
+        periods: setup.periods.map((period) => aPeriod(period)),
+      });
+    }
+    await answer('/api/budget', setup.budget === undefined ? NO_BUDGET : setup.budget);
+    await tick();
+  }
+
+  async function tick(): Promise<void> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function button(text: string): HTMLButtonElement {
+    const found = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent.trim().startsWith(text),
+    );
+    if (!found) throw new Error(`no button ${text}`);
+    return found;
+  }
+
+  async function press(text: string): Promise<void> {
+    button(text).click();
+    await tick();
+  }
+
+  const field = (id: string) => host.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)!;
+
+  async function type(id: string, value: string): Promise<void> {
+    const element = field(id);
+    element.value = value;
+    element.dispatchEvent(new Event('input'));
+    element.dispatchEvent(new Event('change'));
+    await tick();
+  }
+
+  async function check(id: string): Promise<void> {
+    host.querySelector<HTMLInputElement>(`#${id} input`)?.click();
+    await tick();
+  }
+
+  async function submit(): Promise<void> {
+    host.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+  }
+
+  let sent: TestRequest;
+
+  async function saveWith(amount: string): Promise<{ body: Record<string, unknown> }> {
+    await type('add-amount', amount);
+    await submit();
+    sent = httpMock.expectOne(RECORDS_URL);
+    return { body: sent.request.body as Record<string, unknown> };
+  }
+
+  const pressed = () =>
+    Array.from(host.querySelectorAll('.tile[aria-pressed="true"], .chip[aria-pressed="true"]')).map(
+      (b) => b.textContent.trim(),
+    );
+  const alertText = () => host.querySelector('[role="alert"]')?.textContent.trim();
+  const hint = () => host.querySelector('#add-budget-hint')?.textContent.trim() ?? '';
+  const drafts = () => TestBed.inject(AddDraftStore);
+  const failWith = (code: string, status: number) =>
+    httpMock
+      .expectOne(RECORDS_URL)
+      .flush({ error: { code, message: 'x' } }, { status, statusText: 'x' });
+  const created = (overrides = {}) =>
+    [aRecord({ id: 9, ...overrides }), { status: 201, statusText: 'Created' }] as const;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    sessionStorage.clear();
+    localStorage.clear();
+    TestBed.inject(Session).signIn(aUser({ id: 7 }));
+  });
+
+  afterEach(() => {
+    host.remove();
+    httpMock.verify();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('asks for a category when Other is open and left empty', async () => {
+    await create();
+    await type('add-amount', '5');
+    await press('Other');
+    await submit();
+
+    httpMock.expectNone(RECORDS_URL);
+    expect(host.querySelector('#add-category-error')?.textContent).toContain('Pick a category');
+  });
+
+  it('shows a requested category by its page name and saves the stored one', async () => {
+    await create({
+      request: { category: 'pot:ZZ-Cafe' },
+      names: { blocks: ['daily', 'pot:ZZ-Cafe'], labels: [] },
+    });
+
+    expect(field('add-category').value).toBe('ZZ-Cafe');
+    const { body } = await saveWith('5');
+    expect(body['category']).toBe('pot:ZZ-Cafe');
+  });
+
+  it('starts as not paid yet when the request says so', async () => {
+    await create({ request: { category: 'mandatory', notPaid: true } });
+
+    expect(host.querySelector('details')?.open).toBe(true);
+    const { body } = await saveWith('5');
+    expect(body['direction']).toBe('planned');
+  });
+
+  it('sends the last used category and account, the typed amount and today', async () => {
+    TestBed.inject(LastUsed).write(7, { category: 'cafe', account: 4 });
+    await create();
+    expect(pressed()).toEqual(['Cafe', 'ZZ-cash']);
+    expect(document.activeElement?.id).toBe('add-amount');
+
+    const { body } = await saveWith('240');
+
+    expect(body).toEqual({
+      occurredOn: '2026-12-07',
+      amountMinor: 24000,
+      currency: 'UAH',
+      direction: 'spend',
+      category: 'cafe',
+      labels: [],
+      counted: true,
+      storageId: 4,
+    });
+    httpMock.expectNone(RECORDS_URL);
+    sent.flush(...created());
+  });
+
+  it('accepts a comma and sends a first spend as daily when nothing was used before', async () => {
+    await create();
+    expect(pressed()).toEqual(['Everyday']);
+
+    const { body } = await saveWith('12,50');
+
+    expect(body['category']).toBe('daily');
+    expect(body['amountMinor']).toBe(1250);
+    expect(body).not.toHaveProperty('storageId');
+    sent.flush(...created());
+  });
+
+  it('drops a last used account that is archived or gone and a category that was deleted', async () => {
+    TestBed.inject(LastUsed).write(7, { category: 'ZZ-gone', account: 5 });
+    await create();
+
+    expect(pressed()).toEqual(['Everyday']);
+    expect(host.textContent).not.toContain('ZZ-old');
+  });
+
+  it('remembers the category and account after a save', async () => {
+    await create();
+    await press('Cafe');
+    await press('ZZ-card');
+    await saveWith('5');
+    sent.flush(...created());
+    await vi.waitFor(() =>
+      expect(TestBed.inject(LastUsed).read(7)).toEqual({ category: 'cafe', account: 3 }),
+    );
+  });
+
+  it("sends 'Not paid yet' as planned, with no account", async () => {
+    TestBed.inject(LastUsed).write(7, { account: 4 });
+    await create();
+    await check('add-not-paid');
+
+    expect(host.querySelector('.chips')).toBeNull();
+    const { body } = await saveWith('50');
+
+    expect(body['direction']).toBe('planned');
+    expect(body).not.toHaveProperty('storageId');
+    sent.flush(...created());
+  });
+
+  it("sends Income with 'Left from last period' as carry_over", async () => {
+    await create();
+    await press('Income');
+    expect(pressed()).toEqual(['Income']);
+    await check('add-left-over');
+    const { body } = await saveWith('100');
+
+    expect(body['direction']).toBe('carry_over');
+    expect(body['category']).toBe('carry_over');
+    expect(body).not.toHaveProperty('storageId');
+    sent.flush(...created());
+  });
+
+  it('sends an income into the income category with the chosen account', async () => {
+    await create({ request: { tab: 'income', account: 3 } });
+
+    expect(pressed()).toEqual(['Income', 'ZZ-card']);
+    const { body } = await saveWith('1000');
+
+    expect(body).toMatchObject({ direction: 'income', category: 'income', storageId: 3 });
+    sent.flush(...created());
+  });
+
+  it('sends a typed new category from Other, a note, labels and a refund', async () => {
+    await create();
+    await press('Other');
+    await type('add-category', 'ZZ-new');
+    await type('add-note', '  ZZ-coffee  ');
+    await type('add-labels', 'ZZ-food');
+    field('add-labels').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }),
+    );
+    await check('add-refund');
+    await check('add-counted');
+    const { body } = await saveWith('12.30');
+
+    expect(body).toMatchObject({
+      amountMinor: -1230,
+      category: 'ZZ-new',
+      label: 'ZZ-coffee',
+      labels: ['ZZ-food'],
+      counted: false,
+    });
+    sent.flush(...created());
+  });
+
+  it('saves the stored name of a category typed by its page name', async () => {
+    await create();
+    await press('Other');
+    await type('add-category', 'Everyday');
+    const { body } = await saveWith('5');
+
+    expect(body).toMatchObject({ category: 'daily' });
+    sent.flush(...created());
+  });
+
+  it("refuses the reserved category name '-' in words", async () => {
+    await create();
+    await press('Other');
+    await type('add-category', '-');
+    await type('add-amount', '5');
+    await submit();
+
+    httpMock.expectNone(RECORDS_URL);
+    expect(host.querySelector('#add-category-error')?.textContent).toContain('not a category name');
+  });
+
+  it('shows no error for an empty amount before Save, and one for a wrong amount', async () => {
+    await create();
+    field('add-amount').dispatchEvent(new Event('blur'));
+    await tick();
+    expect(host.querySelector('#add-amount-error')).toBeNull();
+
+    await type('add-amount', 'x');
+    field('add-amount').dispatchEvent(new Event('blur'));
+    await tick();
+    expect(host.querySelector('#add-amount-error')).not.toBeNull();
+  });
+
+  it('focuses the amount and says why after an empty submit', async () => {
+    await create();
+    field('add-date').focus();
+    await submit();
+
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('add-amount'));
+    expect(host.querySelector('#add-amount-error')?.textContent).toContain('Error: ');
+    httpMock.expectNone(RECORDS_URL);
+  });
+
+  it('sends one POST for a double submit', async () => {
+    await create();
+    await type('add-amount', '5');
+    await submit();
+    await submit();
+
+    httpMock.expectOne(RECORDS_URL).flush(...created());
+  });
+
+  it('emits saved with the record and tells the pages to reload', async () => {
+    await create();
+    const saved = vi.fn();
+    fixture.componentInstance.saved.subscribe(saved);
+    const before = TestBed.inject(RecordsChanged).count();
+    await saveWith('5');
+    const [record, options] = created();
+    sent.flush(record, options);
+
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(record));
+    expect(TestBed.inject(RecordsChanged).count()).toBe(before + 1);
+  });
+
+  it('emits left from the close button and reports typed text as dirty', async () => {
+    await create();
+    const left = vi.fn();
+    fixture.componentInstance.left.subscribe(left);
+    expect(fixture.componentInstance.dirty()).toBe(false);
+    await type('add-amount', '5');
+    expect(fixture.componentInstance.dirty()).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('.close')?.click();
+
+    expect(left).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles the sheet cell, reads its amount and day, keeps no draft, and shows a 409', async () => {
+    const cell = aCell({ id: 4, seen: '12.50', periodStart: '2026-11-16' });
+    drafts().save(7, DRAFT);
+    await create({ request: { cellId: 4 }, cell });
+
+    expect(field('add-amount').value).toBe('12.50');
+    expect(field('add-date').value).toBe('2026-11-16');
+    await submit();
+    const req = httpMock.expectOne(RECORDS_URL);
+    expect(req.request.body.unsettledCellId).toBe(4);
+    req.flush(
+      { error: { code: 'conflict', message: 'x' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alertText()).toBe('Error: x');
+    });
+    expect(drafts().take(7)).toEqual(DRAFT);
+  });
+
+  it('starts on the first day of a past period and on today inside the current one', async () => {
+    await create({
+      request: { period: '2026-10-16' },
+      periods: [{ start: '2026-10-16', end: '2026-11-15' }],
+    });
+    expect(field('add-date').value).toBe('2026-10-16');
+  });
+
+  it('shows a failure in words when the lists cannot be read', async () => {
+    fixture = TestBed.createComponent(AddForm);
+    fixture.componentRef.setInput('request', { tab: 'spend' });
+    host = fixture.nativeElement;
+    document.body.appendChild(host);
+    fixture.detectChanges();
+    await answer('/api/currencies', 'fail');
+    await answer('/api/storages', { items: [] });
+    await answer('/api/names', NAMES);
+    await tick();
+
+    expect(alertText()).toContain('could not be loaded');
+    expect(host.querySelector('#add-amount')).toBeNull();
+  });
+
+  describe("the category's budget", () => {
+    it('shows planned, spent and left for the chosen category and none for an income', async () => {
+      await create({ budget: BUDGET });
+      expect(hint()).toBe('Planned 500.00 UAH · spent 150.00 · left 350.00');
+      expect(
+        host.querySelector('#add-budget-hint [role="progressbar"]')?.getAttribute('aria-valuenow'),
+      ).toBe('30');
+
+      await press('Other');
+      await type('add-category', 'zz-rent');
+      expect(hint()).toBe('No plan for this category; spent 150.00 UAH.');
+      await type('add-category', 'ZZ-new');
+      expect(hint()).toBe('');
+      await press('Income');
+      expect(hint()).toBe('');
+    });
+
+    it('still saves when the budget cannot be read', async () => {
+      await create({ budget: 'fail' });
+      expect(hint()).toBe('');
+      await saveWith('5');
+      sent.flush(...created());
+    });
+  });
+
+  describe('the Move tab', () => {
+    const SAVING_NAMES: Names = { blocks: ['daily', 'savings:Bank savings'], labels: [] };
+    const activeTab = () =>
+      Array.from(host.querySelectorAll('.add-form > .kinds .kind[aria-pressed="true"]')).map((b) =>
+        b.textContent.trim(),
+      );
+
+    it('opens on Move with the saving of the request and a take out when asked', async () => {
+      await create({
+        names: SAVING_NAMES,
+        request: { tab: 'move', saving: 'savings:Bank savings', takeOut: true },
+      });
+
+      expect(activeTab()).toEqual(['Move']);
+      expect(field('move-saving').value).toBe('savings:Bank savings');
+      expect(host.querySelector('#add-amount')).toBeNull();
+      const kinds = Array.from(host.querySelectorAll('app-move-tab .kind[aria-pressed="true"]'));
+      expect(kinds.map((b) => b.textContent.trim())).toEqual(['Take out']);
+    });
+
+    it('switches between Spend, Income and Move without losing the spend amount', async () => {
+      await create({ names: SAVING_NAMES });
+      await type('add-amount', '12');
+      await press('Move');
+      expect(activeTab()).toEqual(['Move']);
+
+      await press('Spend');
+      expect(activeTab()).toEqual(['Spend']);
+      expect(field('add-amount').value).toBe('12');
+    });
+
+    it('has no Move for a workbook cell', async () => {
+      await create({ request: { tab: 'move', cellId: 4 }, cell: aCell({ id: 4 }) });
+
+      expect(activeTab()).toEqual(['Spend']);
+      expect(
+        Array.from(host.querySelectorAll('.add-form > .kinds .kind')).map((b) =>
+          b.textContent.trim(),
+        ),
+      ).toEqual(['Spend', 'Income']);
+    });
+
+    it('is dirty once an amount is typed on the Move tab', async () => {
+      await create({ names: SAVING_NAMES, request: { tab: 'move' } });
+      expect(fixture.componentInstance.dirty()).toBe(false);
+
+      await type('move-from-amount', '5');
+      expect(fixture.componentInstance.dirty()).toBe(true);
+    });
+  });
+
+  describe('the draft kept when the session ends', () => {
+    it('fills the form from a draft saved for the signed-in user', async () => {
+      drafts().save(7, DRAFT);
+      await create();
+
+      expect(field('add-amount').value).toBe('42.50');
+      expect(pressed()).toEqual(['Income']);
+      expect(host.textContent).toContain('ZZ-work');
+    });
+
+    it('keeps the draft on a 401 and drops it on any other error', async () => {
+      await create();
+      await type('add-amount', '5');
+      await submit();
+      failWith('unauthenticated', 401);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(alertText()).toBeTruthy();
+      });
+      expect(drafts().take(7)?.amount).toBe('5');
+
+      await submit();
+      failWith('validation_failed', 400);
+      await vi.waitFor(() => expect(alertText()).toBeTruthy());
+      expect(drafts().take(7)).toBeUndefined();
+    });
+
+    it('ignores a draft of the old record form without an error', async () => {
+      sessionStorage.setItem(
+        'money-flow.record-draft',
+        JSON.stringify({ userId: 7, draft: { amount: '9' } }),
+      );
+      await create();
+
+      expect(field('add-amount').value).toBe('');
+    });
+  });
+
+  it('speaks only Ukrainian in uk mode, a required error included', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await create({ budget: BUDGET });
+    await submit();
+
+    expect(host.textContent).toContain('Заплановано 500.00 UAH');
+    expectNoEnglish(host, ['ZZ-card', 'ZZ-cash', 'ZZ-rent', 'ZZ-work', 'Cafe']);
+    httpMock.expectNone(RECORDS_URL);
+    localStorage.clear();
+  });
+});
+
+const DRAFT: AddDraft = {
+  kind: 'income',
+  occurredOn: '2026-12-01',
+  amount: '42.50',
+  refund: false,
+  currency: 'UAH',
+  note: 'ZZ-salary',
+  category: 'income',
+  accountId: '',
+  labels: ['ZZ-work'],
+  counted: true,
+  notPaid: false,
+  leftOver: false,
+};

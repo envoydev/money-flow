@@ -16,7 +16,7 @@ describe('I18nTitleStrategy', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
-          { path: 'history', title: titleKey('history'), component: Blank },
+          { path: 'history', title: titleKey('transactions'), component: Blank },
           { path: 'untitled', component: Blank },
         ]),
         { provide: TitleStrategy, useClass: I18nTitleStrategy },
@@ -31,7 +31,7 @@ describe('I18nTitleStrategy', () => {
     await harness.navigateByUrl('/history');
     TestBed.tick();
 
-    expect(document.title).toBe('History - MoneyFlow');
+    expect(document.title).toBe('Transactions - MoneyFlow');
   });
 
   it('retitles in Ukrainian on a language switch, with no navigation', async () => {
@@ -39,7 +39,7 @@ describe('I18nTitleStrategy', () => {
     TestBed.inject(I18n).setLang('uk');
     TestBed.tick();
 
-    expect(document.title).toBe('Історія - MoneyFlow');
+    expect(document.title).toBe('Операції - MoneyFlow');
   });
 
   it('names only the app on a route with no title', async () => {

@@ -1,0 +1,105 @@
+:host {
+  display: block;
+  min-inline-size: 0;
+}
+
+.item {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  block-size: 100%;
+}
+
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.icon-circle.dark {
+  background: var(--color-panel);
+  color: var(--color-on-panel);
+}
+
+.heading,
+.rename {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.rename {
+  display: grid;
+  gap: var(--space-1);
+}
+
+mat-form-field {
+  inline-size: 100%;
+}
+
+h3,
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  font: var(--mat-sys-title-medium);
+}
+
+.kind,
+.none {
+  color: var(--color-text-muted);
+  font: var(--mat-sys-body-medium);
+}
+
+.more {
+  flex: none;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
+.balances {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.debt {
+  color: var(--color-danger-text);
+}
+
+.debt-mark {
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+button {
+  min-block-size: 44px;
+}
+
+.field-error,
+.problem {
+  color: var(--color-danger-text);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}

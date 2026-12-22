@@ -1,32 +1,26 @@
-<article class="budget-card">
-  <div class="head">
+<div class="row" [class.open]="editing()">
+  <button
+    class="row-button"
+    type="button"
+    [disabled]="!canPlan()"
+    [attr.aria-expanded]="canPlan() ? editing() : null"
+    (click)="toggled.emit()"
+  >
     <span class="icon-circle"><app-icon [icon]="icon()" /></span>
-    <h3>{{ title() }}</h3>
-    <span class="planned">{{ plannedText() }}</span>
-  </div>
-  @if (hasPlan()) {
-    <div
-      class="budget-progress"
-      role="progressbar"
-      aria-valuemin="0"
-      aria-valuemax="100"
-      [attr.aria-valuenow]="percent()"
-      [attr.aria-label]="progressLabel()"
-    >
-      <div
-        class="budget-progress-bar"
-        [class.over]="over()"
-        [style.inline-size.%]="percent()"
-      ></div>
-    </div>
+    <app-progress-row [percent]="percent()" [over]="over()" [label]="progressLabel()">
+      <span class="name">{{ title() }}</span>
+      <b end>{{ amounts() }}</b>
+    </app-progress-row>
+  </button>
+  @if (rest(); as text) {
+    <p class="rest" [class.over]="over()">
+      @if (over()) {
+        <app-icon class="over-icon" [icon]="overBudgetIcon" />
+      }
+      {{ text }}
+    </p>
   }
-  <div class="budget-stats">
-    <span>{{ m().spent }} {{ spentText() }}</span>
-    @if (rest(); as text) {
-      <span [class.spend-text]="over()">{{ text }}</span>
-    }
-  </div>
-  @if (canPlan()) {
+  @if (editing()) {
     <form novalidate (submit)="onSubmit($event)">
       <mat-form-field>
         <mat-label>{{ m().planned }}</mat-label>
@@ -35,14 +29,10 @@
           <mat-error>{{ text }}</mat-error>
         }
       </mat-form-field>
-      <button
-        matButton="outlined"
-        type="submit"
-        disabledInteractive
-        [disabled]="form().submitting()"
-      >
-        {{ hasPlan() ? m().save : m().plan }}
+      <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+        {{ m().save }}
       </button>
+      <button matButton="text" type="button" (click)="toggled.emit()">{{ m().cancel }}</button>
     </form>
     @if (error(); as text) {
       <p class="form-error" role="alert">
@@ -50,4 +40,4 @@
       </p>
     }
   }
-</article>
+</div>

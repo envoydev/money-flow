@@ -14,12 +14,14 @@ import { MatInputModule } from '@angular/material/input';
 import type { IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
 import { BudgetApi, type BudgetLine } from '../../core/api/budget-api';
+import { ProgressRow } from '../../core/progress/progress-row';
 import { spentPercent } from '../../core/budget';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { type AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
+import { overBudgetIcon } from '../../core/icon/icons';
 import { amountErrorText, formatMinor, formatMoney, parseAmount } from '../../core/money';
 import { BUDGET_MESSAGES } from './budget.messages';
 
@@ -35,10 +37,10 @@ function plannedMinorOf(text: string, exponent: number): number | undefined {
   return parsed.reason === 'zero' ? 0 : undefined;
 }
 
-/** One category's plan and spending in a currency, its plan edited in place. */
+/** One category's plan and spending in a currency; the row opens its plan editor when pressed. */
 @Component({
   selector: 'app-budget-card',
-  imports: [FormField, Icon, MatButtonModule, MatFormFieldModule, MatInputModule],
+  imports: [FormField, Icon, MatButtonModule, MatFormFieldModule, MatInputModule, ProgressRow],
   providers: [provideFormFieldDefaults()],
   templateUrl: './budget-card.html',
   styleUrl: './budget-card.scss',
@@ -50,6 +52,8 @@ export class BudgetCard {
   readonly icon = input.required<IconDefinition>();
   readonly exponent = input.required<number>();
   readonly month = input.required<string>();
+  readonly editing = input.required<boolean>();
+  readonly toggled = output();
   readonly saved = output();
 
   readonly #api = inject(BudgetApi);
@@ -57,11 +61,13 @@ export class BudgetCard {
   readonly #core = this.#i18n.text(CORE_MESSAGES);
 
   protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
+  protected readonly overBudgetIcon = overBudgetIcon;
   protected readonly hasPlan = computed(() => this.line().plannedMinor !== null);
   protected readonly canPlan = computed(() => this.line().category !== null);
-  protected readonly percent = computed(() =>
-    spentPercent(this.line().plannedMinor, this.line().spentMinor),
-  );
+  protected readonly percent = computed(() => {
+    const { plannedMinor, spentMinor } = this.line();
+    return plannedMinor === null ? null : spentPercent(plannedMinor, spentMinor);
+  });
   protected readonly over = computed(() => {
     const { plannedMinor, spentMinor } = this.line();
     return plannedMinor !== null && spentMinor > plannedMinor;
@@ -70,11 +76,11 @@ export class BudgetCard {
 
   readonly #money = (minor: number): string =>
     formatMoney(minor, this.exponent(), this.line().currency);
-  protected readonly plannedText = computed(() => {
-    const planned = this.line().plannedMinor;
-    return planned === null ? this.m().noPlan : this.#money(planned);
+  protected readonly amounts = computed(() => {
+    const { plannedMinor, spentMinor } = this.line();
+    const spent = this.#money(spentMinor);
+    return plannedMinor === null ? spent : this.m().spentOf(spent, this.#money(plannedMinor));
   });
-  protected readonly spentText = computed(() => this.#money(this.line().spentMinor));
   protected readonly rest = computed(() => {
     const { plannedMinor, spentMinor } = this.line();
     if (plannedMinor === null) return '';

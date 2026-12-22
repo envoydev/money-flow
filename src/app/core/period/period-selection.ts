@@ -17,12 +17,31 @@ export interface PeriodSelection {
   readonly name: Signal<string>;
 }
 
-/** The period a page shows, from ?period or ?month, else the period that holds the local today. */
-export function injectPeriodSelection(): PeriodSelection {
+const selections = new WeakMap<ActivatedRoute, PeriodSelection>();
+
+/**
+ * The period a page shows, from ?period or ?month, else the period that holds the local today.
+ * A page and its header share one selection (one /api/periods request) because both inject
+ * the same route; a new visit to the page is a new route, so its list is read again.
+ * The first caller sets `enabled`: a header of a page with no period reads nothing.
+ */
+export function injectPeriodSelection(enabled: () => boolean = () => true): PeriodSelection {
+  const route = inject(ActivatedRoute);
+  const shared = selections.get(route);
+  if (shared) return shared;
+  const created = createSelection(route, enabled);
+  selections.set(route, created);
+  return created;
+}
+
+function createSelection(route: ActivatedRoute, enabled: () => boolean): PeriodSelection {
   const api = inject(PeriodsApi);
   const core = inject(I18n).text(CORE_MESSAGES);
-  const query = toSignal(inject(ActivatedRoute).queryParamMap);
-  const list = resource({ loader: () => api.periods(localToday()) });
+  const query = toSignal(route.queryParamMap);
+  const list = resource({
+    params: () => (enabled() ? localToday() : undefined),
+    loader: ({ params }) => api.periods(params),
+  });
   const loaded = computed(() => (list.hasValue() ? list.value() : undefined));
   const periods = computed(() => loaded()?.periods ?? []);
   const start = computed(() =>

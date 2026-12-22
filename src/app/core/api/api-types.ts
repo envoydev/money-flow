@@ -18,6 +18,8 @@ export interface MoneyRecord {
   storageId: number | null;
   moveId: number | null;
   unsettledCellId: number | null;
+  /** Its amount, day, note and account change only in the workbook. */
+  fromSheet: boolean;
   category: string | null;
   labels: string[];
   /** Whether the record enters the totals. */
@@ -56,6 +58,11 @@ export interface Classification {
   category: string | null;
   labels: string[];
   counted?: boolean;
+  /** The four a person may correct; the server refuses them on a sheet record or a side of a move. */
+  occurredOn?: string;
+  amountMinor?: number;
+  label?: string | null;
+  storageId?: number | null;
 }
 
 export const STORAGE_KINDS = [
@@ -163,6 +170,11 @@ export const API_REASONS = [
   'storage_in_use',
   'cell_settled',
   'cell_has_record',
+  'sheet_record',
+  'move_leg',
+  'bill_not_planned',
+  'category_not_savings',
+  'category_missing',
   'record_missing',
   'storage_missing',
   'cell_missing',
@@ -212,6 +224,8 @@ export interface PeriodBalance {
 export interface Names {
   blocks: string[];
   labels: string[];
+  /** The icon keys a user picked; a category with none is not listed. */
+  icons?: { name: string; icon: string }[];
 }
 
 export interface Settings {
