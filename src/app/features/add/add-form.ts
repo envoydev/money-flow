@@ -24,7 +24,6 @@ import {
   type IconDefinition,
   faArrowDown,
   faArrowUp,
-  faChevronDown,
   faCreditCard,
   faEllipsis,
   faRightLeft,
@@ -59,10 +58,12 @@ import {
   categoryText,
   withoutSavings,
 } from '../../core/period/period';
+import { ProgressRow } from '../../core/progress/progress-row';
 import { RecordsChanged } from '../../core/records-changed';
 import { AddDraft, AddDraftStore, AddKind } from './add-draft';
 import { ADD_MESSAGES } from './add.messages';
 import { budgetHint } from './budget-hint';
+import { MoreOptions } from './more-options';
 import { MoveTab } from './move-tab';
 
 const DEFAULT_CURRENCY = 'UAH';
@@ -106,7 +107,9 @@ function isTileCategory(name: string): boolean {
     MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
+    MoreOptions,
     MoveTab,
+    ProgressRow,
   ],
   providers: [provideFormFieldDefaults()],
   templateUrl: './add-form.html',
@@ -135,7 +138,6 @@ export class AddForm {
   #restored: { draft: AddDraft | undefined } | undefined;
 
   protected readonly closeIcon = faXmark;
-  protected readonly chevronIcon = faChevronDown;
   protected readonly otherIcon = faEllipsis;
   protected readonly accountIcon = faCreditCard;
 
@@ -511,10 +513,6 @@ export class AddForm {
 
   protected setLabels(labels: readonly string[]): void {
     this.#model.update((model) => ({ ...model, labels: [...labels] }));
-  }
-
-  protected onToggle(event: Event): void {
-    if (event.target instanceof HTMLDetailsElement) this.moreOpen.set(event.target.open);
   }
 
   protected onSubmit(event: Event): void {

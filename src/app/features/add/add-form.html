@@ -115,23 +115,12 @@
             }
             <div class="budget-hint" id="add-budget-hint" aria-live="polite">
               @if (budget(); as line) {
-                <p [class.over]="line.over">{{ line.text }}</p>
-                @if (line.percent !== null) {
-                  <div
-                    class="budget-progress"
-                    role="progressbar"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    [attr.aria-valuenow]="line.percent"
-                    [attr.aria-label]="m().budgetBar"
-                  >
-                    <div
-                      class="budget-progress-bar"
-                      [class.over]="line.over"
-                      [style.inline-size.%]="line.percent"
-                    ></div>
-                  </div>
-                }
+                <app-progress-row
+                  [percent]="line.percent"
+                  [over]="line.over"
+                  [label]="m().budgetBar"
+                  ><p [class.over]="line.over">{{ line.text }}</p></app-progress-row
+                >
               }
             </div>
           </div>
@@ -155,95 +144,86 @@
           </div>
         }
 
-        <details class="more" [open]="moreOpen()" (toggle)="onToggle($event)">
-          <summary>
-            <span class="more-text">
-              <span class="more-title">{{ m().moreOptions }}</span>
-              <span class="more-hint">{{ m().moreOptionsHint }}</span>
-            </span>
-            <app-icon [icon]="chevronIcon" />
-          </summary>
-          <div class="more-fields">
-            <div class="field">
-              <mat-form-field>
-                <mat-label>{{ m().date }}</mat-label>
-                <input
-                  matInput
-                  id="add-date"
-                  type="date"
-                  [formField]="form.occurredOn"
-                  [attr.aria-invalid]="dateError() ? 'true' : null"
-                  [attr.aria-describedby]="dateError() ? 'add-date-error' : null"
-                />
-              </mat-form-field>
-              @if (dateError(); as text) {
-                <p class="field-error" id="add-date-error">
-                  <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
-                </p>
-              }
-            </div>
-
-            <div class="field">
-              <mat-form-field>
-                <mat-label>{{ m().currencyCode }}</mat-label>
-                <select matNativeControl id="add-currency" [formField]="form.currency">
-                  @for (currency of currencies(); track currency.code) {
-                    <option [value]="currency.code">{{ currency.code }}</option>
-                  }
-                </select>
-              </mat-form-field>
-            </div>
-
-            <div class="field field-wide">
-              <mat-form-field>
-                <mat-label>{{ m().note }}</mat-label>
-                <input
-                  matInput
-                  id="add-note"
-                  type="text"
-                  autocomplete="off"
-                  [formField]="form.note"
-                  [attr.aria-invalid]="noteError() ? 'true' : null"
-                  [attr.aria-describedby]="noteError() ? 'add-note-error' : null"
-                />
-              </mat-form-field>
-              @if (noteError(); as text) {
-                <p class="field-error" id="add-note-error">
-                  <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
-                </p>
-              }
-            </div>
-
-            <div class="field-wide">
-              <app-labels-field
-                fieldId="add-labels"
-                [labels]="labels()"
-                [suggestions]="labelNames()"
-                (labelsChange)="setLabels($event)"
+        <app-more-options [hint]="m().moreOptionsHint" [(open)]="moreOpen">
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().date }}</mat-label>
+              <input
+                matInput
+                id="add-date"
+                type="date"
+                [formField]="form.occurredOn"
+                [attr.aria-invalid]="dateError() ? 'true' : null"
+                [attr.aria-describedby]="dateError() ? 'add-date-error' : null"
               />
-            </div>
-
-            <mat-checkbox id="add-refund" [formField]="form.refund">{{ m().refund }}</mat-checkbox>
-            @if (kind() === 'spend') {
-              <mat-checkbox id="add-not-paid" [formField]="form.notPaid">{{
-                m().notPaid
-              }}</mat-checkbox>
-            } @else {
-              <mat-checkbox id="add-left-over" [formField]="form.leftOver">{{
-                m().leftOver
-              }}</mat-checkbox>
+            </mat-form-field>
+            @if (dateError(); as text) {
+              <p class="field-error" id="add-date-error">
+                <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+              </p>
             }
-            <div class="field-wide">
-              <mat-checkbox
-                id="add-counted"
-                aria-describedby="add-counted-hint"
-                [formField]="form.counted"
-                >{{ m().counted }}</mat-checkbox
-              >
-              <p class="hint" id="add-counted-hint">{{ m().countedHint }}</p>
-            </div>
           </div>
-        </details>
+
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().currencyCode }}</mat-label>
+              <select matNativeControl id="add-currency" [formField]="form.currency">
+                @for (currency of currencies(); track currency.code) {
+                  <option [value]="currency.code">{{ currency.code }}</option>
+                }
+              </select>
+            </mat-form-field>
+          </div>
+
+          <div class="field field-wide">
+            <mat-form-field>
+              <mat-label>{{ m().note }}</mat-label>
+              <input
+                matInput
+                id="add-note"
+                type="text"
+                autocomplete="off"
+                [formField]="form.note"
+                [attr.aria-invalid]="noteError() ? 'true' : null"
+                [attr.aria-describedby]="noteError() ? 'add-note-error' : null"
+              />
+            </mat-form-field>
+            @if (noteError(); as text) {
+              <p class="field-error" id="add-note-error">
+                <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+              </p>
+            }
+          </div>
+
+          <div class="field-wide">
+            <app-labels-field
+              fieldId="add-labels"
+              [labels]="labels()"
+              [suggestions]="labelNames()"
+              (labelsChange)="setLabels($event)"
+            />
+          </div>
+
+          <mat-checkbox id="add-refund" [formField]="form.refund">{{ m().refund }}</mat-checkbox>
+          @if (kind() === 'spend') {
+            <mat-checkbox id="add-not-paid" [formField]="form.notPaid">{{
+              m().notPaid
+            }}</mat-checkbox>
+          } @else {
+            <mat-checkbox id="add-left-over" [formField]="form.leftOver">{{
+              m().leftOver
+            }}</mat-checkbox>
+          }
+          <div class="field-wide">
+            <mat-checkbox
+              id="add-counted"
+              aria-describedby="add-counted-hint"
+              [formField]="form.counted"
+              >{{ m().counted }}</mat-checkbox
+            >
+            <p class="hint" id="add-counted-hint">{{ m().countedHint }}</p>
+          </div>
+        </app-more-options>
 
         @if (formError(); as text) {
           <p class="form-error" role="alert">

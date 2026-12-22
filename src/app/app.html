@@ -55,37 +55,11 @@
   </main>
 </div>
 @if (user()) {
-  <nav class="bottom-bar" [attr.aria-label]="m().quickNav">
-    @for (link of barBeforeAdd(); track link.path) {
-      <a
-        [routerLink]="link.path"
-        routerLinkActive="active"
-        ariaCurrentWhenActive="page"
-        [routerLinkActiveOptions]="link.exact ? exactPath : { exact: false }"
-        ><app-icon [icon]="link.icon" /><span>{{ link.name }}</span></a
-      >
-    }
-    <button class="add" type="button" (click)="openAdd()">
-      <span class="add-circle"><app-icon [icon]="plusIcon" /></span><span>{{ m().add }}</span>
-    </button>
-    @for (link of barAfterAdd(); track link.path) {
-      <a
-        [routerLink]="link.path"
-        routerLinkActive="active"
-        ariaCurrentWhenActive="page"
-        [routerLinkActiveOptions]="{ exact: false }"
-        ><app-icon [icon]="link.icon" /><span>{{ link.name }}</span></a
-      >
-    }
-    <button
-      #menuButton
-      class="menu-button"
-      type="button"
-      aria-controls="side-menu"
-      [attr.aria-expanded]="menuOpen()"
-      (click)="toggleMenu()"
-    >
-      <app-icon [icon]="menuIcon" /><span>{{ m().menu }}</span>
-    </button>
-  </nav>
+  <app-phone-bar
+    [beforeAdd]="barBeforeAdd()"
+    [afterAdd]="barAfterAdd()"
+    [menuOpen]="menuOpen()"
+    (addPressed)="openAdd()"
+    (menuPressed)="toggleMenu()"
+  />
 }

@@ -142,71 +142,62 @@
         }
       }
 
-      <details class="more" [open]="moreOpen()" (toggle)="onToggle($event)">
-        <summary>
-          <span class="more-text">
-            <span class="more-title">{{ m().moreOptions }}</span>
-            <span class="more-hint">{{ m().moveOptionsHint }}</span>
-          </span>
-          <app-icon [icon]="chevronIcon" />
-        </summary>
-        <div class="more-fields">
-          <div class="field">
-            <mat-form-field>
-              <mat-label>{{ m().date }}</mat-label>
-              <input
-                matInput
-                id="move-date"
-                type="date"
-                [formField]="form.occurredOn"
-                [attr.aria-invalid]="dateError() ? 'true' : null"
-                [attr.aria-describedby]="dateError() ? 'move-date-error' : null"
-              />
-            </mat-form-field>
-            @if (dateError(); as text) {
-              <p class="field-error" id="move-date-error">
-                <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
-              </p>
-            }
-          </div>
-          @if (kind() === 'accounts') {
-            <div class="field">
-              <mat-form-field>
-                <mat-label>{{ m().currencyLeaves }}</mat-label>
-                <select matNativeControl id="move-from-currency" [formField]="form.fromCurrency">
-                  @for (currency of currencies(); track currency.code) {
-                    <option [value]="currency.code">{{ currency.code }}</option>
-                  }
-                </select>
-              </mat-form-field>
-            </div>
-            <div class="field">
-              <mat-form-field>
-                <mat-label>{{ m().currencyArrives }}</mat-label>
-                <select matNativeControl id="move-to-currency" [formField]="form.toCurrency">
-                  @for (currency of currencies(); track currency.code) {
-                    <option [value]="currency.code">{{ currency.code }}</option>
-                  }
-                </select>
-              </mat-form-field>
-            </div>
-            @if (sameCurrency()) {
-              <ng-container [ngTemplateOutlet]="arriving" />
-            }
-          } @else {
-            <div class="field">
-              <mat-form-field>
-                <mat-label>{{ m().currencyCode }}</mat-label>
-                <select matNativeControl id="move-currency" [formField]="form.currency">
-                  @for (currency of currencies(); track currency.code) {
-                    <option [value]="currency.code">{{ currency.code }}</option>
-                  }
-                </select>
-              </mat-form-field>
-            </div>
+      <app-more-options [hint]="m().moveOptionsHint" [(open)]="moreOpen">
+        <div class="field">
+          <mat-form-field>
+            <mat-label>{{ m().date }}</mat-label>
+            <input
+              matInput
+              id="move-date"
+              type="date"
+              [formField]="form.occurredOn"
+              [attr.aria-invalid]="dateError() ? 'true' : null"
+              [attr.aria-describedby]="dateError() ? 'move-date-error' : null"
+            />
+          </mat-form-field>
+          @if (dateError(); as text) {
+            <p class="field-error" id="move-date-error">
+              <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+            </p>
           }
         </div>
-      </details>
+        @if (kind() === 'accounts') {
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().currencyLeaves }}</mat-label>
+              <select matNativeControl id="move-from-currency" [formField]="form.fromCurrency">
+                @for (currency of currencies(); track currency.code) {
+                  <option [value]="currency.code">{{ currency.code }}</option>
+                }
+              </select>
+            </mat-form-field>
+          </div>
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().currencyArrives }}</mat-label>
+              <select matNativeControl id="move-to-currency" [formField]="form.toCurrency">
+                @for (currency of currencies(); track currency.code) {
+                  <option [value]="currency.code">{{ currency.code }}</option>
+                }
+              </select>
+            </mat-form-field>
+          </div>
+          @if (sameCurrency()) {
+            <ng-container [ngTemplateOutlet]="arriving" />
+          }
+        } @else {
+          <div class="field">
+            <mat-form-field>
+              <mat-label>{{ m().currencyCode }}</mat-label>
+              <select matNativeControl id="move-currency" [formField]="form.currency">
+                @for (currency of currencies(); track currency.code) {
+                  <option [value]="currency.code">{{ currency.code }}</option>
+                }
+              </select>
+            </mat-form-field>
+          </div>
+        }
+      </app-more-options>
 
       @if (formError(); as text) {
         <p class="form-error" role="alert">

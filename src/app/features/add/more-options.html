@@ -1,0 +1,10 @@
+<details class="more" [open]="open()" (toggle)="onToggle($event)">
+  <summary>
+    <span class="more-text">
+      <span class="more-title">{{ m().moreOptions }}</span>
+      <span class="more-hint">{{ hint() }}</span>
+    </span>
+    <app-icon [icon]="chevronIcon" />
+  </summary>
+  <div class="more-fields"><ng-content /></div>
+</details>

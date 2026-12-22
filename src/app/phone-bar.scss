@@ -1,0 +1,68 @@
+.bottom-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: end;
+  block-size: var(--bar-height);
+  border-block-start: 1px solid var(--color-line);
+  background: var(--color-card);
+
+  a,
+  button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-block-size: 2.75rem;
+    block-size: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-muted-text);
+    font: inherit;
+    font-size: 0.75rem;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-heading);
+      outline-offset: -4px;
+    }
+
+    app-icon {
+      font-size: 1.25rem;
+    }
+  }
+
+  a.active,
+  button[aria-expanded='true'] {
+    color: var(--color-heading);
+    font-weight: 700;
+  }
+}
+
+.bottom-bar .add {
+  color: var(--color-heading);
+  font-weight: 700;
+}
+
+.add-circle {
+  display: grid;
+  place-items: center;
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  margin-block-start: calc(-1 * var(--space-5));
+  border-radius: 50%;
+  background: var(--color-button);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-on-button);
+}
+
+@media (min-width: 600px) {
+  .bottom-bar {
+    display: none;
+  }
+}

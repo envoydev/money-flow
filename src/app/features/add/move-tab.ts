@@ -30,12 +30,11 @@ import { focusFirstInvalid } from '../../core/focus';
 import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
-import { Icon } from '../../core/icon/icon';
-import { faChevronDown } from '@fortawesome/free-solid-svg-icons';
 import { amountErrorText, parseAmount } from '../../core/money';
 import { blockTitle } from '../../core/period/period';
 import { RecordsChanged } from '../../core/records-changed';
 import { ADD_MESSAGES } from './add.messages';
+import { MoreOptions } from './more-options';
 
 type MoveKind = 'accounts' | 'putIn' | 'takeOut';
 
@@ -105,10 +104,10 @@ function freshDraft({ request, accounts, currencies, savings }: Sources): MoveDr
   selector: 'app-move-tab',
   imports: [
     FormField,
-    Icon,
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
+    MoreOptions,
     NgTemplateOutlet,
     RouterLink,
   ],
@@ -198,7 +197,6 @@ export class MoveTab {
     computation: alertAfterChange,
   });
 
-  protected readonly chevronIcon = faChevronDown;
   protected readonly moreOpen = signal(false);
   protected readonly kind = computed(() => this.#model().kind);
   protected readonly fromCurrency = computed(() => this.#model().fromCurrency);
@@ -289,10 +287,6 @@ export class MoveTab {
 
   protected selectKind(kind: MoveKind): void {
     this.#model.update((model) => ({ ...model, kind }));
-  }
-
-  protected onToggle(event: Event): void {
-    if (event.target instanceof HTMLDetailsElement) this.moreOpen.set(event.target.open);
   }
 
   protected onSubmit(event: Event): void {

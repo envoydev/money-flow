@@ -164,19 +164,3 @@
     display: none;
   }
 }
-
-.budget-progress {
-  block-size: 0.5rem;
-  border-radius: 999px;
-  background: var(--color-track);
-  overflow: hidden;
-}
-
-.budget-progress-bar {
-  block-size: 100%;
-  background: var(--color-chart-out);
-
-  &.over {
-    background: var(--color-danger-text);
-  }
-}

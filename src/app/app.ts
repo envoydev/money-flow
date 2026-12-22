@@ -15,7 +15,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import {
-  type IsActiveMatchOptions,
   NavigationEnd,
   NavigationSkipped,
   Router,
@@ -31,8 +30,9 @@ import { AuthService } from './core/auth/auth';
 import { Session } from './core/auth/session';
 import { I18n } from './core/i18n/i18n';
 import { Icon } from './core/icon/icon';
-import { NAV_ICONS, brandIcon, logOutIcon, menuIcon, plusIcon } from './core/icon/icons';
+import { NAV_ICONS, brandIcon, logOutIcon } from './core/icon/icons';
 import { ThemeToggle } from './core/theme/theme-toggle';
+import { EXACT_PATH, PhoneBar } from './phone-bar';
 
 type NavKey = keyof typeof NAV_ICONS;
 
@@ -65,6 +65,7 @@ function pathOf(url: string): string {
     MatProgressBarModule,
     Icon,
     ThemeToggle,
+    PhoneBar,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
@@ -83,20 +84,13 @@ export class App {
 
   protected readonly m = inject(I18n).text(APP_MESSAGES);
   protected readonly brandIcon = brandIcon;
-  protected readonly menuIcon = menuIcon;
   protected readonly logOutIcon = logOutIcon;
-  protected readonly plusIcon = plusIcon;
   protected readonly menuOpen = signal(false);
   protected readonly user = this.#session.user;
   protected readonly initial = computed(
     () => this.user()?.name.trim().charAt(0).toUpperCase() ?? '',
   );
-  protected readonly exactPath: IsActiveMatchOptions = {
-    paths: 'exact',
-    queryParams: 'ignored',
-    matrixParams: 'ignored',
-    fragment: 'ignored',
-  };
+  protected readonly exactPath = EXACT_PATH;
   protected readonly links = computed(() =>
     NAV.map((link) => ({
       ...link,
@@ -115,7 +109,7 @@ export class App {
 
   protected readonly logOutFailed = signal(false);
   private readonly sideMenu = viewChild<ElementRef<HTMLElement>>('sideMenu');
-  private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
+  private readonly phoneBar = viewChild(PhoneBar);
 
   constructor() {
     effect(() => {
@@ -153,7 +147,7 @@ export class App {
   protected closeMenu(): void {
     if (!this.menuOpen()) return;
     this.menuOpen.set(false);
-    this.menuButton()?.nativeElement.focus();
+    this.phoneBar()?.focusMenuButton();
   }
 
   /** From the tablet width up the menu always shows, so the page beside it must answer again. */
