@@ -13,13 +13,15 @@ import { ReferenceApi } from '../../core/api/reference-api';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { NAV_ICONS } from '../../core/icon/icons';
+import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { money } from './home-sums';
 import { HOME_MESSAGES } from './home.messages';
 
 @Component({
   selector: 'app-accounts-card',
-  imports: [Icon, MatButtonModule, RouterLink],
+  imports: [Icon, MatButtonModule, LoadFailed, RouterLink],
   templateUrl: './accounts-card.html',
   styleUrl: './home-card.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -36,20 +38,26 @@ export class AccountsCard {
   protected readonly accountIcon = NAV_ICONS.accounts;
 
   protected readonly storages = resource({ loader: () => this.#reference.storages() });
-  readonly #open = computed(() =>
-    this.storages.hasValue() ? this.storages.value().items.filter((s) => !s.archived) : undefined,
+  readonly #all = computed(() =>
+    this.storages.hasValue() ? this.storages.value().items : undefined,
   );
+  readonly #open = computed(() => this.#all()?.filter((s) => !s.archived));
   /** Only an install with no account yet reads the balances the workbooks show. */
   protected readonly sheetBalances = resource({
-    params: () => (this.#open()?.length === 0 ? this.start() : undefined),
+    params: () => (this.#all()?.length === 0 ? this.start() : undefined),
     loader: ({ params }) => this.#periods.balances(params),
   });
 
-  protected readonly loaded = computed(() => this.#open() !== undefined);
-  protected readonly failed = computed(
-    () => this.storages.error() !== undefined || this.sheetBalances.error() !== undefined,
-  );
+  /** With no account at all the card has something to say only once the sheet balances came. */
+  protected readonly loaded = computed(() => {
+    const all = this.#all();
+    return all !== undefined && (all.length > 0 || this.sheetBalances.hasValue());
+  });
+  protected readonly failed = computed(() => anyFailed(this.storages, this.sheetBalances));
   protected readonly hasAccounts = computed(() => (this.#open()?.length ?? 0) > 0);
+  protected readonly allArchived = computed(
+    () => (this.#all()?.length ?? 0) > 0 && !this.hasAccounts(),
+  );
 
   protected readonly totals = computed(() => {
     const sums = new Map<string, number>();
@@ -90,7 +98,6 @@ export class AccountsCard {
   }
 
   protected retry(): void {
-    this.storages.reload();
-    this.sheetBalances.reload();
+    reloadFailed(this.storages, this.sheetBalances);
   }
 }

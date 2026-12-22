@@ -23,14 +23,11 @@ describe('BudgetApi', () => {
 
   afterEach(() => httpMock.verify());
 
-  it('reads a month and the month of a day', async () => {
-    const month = api.forMonth('2026-12');
+  it('reads the month of a day', async () => {
     const day = api.forDay('2027-01-10');
 
-    httpMock.expectOne((r) => r.urlWithParams === '/api/budget?month=2026-12').flush(BUDGET);
     httpMock.expectOne((r) => r.urlWithParams === '/api/budget?day=2027-01-10').flush(BUDGET);
-    expect(await month).toEqual(BUDGET);
-    expect((await day).month).toBe('2026-12');
+    expect(await day).toEqual(BUDGET);
   });
 
   it('sets a plan with PUT', async () => {
@@ -40,7 +37,7 @@ describe('BudgetApi', () => {
     const req = httpMock.expectOne('/api/budget/plans');
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual(input);
-    req.flush(BUDGET.lines[0]);
+    req.flush(BUDGET.lines[0]!);
     expect(await line).toEqual(BUDGET.lines[0]);
   });
 

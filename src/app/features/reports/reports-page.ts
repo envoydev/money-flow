@@ -1,4 +1,3 @@
-import { httpResource } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,11 +10,13 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { problemText, toApiProblem } from '../../core/api/api-error';
-import type { Total, YearTotals } from '../../core/api/api-types';
-import { PeriodsApi } from '../../core/api/periods-api';
+import { asApiProblem, problemMessage } from '../../core/api/api-error';
+import type { Total } from '../../core/api/api-types';
+import { NamesApi } from '../../core/api/names-api';
 import { RecordsQuery } from '../../core/api/records-query';
-import { injectMoneyNames } from '../../core/api/reference-api';
+import { injectCurrencies } from '../../core/api/reference-api';
+import { TotalsApi } from '../../core/api/totals-api';
+import { axisText } from '../../core/chart/axis-text';
 import { BarChart, type BarGroup, type BarSeries } from '../../core/chart/bar-chart';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { localMonth, monthLabel } from '../../core/dates';
@@ -23,47 +24,54 @@ import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { nextIcon, previousIcon } from '../../core/icon/icons';
+import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
-import { categoryText } from '../../core/period/period';
+import { periodForMonth } from '../../core/period/period';
+import { categoryText } from '../../core/category-name/category-text';
+import { injectPeriodSelection } from '../../core/period/period-selection';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { REPORTS_MESSAGES } from './reports.messages';
 
 const YEAR_PATTERN = /^\d{4}$/;
 const MONTHS_IN_YEAR = 12;
-const THOUSAND = 1000;
 
 @Component({
   selector: 'app-reports-page',
-  imports: [BarChart, EmptyState, Icon, MatButtonModule, PageHeader, RouterLink],
+  imports: [BarChart, EmptyState, Icon, LoadFailed, MatButtonModule, PageHeader, RouterLink],
   templateUrl: './reports-page.html',
   styleUrl: './reports-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ReportsPage {
-  readonly #query = toSignal(inject(ActivatedRoute).queryParamMap);
+  readonly #params = toSignal(inject(ActivatedRoute).queryParamMap);
   readonly #records = inject(RecordsQuery);
-  readonly #periods = inject(PeriodsApi);
+  readonly #namesApi = inject(NamesApi);
+  readonly #totalsApi = inject(TotalsApi);
+  protected readonly selection = injectPeriodSelection();
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(REPORTS_MESSAGES);
-  protected readonly exponents = injectMoneyNames().exponents;
+  readonly #money = injectCurrencies();
+  protected readonly exponents = this.#money.exponents;
+  protected readonly currencyList = this.#money.currencies;
 
   protected readonly year = computed(() => {
-    const value = this.#query()?.get('year');
+    const value = this.#params()?.get('year');
     return value && YEAR_PATTERN.test(value) && Number(value) >= 1
       ? Number(value)
       : Number(localMonth().slice(0, 4));
   });
 
-  protected readonly totals = httpResource<YearTotals>(() => ({
-    url: '/api/totals',
-    params: { year: String(this.year()).padStart(4, '0') },
-  }));
-  readonly #names = resource({ loader: () => this.#periods.names() });
+  protected readonly totals = resource({
+    params: () => this.year(),
+    loader: ({ params }) => this.#totalsApi.year(params),
+  });
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
 
   /** Largest money moving first, as on Home; two currencies are never added. */
-  protected readonly currencies = computed(() => {
+  protected readonly currencyCodes = computed(() => {
     if (!this.totals.hasValue()) return [];
     const activity = (total: Total): number => total.incomeMinor + total.spendMinor;
     return [...this.totals.value().totals]
@@ -71,7 +79,7 @@ export class ReportsPage {
       .map((total) => total.currency);
   });
   protected readonly currency = linkedSignal<readonly string[], string | undefined>({
-    source: this.currencies,
+    source: this.currencyCodes,
     computation: (list, previous) =>
       previous?.value !== undefined && list.includes(previous.value) ? previous.value : list[0],
   });
@@ -81,7 +89,7 @@ export class ReportsPage {
   protected readonly previousIcon = previousIcon;
   protected readonly nextIcon = nextIcon;
   protected readonly isEmpty = computed(
-    () => this.totals.hasValue() && this.currencies().length === 0,
+    () => this.totals.hasValue() && this.currencyCodes().length === 0,
   );
   protected readonly categories = computed(() =>
     (this.#names.hasValue() ? this.#names.value().blocks : []).map((name, _index, all) => ({
@@ -90,6 +98,7 @@ export class ReportsPage {
     })),
   );
   protected readonly category = signal('');
+  protected readonly categoriesFailed = computed(() => anyFailed(this.#names));
 
   /** The newest year that has records, asked for only when this year has none. */
   protected readonly lastYear = resource({
@@ -106,7 +115,7 @@ export class ReportsPage {
     loader: ({ params }) => this.#records.labelSums(params),
   });
 
-  readonly #money = (minor: number): string => {
+  readonly #format = (minor: number): string => {
     const code = this.currency() ?? '';
     return formatMoney(minor, this.exponents().get(code) ?? 0, code);
   };
@@ -126,13 +135,14 @@ export class ReportsPage {
       const { income, spend } = this.#sumsOf(byMonth.get(month) ?? []);
       return {
         month,
+        hasPeriod: periodForMonth(this.selection.periods(), month) !== undefined,
         title: monthLabel(month, core),
         short: core.monthShortNames[index] ?? '',
         income,
         spend,
-        incomeText: this.#money(income),
-        spendText: this.#money(spend),
-        netText: this.#money(income - spend),
+        incomeText: this.#format(income),
+        spendText: this.#format(spend),
+        netText: this.#format(income - spend),
       };
     });
   });
@@ -142,9 +152,9 @@ export class ReportsPage {
       this.totals.hasValue() ? this.totals.value().totals : [],
     );
     return [
-      { title: this.m().totalIn, text: this.#money(income) },
-      { title: this.m().totalOut, text: this.#money(spend) },
-      { title: this.m().totalLeft, text: this.#money(income - spend) },
+      { title: this.m().totalIn, text: this.#format(income) },
+      { title: this.m().totalOut, text: this.#format(spend) },
+      { title: this.m().totalLeft, text: this.#format(income - spend) },
     ];
   });
 
@@ -161,12 +171,8 @@ export class ReportsPage {
       ],
     })),
   );
-  /** Axis ticks in whole units, with a k from a thousand. */
-  protected readonly axisText = (minor: number): string => {
-    const exponent = this.exponents().get(this.currency() ?? '') ?? 0;
-    const units = Math.round(minor / 10 ** exponent);
-    return units >= THOUSAND ? `${Math.round(units / THOUSAND)}k` : String(units);
-  };
+  protected readonly axisText = (minor: number): string =>
+    axisText(minor, this.exponents().get(this.currency() ?? '') ?? 0);
 
   protected readonly labels = computed(() =>
     (this.labelSums.hasValue() ? this.labelSums.value() : [])
@@ -174,21 +180,35 @@ export class ReportsPage {
       .map((sums) => ({
         name: sums.label ?? this.m().noLabel,
         count: sums.count,
-        incomeText: this.#money(sums.incomeMinor),
-        spendText: this.#money(sums.spendMinor),
+        incomeText: this.#format(sums.incomeMinor),
+        spendText: this.#format(sums.spendMinor),
       })),
   );
 
-  protected readonly error = computed(() => {
-    const failed = this.totals.error();
-    return failed ? problemText(toApiProblem(failed).code, this.#core()) : '';
+  protected readonly failed = computed(() => anyFailed(this.totals, this.currencyList));
+  /** Says why the totals were refused; a failed currency list has the shared text. */
+  protected readonly failedText = computed(() => {
+    const error = this.totals.error();
+    const core = this.#core();
+    return error
+      ? `${core.loadFailed} ${problemMessage(asApiProblem(error.cause), core)}`
+      : undefined;
   });
+  protected readonly periodsFailed = computed(() => anyFailed(this.selection.list));
 
   constructor() {
-    injectReloadOnChange(this.totals, this.labelSums, this.lastYear);
+    injectReloadOnChange(this.totals, this.#names, this.labelSums, this.lastYear);
   }
 
   protected pickCategory(value: string): void {
     this.category.set(value);
+  }
+
+  protected retry(): void {
+    reloadFailed(this.totals, this.currencyList, this.#names, this.lastYear, this.labelSums);
+  }
+
+  protected retryCategories(): void {
+    reloadFailed(this.#names);
   }
 }

@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
 import { blockKind, hiddenTagSql } from '../periods/blocks.ts';
+import { lockCell } from '../workbook/repository.ts';
 import { CATEGORY_NAME, filterSql, type RecordFilter, VISIBLE_TAGS } from './filter.ts';
 
 export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
@@ -169,17 +170,9 @@ export async function createRecord(
   return inTransaction(pool, async (client) => {
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     if (input.unsettledCellId !== null) {
-      const cell = await client.query<{ open: boolean }>(
-        `SELECT dismissed_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM records AS r WHERE r.unsettled_cell_id = c.id) AS open
-           FROM unsettled_cells AS c
-          WHERE c.id = $1 AND c.user_id = $2
-          FOR UPDATE`,
-        [input.unsettledCellId, userId],
-      );
-      const found = cell.rows[0];
-      if (!found) return { kind: 'no_cell' };
-      if (!found.open) return { kind: 'cell_settled' };
+      const cell = await lockCell(client, userId, input.unsettledCellId);
+      if (!cell) return { kind: 'no_cell' };
+      if (cell.dismissed || cell.recorded) return { kind: 'cell_settled' };
     }
     const inserted = await client.query<{ id: number }>(
       `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id, counted)

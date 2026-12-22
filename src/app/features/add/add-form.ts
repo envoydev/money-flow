@@ -33,6 +33,7 @@ import { AddRequest, AddTab } from '../../core/add-opener';
 import { ApiProblem, asApiProblem, problemMessage } from '../../core/api/api-error';
 import { Currency, Direction, MoneyRecord, NewRecord, Storage } from '../../core/api/api-types';
 import { BudgetApi } from '../../core/api/budget-api';
+import { NamesApi } from '../../core/api/names-api';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { RecordsApi } from '../../core/api/records-api';
 import { NO_BLOCK } from '../../core/api/records-query';
@@ -42,7 +43,7 @@ import { Session } from '../../core/auth/session';
 import { spentPercent } from '../../core/budget';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { isDay, localToday } from '../../core/dates';
-import { focusFirstInvalid } from '../../core/focus';
+import { focusAfterRender, focusFirstInvalid } from '../../core/focus';
 import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
@@ -51,13 +52,14 @@ import { categoryIcon } from '../../core/icon/icons';
 import { pickedIcons } from '../../core/icon/picked-icons';
 import { LabelsField } from '../../core/labels-field/labels-field';
 import { LastUsed } from '../../core/last-used';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { amountErrorText, formatAmount, formatMoney, parseAmount } from '../../core/money';
 import {
   blockTitle,
   categoryFromText,
   categoryText,
   withoutSavings,
-} from '../../core/period/period';
+} from '../../core/category-name/category-text';
 import { ProgressRow } from '../../core/progress/progress-row';
 import { RecordsChanged } from '../../core/records-changed';
 import { AddDraft, AddDraftStore, AddKind } from './add-draft';
@@ -103,6 +105,7 @@ function isTileCategory(name: string): boolean {
     FormField,
     Icon,
     LabelsField,
+    LoadFailed,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -124,6 +127,7 @@ export class AddForm {
   readonly #records = inject(RecordsApi);
   readonly #reference = inject(ReferenceApi);
   readonly #periodsApi = inject(PeriodsApi);
+  readonly #namesApi = inject(NamesApi);
   readonly #workbook = inject(WorkbookApi);
   readonly #budgetApi = inject(BudgetApi);
   readonly #drafts = inject(AddDraftStore);
@@ -143,7 +147,7 @@ export class AddForm {
 
   readonly #currencies = resource({ loader: () => this.#reference.currencies() });
   readonly #storages = resource({ loader: () => this.#reference.storages() });
-  readonly #names = resource({ loader: () => this.#periodsApi.names() });
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
   readonly #periods = resource({
     params: () => {
       const { period } = this.request();
@@ -205,6 +209,21 @@ export class AddForm {
     this.#userId === undefined ? {} : this.#lastUsed.read(this.#userId),
   );
 
+  /** The category the form filled in by itself; any other one is the user's. */
+  readonly #givenCategory = linkedSignal<{ start: Start | undefined; request: AddRequest }, string>(
+    {
+      source: () => ({ start: this.#start(), request: this.request() }),
+      computation: ({ start, request }) =>
+        start === undefined
+          ? ''
+          : this.#defaultCategory(
+              request.tab === 'income' ? 'income' : 'spend',
+              start.categories,
+              request.category,
+            ),
+    },
+  );
+
   readonly #model = linkedSignal<{ start: Start | undefined; request: AddRequest }, AddDraft>({
     source: () => ({ start: this.#start(), request: this.request() }),
     computation: ({ start, request }) => {
@@ -221,7 +240,7 @@ export class AddForm {
           (start.currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? start.currencies[0])
             ?.code ?? '',
         note: '',
-        category: this.#defaultCategory(kind, start.categories, request.category),
+        category: untracked(this.#givenCategory),
         accountId: account === undefined ? '' : String(account.id),
         labels: [],
         counted: true,
@@ -249,12 +268,14 @@ export class AddForm {
         ? { kind: 'note', message: this.m().textTooLong(MAX_NOTE_LENGTH) }
         : undefined,
     );
-    validate(path.category, ({ value }) => {
+    validate(path.category, ({ value, valueOf }) => {
+      // The field is hidden then, and the record takes `carry_over`.
+      if (valueOf(path.leftOver)) return undefined;
       const category = value().trim();
       if (category === NO_BLOCK) {
         return { kind: 'category', message: this.m().categoryReserved(NO_BLOCK) };
       }
-      if (category === '' && this.#otherOpened() && !this.#model().leftOver) {
+      if (category === '' && this.#otherOpened()) {
         return { kind: 'category', message: this.m().categoryHint };
       }
       return category.length > MAX_CATEGORY_LENGTH
@@ -295,6 +316,18 @@ export class AddForm {
     () => this.request().tab === 'move' && this.#moveAllowed(),
   );
   protected readonly activeTab = computed<AddTab>(() => (this.moveOpen() ? 'move' : this.kind()));
+  /** As the Move tab below: the labels box holds typed text that is in no model. */
+  protected readonly spendKept = linkedSignal<{ request: AddRequest; open: boolean }, boolean>({
+    source: () => ({ request: this.request(), open: !this.moveOpen() }),
+    computation: ({ request, open }, previous) =>
+      open || (previous?.source.request === request && previous.value),
+  });
+  /** Once opened, the Move tab stays in the page until the next request, so its text is kept. */
+  protected readonly moveKept = linkedSignal<{ request: AddRequest; open: boolean }, boolean>({
+    source: () => ({ request: this.request(), open: this.moveOpen() }),
+    computation: ({ request, open }, previous) =>
+      open || (previous?.source.request === request && previous.value),
+  });
 
   protected readonly tabs = computed(() => {
     const m = this.m();
@@ -342,12 +375,24 @@ export class AddForm {
     this.kind() === 'spend' ? this.m().saveSpend : this.m().saveIncome,
   );
 
-  /** True once something the user typed would be lost by leaving. */
+  /** True once something the user typed would be lost by leaving, on the open tab or behind it. */
   readonly dirty = computed(() => {
-    if (this.moveOpen()) return this.moveTab()?.dirty() ?? false;
     const model = this.#model();
-    return model.amount.trim() !== '' || model.note.trim() !== '' || model.labels.length > 0;
+    const category = model.category.trim();
+    const amount = model.amount.trim();
+    return (
+      (amount !== '' && amount !== this.#start()?.amount) ||
+      model.note.trim() !== '' ||
+      model.labels.length > 0 ||
+      (category !== '' && category !== this.#givenCategory()) ||
+      (this.labelsField()?.pending() ?? '') !== '' ||
+      (this.moveTab()?.dirty() ?? false)
+    );
   });
+  /** True while a record or a move is being saved. */
+  readonly busy = computed(
+    () => this.form().submitting() || (this.moveTab()?.submitting() ?? false),
+  );
 
   readonly #tried = signal(false);
   protected readonly dateError = this.#firstError(() => this.form.occurredOn());
@@ -404,7 +449,18 @@ export class AddForm {
     };
   });
 
+  /** Not part of `failed`: the plan is only a hint and must not block the form. */
+  protected readonly budgetFailed = computed(() => {
+    const { kind, notPaid, occurredOn } = this.#model();
+    return kind === 'spend' && !notPaid && isDay(occurredOn) && this.#budget.error() !== undefined;
+  });
+
+  protected retryBudget(): void {
+    this.#budget.reload();
+  }
+
   private readonly moveTab = viewChild(MoveTab);
+  private readonly labelsField = viewChild(LabelsField);
   private readonly amountInput = viewChild<ElementRef<HTMLInputElement>>('amountInput');
   private readonly categoryInput = viewChild<ElementRef<HTMLInputElement>>('categoryInput');
 
@@ -472,6 +528,10 @@ export class AddForm {
       this.moveOpen.set(true);
       return;
     }
+    // A field kept while hidden is not created again, so it takes the focus here.
+    if (this.moveOpen()) {
+      focusAfterRender(this.#host.nativeElement, this.#injector, '#add-amount');
+    }
     this.moveOpen.set(false);
     this.#selectKind(tab);
   }
@@ -479,10 +539,12 @@ export class AddForm {
   #selectKind(kind: AddKind): void {
     if (kind === this.kind()) return;
     this.#otherOpened.set(false);
+    const category = this.#defaultCategory(kind, this.categoryNames());
+    this.#givenCategory.set(category);
     this.#model.update((model) => ({
       ...model,
       kind,
-      category: this.#defaultCategory(kind, this.categoryNames()),
+      category,
       notPaid: false,
       leftOver: false,
     }));
@@ -518,16 +580,21 @@ export class AddForm {
   protected onSubmit(event: Event): void {
     event.preventDefault();
     if (this.form().submitting()) return;
+    if (this.labelsField()?.takePending() === false) {
+      this.moreOpen.set(true);
+      focusAfterRender(this.#host.nativeElement, this.#injector, '#add-labels');
+      return;
+    }
     this.#tried.set(true);
     void submit(this.form, {
       action: async () => {
         this.#problem.set(undefined);
         this.#saveDraft();
         try {
-          const request = this.#newRecord();
-          const record = await this.#records.create(request);
+          const newRecord = this.#newRecord();
+          const record = await this.#records.create(newRecord);
           this.#clearDraft();
-          this.#rememberUsed(request);
+          this.#rememberUsed(newRecord);
           this.#recordsChanged.notify();
           this.saved.emit(record);
         } catch (error) {
@@ -535,6 +602,8 @@ export class AddForm {
           // A 401 sends the user to log in; the draft brings the record back after.
           if (problem.code !== 'unauthenticated') this.#clearDraft();
           this.#problem.set(problem);
+          // The server may have saved it before the connection broke, so the pages read again.
+          if (problem.code === 'network') this.#recordsChanged.notify();
         }
         return undefined;
       },

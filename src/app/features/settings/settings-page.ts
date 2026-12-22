@@ -22,6 +22,7 @@ import { CORE_MESSAGES } from '../../core/core.messages';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { LanguageSwitch } from '../../core/i18n/language-switch';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { PageHeader } from '../../core/page-header/page-header';
 import { Theme, type ThemeMode } from '../../core/theme/theme';
 import { SETTINGS_MESSAGES } from './settings.messages';
@@ -34,6 +35,7 @@ const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
   imports: [
     FormField,
     LanguageSwitch,
+    LoadFailed,
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
@@ -64,6 +66,7 @@ export class SettingsPage {
     const { items, nextCursor } = this.#openCells.value();
     return `${items.length}${nextCursor === null ? '' : '+'}`;
   });
+  protected readonly openCellsFailed = computed(() => this.#openCells.error() !== undefined);
 
   protected readonly days = DAYS;
   protected readonly loaded = computed(() => this.#settings.hasValue());
@@ -89,6 +92,10 @@ export class SettingsPage {
     const problem = this.#problem();
     return problem === undefined ? '' : problemMessage(problem, this.#core());
   });
+
+  protected retryOpenCells(): void {
+    this.#openCells.reload();
+  }
 
   protected chooseTheme(mode: ThemeMode): void {
     this.#theme.setMode(mode);

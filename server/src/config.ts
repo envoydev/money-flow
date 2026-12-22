@@ -1,4 +1,4 @@
-import { MIN_PASSWORD, USERNAME, normalizeUsername } from './auth/credentials.ts';
+import { MAX_PASSWORD, MIN_PASSWORD, USERNAME, normalizeUsername } from './auth/credentials.ts';
 
 export class ConfigError extends Error {
   override name = 'ConfigError';
@@ -68,6 +68,11 @@ function parseSeed(env: Env): SeedConfig | null {
   if (password.length < MIN_PASSWORD) {
     throw new ConfigError(
       `environment variable SEED_PASSWORD must be at least ${MIN_PASSWORD} characters`,
+    );
+  }
+  if (password.length > MAX_PASSWORD) {
+    throw new ConfigError(
+      `environment variable SEED_PASSWORD must be at most ${MAX_PASSWORD} characters`,
     );
   }
   return Object.freeze({ username, password, dir: env['SEED_DIR'] || '/seed' });

@@ -86,7 +86,7 @@ export class LoginPage {
             await this.#auth.login(username, password);
           } catch (error) {
             this.#problem.set(asApiProblem(error));
-            this.#model.update((m) => ({ ...m, password: '' }));
+            this.#model.update((model) => ({ ...model, password: '' }));
             return;
           }
           await this.#router.navigateByUrl(this.#returnUrl);

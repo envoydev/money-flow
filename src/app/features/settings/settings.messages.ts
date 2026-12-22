@@ -1,3 +1,4 @@
+import type { CategoryIconKey } from '../../core/icon/icons';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { translations } from '../../core/i18n/i18n';
 
@@ -26,6 +27,7 @@ export const SETTINGS_MESSAGES = translations({
     cellsLink: 'Sheet cells we could not read',
     cellsHint: 'Make a record from a cell, or mark it as not money.',
     openCells: (count: string) => `Open: ${count}`,
+    openCellsFailed: 'The number of cells to settle could not be loaded.',
     backToSettings: 'Back to Settings',
   },
   uk: {
@@ -52,6 +54,7 @@ export const SETTINGS_MESSAGES = translations({
     cellsLink: 'Клітинки, які не вдалося прочитати',
     cellsHint: 'Створіть запис із клітинки або позначте, що це не гроші.',
     openCells: (count: string) => `Відкрито: ${count}`,
+    openCellsFailed: 'Не вдалося завантажити кількість клітинок.',
     backToSettings: 'Назад до налаштувань',
   },
 });
@@ -100,7 +103,7 @@ export const CATEGORIES_MESSAGES = translations({
       gift: 'Gift',
       'mobile-screen': 'Mobile phone',
       dumbbell: 'Dumbbell',
-    } as Readonly<Record<string, string>>,
+    } satisfies Record<CategoryIconKey, string>,
   },
   uk: {
     backToSettings: SETTINGS_MESSAGES.uk.backToSettings,
@@ -145,7 +148,7 @@ export const CATEGORIES_MESSAGES = translations({
       gift: 'Подарунок',
       'mobile-screen': 'Мобільний телефон',
       dumbbell: 'Гантель',
-    } as Readonly<Record<string, string>>,
+    } satisfies Record<CategoryIconKey, string>,
   },
 });
 

@@ -2,13 +2,21 @@ import json
 import subprocess
 import sys
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.sheets import extract, inventory, layouts
+from tools.sheets import extract, inventory
 
 MIN_LENGTH = 4
-SKIPPED_DIRS = {".venv", "__pycache__"}
+PICTURES = {".png", ".ico"}
 ALLOWLIST_FILE = "privacy-allowlist.txt"
+
+
+@dataclass
+class Scan:
+    hits: list[tuple[str, int]] = field(default_factory=list)
+    pictures: int = 0
+    unread: list[str] = field(default_factory=list)
 
 
 def _string_leaves(value):
@@ -22,11 +30,7 @@ def _string_leaves(value):
             yield from _string_leaves(item)
 
 
-def _long_enough(text) -> bool:
-    return isinstance(text, str) and len(text.strip()) >= MIN_LENGTH
-
-
-def private_labels(paths: list[Path], block_labels: Path | None = None) -> set[str]:
+def _private_texts(paths: list[Path], block_labels: Path | None = None) -> set[str]:
     # ASCII values outside labels are the tools' own category and tag vocabulary, found all over tools/.
     labels = set()
     sheet_texts = []
@@ -35,21 +39,24 @@ def private_labels(paths: list[Path], block_labels: Path | None = None) -> set[s
             if not line.strip():
                 continue
             item = json.loads(line)
-            if _long_enough(item.get("label")):
-                labels.add(item["label"].strip())
+            labels.add((item.get("label") or "").strip())
             source = item.get("source") or {}
             file_name = source.get("file")
             file_stem = Path(file_name).stem if isinstance(file_name, str) else None
             sheet_texts += [item.get("category"), source.get("sheet"), file_name, file_stem, *(item.get("tags") or [])]
     if block_labels is not None and block_labels.exists():
         sheet_texts += list(_string_leaves(json.loads(block_labels.read_text(encoding="utf-8"))))
-    labels.update(text.strip() for text in sheet_texts if _long_enough(text) and not text.isascii())
-    return labels
+    labels.update(text.strip() for text in sheet_texts if isinstance(text, str) and not text.isascii())
+    return labels - {""}
 
 
-def tree_files(root: Path) -> list[Path]:
-    return [path for path in sorted(root.rglob("*"))
-            if path.is_file() and not SKIPPED_DIRS.intersection(path.relative_to(root).parts)]
+def private_labels(paths: list[Path], block_labels: Path | None = None) -> set[str]:
+    return {text for text in _private_texts(paths, block_labels) if len(text) >= MIN_LENGTH}
+
+
+def short_texts(paths: list[Path], block_labels: Path | None = None) -> set[str]:
+    """Texts that would match half of the code, so no file is searched for them."""
+    return {text for text in _private_texts(paths, block_labels) if len(text) < MIN_LENGTH}
 
 
 def committable_files(root: Path) -> list[Path]:
@@ -58,39 +65,41 @@ def committable_files(root: Path) -> list[Path]:
     return sorted(root / name for name in listed.split("\0") if name and (root / name).is_file())
 
 
-def _text_files(root: Path, listing):
-    for path in listing(root):
+def scan(labels: set[str], root: Path, files: list[Path], allowlist: set[str]) -> Scan:
+    watched = labels - allowlist
+    found = Scan()
+    for path in files:
+        name = path.relative_to(root).as_posix()
         try:
-            yield path, path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
+            if path.suffix.lower() in PICTURES:
+                found.pictures += 1
+            else:
+                found.unread.append(name)
             continue
-
-
-def find_hits(labels: set[str], roots: list[Path], allowlist: set[str], listing=tree_files) -> list[tuple[str, int]]:
-    watched = [label for label in labels if label not in allowlist]
-    hits = []
-    for root in roots:
-        if not root.exists():
-            continue
-        for path, text in _text_files(root, listing):
-            for number, line in enumerate(text.splitlines(), start=1):
-                if any(label in line for label in watched):
-                    hits.append((path.relative_to(root).as_posix(), number))
-    return hits
+        found.hits += [(name, number) for number, line in enumerate(text.splitlines(), start=1)
+                       if any(label in line for label in watched)]
+    return found
 
 
 def main() -> int:
-    analysis = layouts.ANALYSIS_DIR
-    labels = private_labels([analysis / "records.jsonl", analysis / "balances.jsonl"], analysis / extract.LABELS_FILE)
+    analysis = inventory.ANALYSIS_DIR
+    sources = [analysis / "records.jsonl", analysis / "balances.jsonl"], analysis / extract.LABELS_FILE
+    labels = private_labels(*sources)
     allowlist_path = analysis / ALLOWLIST_FILE
     allowlist = {line.strip() for line in allowlist_path.read_text(encoding="utf-8").splitlines() if line.strip()} if allowlist_path.exists() else set()
-    hits = find_hits(labels, [inventory.PROJECT_ROOT], allowlist, listing=committable_files)
-    for file, count in sorted(Counter(file for file, _ in hits).items()):
-        lines = ", ".join(str(number) for hit_file, number in hits if hit_file == file)
+    root = inventory.PROJECT_ROOT
+    found = scan(labels, root, committable_files(root), allowlist)
+    for file, count in sorted(Counter(file for file, _ in found.hits).items()):
+        lines = ", ".join(str(number) for hit_file, number in found.hits if hit_file == file)
         print(f"  {file}: lines {lines} ({count} hits)")
-    print(f"private labels watched: {len(labels) - len(labels & allowlist)}")
-    print(f"private labels in committable files: {len(hits)}")
-    return 1 if hits else 0
+    for file in found.unread:
+        print(f"  {file}: not text, so not checked")
+    print(f"private labels watched: {len(labels - allowlist)} (too short to watch: {len(short_texts(*sources))})")
+    print(f"files not checked: {len(found.unread)}, and {found.pictures} pictures")
+    print(f"private labels in committable files: {len(found.hits)}")
+    return 1 if found.hits or found.unread else 0
 
 
 if __name__ == "__main__":

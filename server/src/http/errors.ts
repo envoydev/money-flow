@@ -19,6 +19,7 @@ export type Reason =
   | 'year_range'
   | 'name_blank'
   | 'name_too_long'
+  | 'note_too_long'
   | 'category_reserved'
   | 'label_reserved'
   | 'too_many_labels'
@@ -65,8 +66,9 @@ export class AppError extends Error {
     message: string,
     reason: Reason | null,
     params?: ReasonParams,
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'AppError';
     this.statusCode = statusCode;
     this.code = code;

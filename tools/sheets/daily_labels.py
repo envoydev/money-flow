@@ -29,7 +29,6 @@ BLOCK_NAMES = {
 }
 CATEGORY_PREFIXES = ("pot:", "savings:")
 SAVED_MONEY = "Saved money"
-OTHER = "Other"
 RULED_DIRECTIONS = ("spend", "planned")
 # The app hides these labels (server/src/periods/blocks.ts, FLAG_TAGS).
 HIDDEN_LABELS = ("pot", "savings", "not_counted")
@@ -48,6 +47,7 @@ class DailyLabelCount:
     labelled: int
     rest: RestLabelCount = RestLabelCount(ruled=0, general=0)
     from_rule: int = 0
+    unused_answers: int = 0
 
 
 def normalize(text: str | None) -> str | None:
@@ -63,9 +63,9 @@ def answer_key(text: str | None) -> str | None:
 def load_rules(path: Path) -> dict[str, tuple[str, ...]]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     rules = {}
-    for label, patterns in raw.items():
+    for position, (label, patterns) in enumerate(raw.items(), start=1):
         if not isinstance(patterns, list) or not all(isinstance(pattern, str) for pattern in patterns):
-            raise ValueError(f"{RULES_FILE}: the patterns of {label} are not a list of strings")
+            raise ValueError(f"{RULES_FILE}: the patterns of entry {position} are not a list of strings")
         rules[label] = tuple(pattern.strip().casefold() for pattern in patterns
                              if pattern.strip().removeprefix(WORD_START).strip())
     return rules
@@ -124,9 +124,13 @@ def cell_key(source: dict | None) -> str | None:
     return answer_key(f"cell {source['file']} {source['sheet']} {source['range']}")
 
 
+def _record_key(record: dict) -> str | None:
+    return answer_key(record.get("label")) or cell_key(record.get("source"))
+
+
 def record_answer(record: dict, answers: dict[str, tuple[str, ...]]) -> tuple[str, ...] | None:
     """The answer row for the record's text, or for its sheet cell when the text gives no key; None when no row."""
-    key = answer_key(record.get("label")) or cell_key(record.get("source"))
+    key = _record_key(record)
     return answers.get(key) if key else None
 
 
@@ -157,7 +161,7 @@ def _is_visible(label: str) -> bool:
 
 
 def _category_label(record: dict) -> str:
-    category = record["category"] or OTHER
+    category = record["category"]
     name = BLOCK_NAMES.get(category, category)
     for prefix in CATEGORY_PREFIXES:
         name = name.removeprefix(prefix)
@@ -185,6 +189,11 @@ def label_rest(records: list[dict], rules: dict[str, tuple[str, ...]], answers: 
     return RestLabelCount(ruled=ruled, general=general, from_rule=from_rule)
 
 
+def _unused_answers(records: list[dict], answers: dict[str, tuple[str, ...]]) -> int:
+    asked = {key for record in records for key in (_record_key(record), answer_key(record.get("row_label")))}
+    return len(answers.keys() - asked)
+
+
 def apply_files(records: list[dict], analysis_dir: Path) -> DailyLabelCount | None:
     rules_path, answers_path = analysis_dir / RULES_FILE, analysis_dir / ANSWERS_FILE
     if not rules_path.exists() or not answers_path.exists():
@@ -192,7 +201,7 @@ def apply_files(records: list[dict], analysis_dir: Path) -> DailyLabelCount | No
     rules, answers = load_rules(rules_path), load_answers(answers_path)
     count = apply(records, rules, answers)
     rest = label_rest(records, rules, answers)
-    return replace(count, rest=rest, from_rule=count.from_rule + rest.from_rule)
+    return replace(count, rest=rest, from_rule=count.from_rule + rest.from_rule, unused_answers=_unused_answers(records, answers))
 
 
 def summary_line(count: DailyLabelCount | None) -> str:
@@ -200,4 +209,4 @@ def summary_line(count: DailyLabelCount | None) -> str:
         return f"labels: not applied - {RULES_FILE} or {ANSWERS_FILE} is missing"
     return (f"labels: {count.labelled} of {count.records} daily and mandatory records labelled; "
             f"{count.rest.ruled} more by an answer row or a rule, {count.rest.general} with the name of their category; "
-            f"{count.from_rule} from a word rule")
+            f"{count.from_rule} from a word rule; {count.unused_answers} answer rows fit no record")

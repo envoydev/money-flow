@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { AppError } from '../http/errors.ts';
-import { ensureCategories, foldName } from '../names/names.ts';
+import { ensureCategories, findCategory, foldName } from '../names/names.ts';
 import { compareBlocks } from '../periods/blocks.ts';
 
 type Db = pg.Pool | pg.PoolClient;
@@ -148,6 +148,10 @@ export async function budgetForDay(pool: pg.Pool, userId: number, day: string): 
   return { month, period, lines: await budgetLines(pool, userId, month, period) };
 }
 
+function emptyLine(category: string, currency: string): BudgetLine {
+  return { category, currency, plannedMinor: null, spentMinor: 0 };
+}
+
 /** An amount of 0 removes the plan; any other amount sets it. */
 export function setPlan(pool: pg.Pool, userId: number, change: PlanChange): Promise<PlanResult> {
   return inTransaction(pool, async (client) => {
@@ -157,25 +161,29 @@ export function setPlan(pool: pg.Pool, userId: number, change: PlanChange): Prom
     if (currency.rowCount === 0) {
       throw new AppError(400, 'validation_failed', 'Unknown currency.', 'currency_unknown');
     }
-    const ids = await ensureCategories(client, userId, [change.category]);
-    const categoryId = ids.get(foldName(change.category));
-    if (categoryId === undefined) throw new Error('a category just ensured is missing');
-    const written =
-      change.amountMinor === 0
-        ? await client.query<{ id: number }>(
-            `DELETE FROM category_plans
+    const removes = change.amountMinor === 0;
+    const categoryId = removes
+      ? await findCategory(client, userId, change.category)
+      : (await ensureCategories(client, userId, [change.category])).get(foldName(change.category));
+    if (categoryId === undefined) {
+      if (!removes) throw new Error('a category just ensured is missing');
+      return { line: emptyLine(change.category, change.currency), planId: null };
+    }
+    const written = removes
+      ? await client.query<{ id: number }>(
+          `DELETE FROM category_plans
               WHERE user_id = $1 AND period_month = $2::date AND category_id = $3 AND currency = $4
               RETURNING id`,
-            [userId, firstDay(change.month), categoryId, change.currency],
-          )
-        : await client.query<{ id: number }>(
-            `INSERT INTO category_plans (user_id, category_id, period_month, currency, amount_minor)
+          [userId, firstDay(change.month), categoryId, change.currency],
+        )
+      : await client.query<{ id: number }>(
+          `INSERT INTO category_plans (user_id, category_id, period_month, currency, amount_minor)
              VALUES ($1, $3, $2::date, $4, $5)
              ON CONFLICT (user_id, period_month, category_id, currency)
              DO UPDATE SET amount_minor = EXCLUDED.amount_minor, updated_at = now()
              RETURNING id`,
-            [userId, firstDay(change.month), categoryId, change.currency, change.amountMinor],
-          );
+          [userId, firstDay(change.month), categoryId, change.currency, change.amountMinor],
+        );
     const period = await monthPeriod(client, userId, change.month);
     const [line] = await budgetLines(client, userId, change.month, period, {
       categoryId,
@@ -186,12 +194,7 @@ export function setPlan(pool: pg.Pool, userId: number, change: PlanChange): Prom
       [userId, categoryId],
     );
     return {
-      line: line ?? {
-        category: name.rows[0]?.name ?? change.category,
-        currency: change.currency,
-        plannedMinor: null,
-        spentMinor: 0,
-      },
+      line: line ?? emptyLine(name.rows[0]?.name ?? change.category, change.currency),
       planId: written.rows[0]?.id ?? null,
     };
   });

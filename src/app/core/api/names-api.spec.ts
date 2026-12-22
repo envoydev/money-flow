@@ -17,6 +17,13 @@ describe('NamesApi', () => {
 
   afterEach(() => httpMock.verify());
 
+  it('reads the names', async () => {
+    const names = api.names();
+
+    httpMock.expectOne('/api/names').flush({ blocks: ['income'], labels: [] });
+    expect(await names).toEqual({ blocks: ['income'], labels: [] });
+  });
+
   it('creates a category with POST', async () => {
     const created = api.createCategory('ZZ-Car');
 

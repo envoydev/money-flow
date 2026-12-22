@@ -6,6 +6,8 @@ import { PeriodsApi } from '../api/periods-api';
 import { CORE_MESSAGES } from '../core.messages';
 import { localToday } from '../dates';
 import { I18n } from '../i18n/i18n';
+import { lastValue } from '../last-value';
+import { injectReloadOnChange } from '../records-changed';
 import { periodRange, periodTitle, selectedStart } from './period';
 
 export interface PeriodSelection {
@@ -42,10 +44,18 @@ function createSelection(route: ActivatedRoute, enabled: () => boolean): PeriodS
     params: () => (enabled() ? localToday() : undefined),
     loader: ({ params }) => api.periods(params),
   });
-  const loaded = computed(() => (list.hasValue() ? list.value() : undefined));
-  const periods = computed(() => loaded()?.periods ?? []);
+  injectReloadOnChange(list);
+  // No key: a later day's list is the same list, only newer.
+  const loaded = lastValue(list);
+  const periods = computed(() => {
+    const value = loaded();
+    return value ? withCurrent(value) : [];
+  });
   const start = computed(() =>
-    selectedStart({ period: query()?.get('period'), month: query()?.get('month') }, loaded()),
+    selectedStart(
+      { period: query()?.get('period') ?? null, month: query()?.get('month') ?? null },
+      loaded(),
+    ),
   );
   const name = computed(() => {
     const at = start();
@@ -57,4 +67,10 @@ function createSelection(route: ActivatedRoute, enabled: () => boolean): PeriodS
       : periodTitle(at, m);
   });
   return { list, periods, start, name };
+}
+
+/** The server lists the periods that hold something; today's must be there before its first record. */
+function withCurrent({ periods, current }: PeriodList): readonly PeriodSummary[] {
+  if (periods.some((period) => period.start === current.start)) return periods;
+  return [...periods, { ...current, records: 0 }].sort((a, b) => b.start.localeCompare(a.start));
 }

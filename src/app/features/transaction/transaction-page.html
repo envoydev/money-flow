@@ -1,13 +1,13 @@
 <section class="page" aria-labelledby="transaction-title">
   <div class="title">
     <app-back-link [to]="list()" [text]="m().backToList" />
-    <h1 id="transaction-title">{{ m().title }}</h1>
+    <h1 id="transaction-title" tabindex="-1">{{ m().title }}</h1>
   </div>
 
   @if (notFound()) {
     <p role="alert">{{ m().notFound }}</p>
   } @else if (failed()) {
-    <p role="alert">{{ m().loadFailed }}</p>
+    <app-load-failed [text]="m().loadFailed" (retry)="retry()" />
   } @else if (view(); as view) {
     <div class="summary card">
       <p class="amount" [class.deposit]="view.flowKey === 'deposit'">{{ view.amount }}</p>
@@ -147,7 +147,7 @@
           {{ view.record.moveId === null ? core().countInTotalsHint : m().countsBothSides }}
         </p>
       </div>
-      @if (problem(); as text) {
+      @if (error(); as text) {
         <p class="form-error" role="alert">
           <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
         </p>
@@ -161,18 +161,26 @@
 
     <div class="delete">
       @if (confirming()) {
-        <p>{{ view.confirmText }}</p>
+        <p id="transaction-delete-question">{{ view.confirmText }}</p>
         <button
           #confirmButton
+          aria-describedby="transaction-delete-question"
           class="danger"
           matButton="filled"
           type="button"
+          disabledInteractive
           [disabled]="deleting()"
           (click)="confirmDelete()"
         >
           {{ m().confirmDelete }}
         </button>
-        <button matButton type="button" [disabled]="deleting()" (click)="cancelDelete()">
+        <button
+          matButton
+          type="button"
+          disabledInteractive
+          [disabled]="deleting()"
+          (click)="cancelDelete()"
+        >
           {{ m().cancel }}
         </button>
       } @else {

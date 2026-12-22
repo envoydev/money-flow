@@ -1,3 +1,5 @@
+@use '@angular/material' as mat;
+
 :host {
   display: block;
   min-inline-size: 0;
@@ -38,7 +40,7 @@ h2 {
 }
 
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .rows {
@@ -96,7 +98,7 @@ h2 {
 
 .detail {
   font-size: 0.875rem;
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .totals {
@@ -128,13 +130,17 @@ h2 {
 }
 
 .kind {
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .first-account {
   justify-self: start;
-  --mat-button-filled-container-color: var(--color-button);
-  --mat-button-filled-label-text-color: var(--color-on-button);
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--color-button),
+      filled-label-text-color: var(--color-on-button),
+    )
+  );
 }
 
 .payment-row {
@@ -183,25 +189,6 @@ h2 {
 .amount {
   text-align: end;
   font-variant-numeric: tabular-nums;
-}
-
-.failed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--color-danger-text);
-}
-
-.retry {
-  min-block-size: 44px;
-  padding-inline: var(--space-4);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-heading);
-  font: inherit;
-  cursor: pointer;
 }
 
 @media (max-width: 599.98px) {

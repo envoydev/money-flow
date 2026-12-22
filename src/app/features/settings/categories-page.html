@@ -46,6 +46,11 @@
       }
     }
     <p class="icon-status" role="status">{{ iconSaved() }}</p>
+    @if (missedError(); as text) {
+      <p class="missed-error" role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
     @if (picking(); as name) {
       <div class="picker">
         <h3>{{ m().iconsFor(pickingTitle()) }}</h3>
@@ -55,6 +60,7 @@
           cdkListboxOrientation="horizontal"
           class="icons"
           [attr.aria-label]="m().iconsFor(pickingTitle())"
+          [cdkListboxDisabled]="busy()"
           [cdkListboxValue]="pickingKey() ? [pickingKey()] : []"
           (cdkListboxValueChange)="onPick($event.value)"
         >
@@ -64,7 +70,14 @@
             </li>
           }
         </ul>
-        <button class="default-icon" matButton="outlined" type="button" (click)="setIcon(null)">
+        <button
+          class="default-icon"
+          matButton="outlined"
+          type="button"
+          disabledInteractive
+          [disabled]="busy()"
+          (click)="setIcon(null)"
+        >
           {{ m().defaultIcon }}
         </button>
         @if (iconError(); as text) {

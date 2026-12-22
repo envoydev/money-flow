@@ -37,7 +37,6 @@ class FileResult:
     file: str
     status: str
     totals: list = field(default_factory=list)
-    difference: Decimal | None = None
 
 
 @dataclass
@@ -46,8 +45,8 @@ class Reconciliation:
     overlaps: list = field(default_factory=list)
     unmapped: list = field(default_factory=list)
     classified: int = 0
+    without_kind: int = 0
     raw_cells: int = 0
-    duplicate_ids: int = 0
 
 
 def check_ids(records: list) -> None:
@@ -74,22 +73,25 @@ class FileValues:
         self.records = extraction.amount_cells
         self.max_rows = {title: max((coordinate_from_string(c)[1] for c in sheet["cells"]), default=1) for title, sheet in self.sheets.items()}
         self.cache: dict = {}
-        self.cached_excluded: dict = {}
+        self.cached_counts: dict = {}
         self.active: set = set()
         self.excluded = 0
+        self.stored = 0
         self.evaluator = Evaluator(self.value_of, lambda title: self.max_rows.get(title, 1))
 
     def value_of(self, title: str, coordinate: str):
         key = (title, coordinate)
         if key in self.cache:
-            self.excluded += self.cached_excluded[key]
+            excluded, stored = self.cached_counts[key]
+            self.excluded += excluded
+            self.stored += stored
             return self.cache[key]
         cell = self.sheets.get(title, {}).get("cells", {}).get(coordinate)
-        before = self.excluded
+        excluded, stored = self.excluded, self.stored
         value = self._value(title, coordinate, cell)
         if cell is not None and cell["type"] == "f":
             self.cache[key] = value
-            self.cached_excluded[key] = self.excluded - before
+            self.cached_counts[key] = (self.excluded - excluded, self.stored - stored)
         return value
 
     def _value(self, title: str, coordinate: str, cell):
@@ -97,7 +99,7 @@ class FileValues:
             return None
         kind = cell["type"]
         if kind == "f":
-            return self.formula_value(title, coordinate, cell)[0]
+            return self.formula_value(title, coordinate, cell)
         if kind == "s":
             return cell["value"]
         if kind == "b":
@@ -109,19 +111,20 @@ class FileValues:
         self.excluded += 1
         return None
 
-    def formula_value(self, title: str, coordinate: str, cell) -> tuple:
+    def formula_value(self, title: str, coordinate: str, cell):
         key = (title, coordinate)
         if key in self.active:
             raise Unsupported("a circular reference")
         self.active.add(key)
         try:
-            return self.evaluator.evaluate(cell["formula"], title, coordinate), "evaluated"
+            return self.evaluator.evaluate(cell["formula"], title, coordinate)
         except Unsupported:
+            self.stored += 1
             cached = cell.get("cached")
             try:
-                return (round_cached(cached) if cached not in (None, "") else None), "cached"
+                return round_cached(cached) if cached not in (None, "") else None
             except InvalidOperation:
-                return cached, "cached"
+                return cached
         finally:
             self.active.discard(key)
 
@@ -136,7 +139,7 @@ def check_total(values: FileValues, title: str, coordinate: str, cell: dict) -> 
     except InvalidOperation:
         result.reason = "the cached value is an error or text"
         return result
-    values.excluded = 0
+    values.excluded = values.stored = 0
     try:
         expected = values.evaluator.evaluate(cell["formula"], title, coordinate)
     except Unsupported as error:
@@ -148,7 +151,12 @@ def check_total(values: FileValues, title: str, coordinate: str, cell: dict) -> 
         return result
     result.expected = expected.normalize()
     result.difference = (result.rounded - result.expected).normalize()
-    result.status = "pass" if result.difference == 0 else "fail"
+    if result.difference != 0:
+        result.status = "fail"
+    elif values.stored:
+        result.reason = f"equal, but {values.stored} formula(s) under it could not be evaluated, so their stored numbers were used"
+    else:
+        result.status = "pass"
     return result
 
 
@@ -157,8 +165,7 @@ def roll_up(relative: str, totals: list) -> FileResult:
         return FileResult(relative, "no total")
     statuses = {total.status for total in totals}
     status = "fail" if "fail" in statuses else "unverifiable" if "unverifiable" in statuses else "pass"
-    first_fail = next((total.difference for total in totals if total.status == "fail"), None)
-    return FileResult(relative, status, totals, first_fail)
+    return FileResult(relative, status, totals)
 
 
 def _order(coordinate: str) -> tuple[int, int]:
@@ -171,7 +178,7 @@ def reconcile(inventory_dir: Path, sheets_root: Path, extraction: extract.Extrac
     result = Reconciliation()
     files = sorted(extraction.coverage, key=layouts.chronological_key)
     for relative in files:
-        workbook = json.loads((inventory_dir / inventory.WORKBOOKS_DIRNAME / f"{relative.replace('/', '__')}.json").read_text(encoding="utf-8"))
+        workbook = json.loads(inventory.workbook_file(inventory_dir, relative).read_text(encoding="utf-8"))
         raw = xlsx_raw.read_raw_sheets(sheets_root / relative)
         values = FileValues(relative, workbook, extraction)
         totals = []
@@ -185,7 +192,8 @@ def reconcile(inventory_dir: Path, sheets_root: Path, extraction: extract.Extrac
                 if kind == "unknown":
                     result.unmapped.append((relative, title, coordinate, cell["type"]))
                 elif coordinate in raw_cells:
-                    result.classified += 1
+                    result.classified += kind is not None
+                    result.without_kind += kind is None
                 if cell["type"] == "f" and any(name in cell["formula"].upper() for name in TOTAL_FUNCTIONS) and not versions.is_template(relative):
                     totals.append(check_total(values, title, coordinate, cell))
         file_result = roll_up(relative, totals)
@@ -229,8 +237,9 @@ def write_reports(result: Reconciliation, out_dir: Path) -> None:
         "A non-record value inside a total's range is left out, so a total that needs it fails and shows the difference.",
         "",
         f"Files: pass {counts['pass']} / fail {counts['fail']} / unverifiable {counts['unverifiable']} / no total {counts['no total']}.",
-        f"Non-empty cells classified: {result.classified}/{result.raw_cells} (raw XML). Unmapped: {len(result.unmapped)} (unmapped-cells.md).",
-        f"Duplicate record ids: {result.duplicate_ids}. Files with equal record sets: {len(result.overlaps)}"
+        f"Non-empty cells classified: {result.classified}/{result.raw_cells} (raw XML); "
+        f"texts and formulas with no kind: {result.without_kind}. Unmapped: {len(result.unmapped)} (unmapped-cells.md).",
+        f"Files with equal record sets: {len(result.overlaps)}"
         + (" - " + "; ".join(f"{a} = {b}" for a, b in result.overlaps) if result.overlaps else "") + ".",
         "",
         "| File | Status | Totals pass / fail / unverifiable | Failing or unverifiable totals |",
@@ -256,23 +265,23 @@ def write_reports(result: Reconciliation, out_dir: Path) -> None:
 
 
 def main() -> int:
-    layout_data = json.loads((layouts.ANALYSIS_DIR / layouts.LAYOUTS_FILE).read_text(encoding="utf-8"))
+    layout_data = json.loads((inventory.ANALYSIS_DIR / layouts.LAYOUTS_FILE).read_text(encoding="utf-8"))
     groups = {file: group["id"] for group in layout_data["groups"] for file in group["files"]}
-    labels = json.loads((layouts.ANALYSIS_DIR / extract.LABELS_FILE).read_text(encoding="utf-8"))
+    labels = json.loads((inventory.ANALYSIS_DIR / extract.LABELS_FILE).read_text(encoding="utf-8"))
     extraction = extract.extract(inventory.INVENTORY_DIR, groups, labels)
     try:
         result = reconcile(inventory.INVENTORY_DIR, inventory.SHEETS_ROOT, extraction)
     except DuplicateRecordError as error:
         print(f"duplicate ids: {error}")
         return 1
-    write_reports(result, layouts.ANALYSIS_DIR)
+    write_reports(result, inventory.ANALYSIS_DIR)
     counts = Counter(file.status for file in result.files.values())
     print(f"files: pass {counts['pass']} / fail {counts['fail']} / unverifiable {counts['unverifiable']} / no total {counts['no total']}")
     totals = Counter(total.status for file in result.files.values() for total in file.totals)
     print(f"totals: pass {totals['pass']} / fail {totals['fail']} / unverifiable {totals['unverifiable']}")
     print(f"non-empty cells classified: {result.classified}/{result.raw_cells} (raw XML)")
+    print(f"texts and formulas with no kind: {result.without_kind}")
     print(f"unmapped: {len(result.unmapped)}")
-    print(f"duplicate ids: {result.duplicate_ids}")
     print(f"files with equal record sets: {len(result.overlaps)}")
     return 0
 

@@ -17,6 +17,8 @@ import { focusAfterRenderIfLost } from '../focus';
 import { I18n } from '../i18n/i18n';
 import { Icon } from '../icon/icon';
 import { nextIcon, plusIcon, previousIcon } from '../icon/icons';
+import { anyFailed, reloadFailed } from '../load-failed/failed-reads';
+import { LoadFailed } from '../load-failed/load-failed';
 import { periodRange } from '../period/period';
 import { injectPeriodSelection } from '../period/period-selection';
 import { BackLink } from './back-link';
@@ -29,7 +31,7 @@ export interface BackLinkTarget {
 
 @Component({
   selector: 'app-page-header',
-  imports: [BackLink, Icon, MatButtonModule, RouterLink],
+  imports: [BackLink, Icon, LoadFailed, MatButtonModule, RouterLink],
   templateUrl: './page-header.html',
   styleUrl: './page-header.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -63,6 +65,11 @@ export class PageHeader {
     return found ? periodRange(found.start, found.end, this.#core()) : '';
   });
 
+  /** With no start the page itself shows the failed list in place of its content. */
+  protected readonly periodsFailed = computed(
+    () => anyFailed(this.#selection.list) && this.#selection.start() !== undefined,
+  );
+
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const injector = inject(Injector);
@@ -77,6 +84,10 @@ export class PageHeader {
 
   protected press(way: 'previous' | 'next'): void {
     this.#pressed.set({ way, from: this.#selection.start() });
+  }
+
+  protected retryPeriods(): void {
+    reloadFailed(this.#selection.list);
   }
 
   protected openAdd(): void {

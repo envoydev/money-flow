@@ -199,8 +199,9 @@ async function readText(dir: string, name: string, missing: string): Promise<str
 function parseJson(name: string, text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch (error) {
-    throw new ExtractionError(`${name}: not valid JSON`, { cause: error });
+  } catch {
+    // The parser's own message quotes the text around the mistake.
+    throw new ExtractionError(`${name}: not valid JSON`);
   }
 }
 

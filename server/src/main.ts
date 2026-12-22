@@ -4,11 +4,12 @@ import { buildApp } from './app.ts';
 import { type Config, ConfigError, parseConfig } from './config.ts';
 import { migrate } from './db/migrate.ts';
 import { createPool } from './db/pool.ts';
+import { loggedError } from './http/logged-error.ts';
 import { seedFirstUser } from './seed/seed.ts';
 
 export interface Running {
   readonly port: number;
-  stop(): Promise<void>;
+  stop(signal?: NodeJS.Signals): Promise<void>;
 }
 
 export interface StartOptions {
@@ -56,7 +57,8 @@ export async function start(config: Config, opts: StartOptions = {}): Promise<Ru
     app.log.info({ port }, 'listening');
     return {
       port,
-      async stop() {
+      async stop(signal) {
+        app.log.info({ signal }, 'shutdown');
         await app.close();
         await pool.end();
       },
@@ -67,11 +69,9 @@ export async function start(config: Config, opts: StartOptions = {}): Promise<Ru
   }
 }
 
-function logStartFailure(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(
-    `${JSON.stringify({ level: 'error', msg: 'start failed', err: message })}\n`,
-  );
+/** The app's own log may not exist yet, or not any more. */
+function logFailure(msg: string, error: unknown): void {
+  process.stderr.write(`${JSON.stringify({ level: 'error', msg, err: loggedError(error) })}\n`);
 }
 
 async function main(): Promise<void> {
@@ -79,18 +79,17 @@ async function main(): Promise<void> {
   try {
     running = await start(parseConfig(process.env));
   } catch (error) {
-    logStartFailure(error);
+    logFailure('start failed', error);
     process.exitCode = 1;
     return;
   }
   const shutdown = (signal: NodeJS.Signals): void => {
-    process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'shutdown', signal })}\n`);
-    running.stop().then(
+    running.stop(signal).then(
       () => {
         process.exitCode = 0;
       },
       (error: unknown) => {
-        logStartFailure(error);
+        logFailure('shutdown failed', error);
         process.exitCode = 1;
       },
     );

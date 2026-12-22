@@ -11,6 +11,11 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+// The grid above would show a hidden form.
+.fields[hidden] {
+  display: none;
+}
+
 .head {
   display: flex;
   align-items: center;
@@ -160,7 +165,8 @@
     color: var(--color-danger-text);
   }
 
+  // Out of the grid's flow, so it takes no gap, yet stays in the accessibility tree.
   &:empty {
-    display: none;
+    position: absolute;
   }
 }

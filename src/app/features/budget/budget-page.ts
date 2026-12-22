@@ -11,25 +11,30 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatMenuModule } from '@angular/material/menu';
 import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
 import { BudgetApi, type BudgetLine } from '../../core/api/budget-api';
-import { PeriodsApi } from '../../core/api/periods-api';
+import { NamesApi } from '../../core/api/names-api';
 import { ReferenceApi, exponentsOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { categoryIcon, moreIcon, overBudgetIcon } from '../../core/icon/icons';
+import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { pickedIcons } from '../../core/icon/picked-icons';
 import { focusAfterRender, focusAfterRenderIfLost } from '../../core/focus';
 import { formatMoney } from '../../core/money';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { PageHeader } from '../../core/page-header/page-header';
-import { blockTitle, withoutSavings } from '../../core/period/period';
+import { blockTitle, withoutSavings } from '../../core/category-name/category-text';
 import { injectPeriodSelection } from '../../core/period/period-selection';
-import { injectReloadOnChange } from '../../core/records-changed';
+import { resetOnPeriod } from '../../core/period/reset-on-period';
+import { lastValue } from '../../core/last-value';
+import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
 import { BudgetCard } from './budget-card';
 import { PlanForm } from './plan-form';
 import { BUDGET_MESSAGES } from './budget.messages';
@@ -42,59 +47,88 @@ interface CurrencySum {
   readonly over: boolean;
 }
 
-type Notice = { readonly kind: 'copied'; readonly count: number } | { readonly kind: 'nothing' };
+type Notice =
+  | { readonly kind: 'copied'; readonly count: number }
+  /** `nothing`: no earlier month has plans. `all_copied`: this month has them all already. */
+  | { readonly kind: 'nothing' | 'all_copied' };
 
 @Component({
   selector: 'app-budget-page',
-  imports: [BudgetCard, EmptyState, Icon, MatButtonModule, MatMenuModule, PageHeader, PlanForm],
+  imports: [
+    BudgetCard,
+    EmptyState,
+    Icon,
+    LoadFailed,
+    MatButtonModule,
+    MatMenuModule,
+    PageHeader,
+    PlanForm,
+  ],
   templateUrl: './budget-page.html',
   styleUrl: './budget-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BudgetPage {
   readonly #budgetApi = inject(BudgetApi);
-  readonly #periodsApi = inject(PeriodsApi);
+  readonly #namesApi = inject(NamesApi);
   readonly #referenceApi = inject(ReferenceApi);
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   readonly #selection = injectPeriodSelection();
-  private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('addButton');
+  private readonly addButton = viewChild<string, ElementRef<HTMLButtonElement>>('addButton', {
+    read: ElementRef,
+  });
 
   readonly #budget = resource({
     params: () => this.#selection.start(),
     loader: ({ params }) => this.#budgetApi.forDay(params),
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
-  readonly #names = resource({ loader: () => this.#periodsApi.names() });
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
+
+  protected readonly reloadBudget = injectQueuedReload(this.#budget);
+  /** A saved plan can bring a new category with it. */
+  protected readonly reloadPlans = injectQueuedReload(this.#budget, this.#names);
 
   protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
   protected readonly moreIcon = moreIcon;
   protected readonly overBudgetIcon = overBudgetIcon;
-  protected readonly adding = signal(false);
-  protected readonly editingKey = signal<string | null>(null);
+  protected readonly adding = resetOnPeriod(this.#selection.start, false);
+  protected readonly editingKey = resetOnPeriod<string | null>(this.#selection.start, null);
+  private readonly cards = viewChildren(BudgetCard);
+  protected readonly saving = computed(() => this.cards().some((card) => card.saving()));
   protected readonly copying = signal(false);
   /** The row the keyboard goes back to once the reload has drawn it again. */
   #savedKey: string | undefined;
-  readonly #notice = signal<Notice | null>(null);
-  readonly #copyProblem = signal<ApiProblem | undefined>(undefined);
+  readonly #notice = resetOnPeriod<Notice | null>(this.#selection.start, null);
+  readonly #copyProblem = resetOnPeriod<ApiProblem | undefined>(this.#selection.start, undefined);
 
-  readonly #shown = computed(() => (this.#budget.hasValue() ? this.#budget.value() : undefined));
-  protected readonly loaded = computed(() => this.#shown() !== undefined);
-  protected readonly loadFailed = computed(() => this.#budget.error() !== undefined);
+  readonly #shown = lastValue(this.#budget, this.#selection.start);
+  readonly #lastNames = lastValue(this.#names);
+  protected readonly loaded = computed(
+    () => this.#shown() !== undefined && this.#currencies.hasValue(),
+  );
+  protected readonly loadFailed = computed(() => anyFailed(this.#budget, this.#currencies));
+  protected readonly namesFailed = computed(() => anyFailed(this.#names));
+  /** A plan saved without these gets no month, a wrong amount or a wrong category. */
+  protected readonly canAddPlan = computed(
+    () => this.month() !== '' && this.#lastNames() !== undefined && this.#currencies.hasValue(),
+  );
   protected readonly month = computed(() => this.#shown()?.month ?? '');
+  protected readonly periodFailed = computed(
+    () => this.#selection.start() === undefined && this.#selection.list.error() !== undefined,
+  );
 
   protected readonly exponents = computed(() =>
     exponentsOf(this.#currencies.hasValue() ? this.#currencies.value().items : []),
   );
   protected readonly categoryOptions = computed(() =>
-    withoutSavings(this.#names.hasValue() ? this.#names.value().blocks : []),
+    withoutSavings(this.#lastNames()?.blocks ?? []),
   );
 
-  readonly #icons = computed(() =>
-    pickedIcons(this.#names.hasValue() ? this.#names.value() : undefined),
-  );
+  readonly #icons = computed(() => pickedIcons(this.#lastNames()));
 
   readonly #rows = computed(() =>
     (this.#shown()?.lines ?? []).map((line) => ({
@@ -135,7 +169,8 @@ export class BudgetPage {
   protected readonly noticeText = computed(() => {
     const notice = this.#notice();
     if (notice === null) return '';
-    return notice.kind === 'copied' ? this.m().copied(notice.count) : this.m().nothingToCopy;
+    if (notice.kind === 'copied') return this.m().copied(notice.count);
+    return notice.kind === 'nothing' ? this.m().nothingToCopy : this.m().allCopied;
   });
   protected readonly copyError = computed(() => {
     const problem = this.#copyProblem();
@@ -143,13 +178,25 @@ export class BudgetPage {
   });
 
   constructor() {
-    injectReloadOnChange(this.#budget);
+    injectReloadOnChange(this.#budget, this.#names);
     effect(() => {
       if (this.#budget.isLoading() || this.#savedKey === undefined) return;
       const key = this.#savedKey;
       this.#savedKey = undefined;
       untracked(() => this.#focusRow(key, focusAfterRenderIfLost));
     });
+  }
+
+  protected retry(): void {
+    reloadFailed(this.#selection.list, this.#budget, this.#currencies, this.#names);
+  }
+
+  protected retryNames(): void {
+    reloadFailed(this.#names);
+  }
+
+  protected openAdd(): void {
+    if (this.canAddPlan()) this.adding.set(true);
   }
 
   protected toggleEditing(key: string): void {
@@ -161,12 +208,11 @@ export class BudgetPage {
   protected planSaved(key: string): void {
     this.editingKey.set(null);
     this.#savedKey = key;
-    this.#budget.reload();
+    this.reloadBudget();
   }
 
   protected planAdded(): void {
-    this.#budget.reload();
-    this.#names.reload();
+    this.reloadPlans();
     this.closeAdd();
   }
 
@@ -185,15 +231,18 @@ export class BudgetPage {
     try {
       const result = await this.#budgetApi.copyPlans(month);
       if (this.month() !== month) return;
-      if (result.copied === 0) {
-        if (openFormWhenNone) this.adding.set(true);
-        else this.#notice.set({ kind: 'nothing' });
-        return;
-      }
+      // set() stops a load in progress, so that load is started again.
+      const wasLoading = this.#budget.isLoading();
       this.#budget.set(result.budget);
-      this.#notice.set({ kind: 'copied', count: result.copied });
+      if (wasLoading) this.reloadBudget();
+      if (result.copied > 0) this.#notice.set({ kind: 'copied', count: result.copied });
+      else if (result.from !== null) this.#notice.set({ kind: 'all_copied' });
+      else if (openFormWhenNone && this.canAddPlan()) this.adding.set(true);
+      else this.#notice.set({ kind: 'nothing' });
     } catch (error) {
-      if (this.month() === month) this.#copyProblem.set(asApiProblem(error));
+      const problem = asApiProblem(error);
+      if (problem.code === 'network') this.reloadBudget();
+      if (this.month() === month) this.#copyProblem.set(problem);
     } finally {
       this.copying.set(false);
     }

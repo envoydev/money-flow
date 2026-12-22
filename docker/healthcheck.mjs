@@ -2,6 +2,7 @@ import { request } from 'node:https';
 
 const port = process.env.PORT ?? 8443;
 
+// The certificate is not checked: the call never leaves the container.
 const req = request(
   { host: '127.0.0.1', port, path: '/api/health', rejectUnauthorized: false, timeout: 3000 },
   (res) => {

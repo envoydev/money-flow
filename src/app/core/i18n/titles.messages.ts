@@ -4,7 +4,6 @@ export const TITLE_MESSAGES = translations({
   en: {
     login: 'Log in',
     home: 'Home',
-    category: 'Category',
     transactions: 'Transactions',
     add: 'Add a record',
     record: 'Record',
@@ -21,7 +20,6 @@ export const TITLE_MESSAGES = translations({
   uk: {
     login: 'Вхід',
     home: 'Головна',
-    category: 'Категорія',
     transactions: 'Операції',
     add: 'Новий запис',
     record: 'Запис',

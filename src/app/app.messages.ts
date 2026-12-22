@@ -9,7 +9,9 @@ export const APP_MESSAGES = translations({
     signedInAs: 'Signed in as',
     logOut: 'Log out',
     logOutFailed: 'Log out failed - try again',
+    notLoaded: 'This part of the app did not load. Reload the page and try again.',
     loading: 'Loading...',
+    serverUnreachable: 'The server is not available right now.',
     backToTop: 'Back to top',
     nav: {
       home: 'Home',
@@ -30,7 +32,10 @@ export const APP_MESSAGES = translations({
     signedInAs: 'Ви увійшли як',
     logOut: 'Вийти',
     logOutFailed: 'Не вдалося вийти - спробуйте ще раз',
+    notLoaded:
+      'Ця частина застосунку не завантажилася. Перезавантажте сторінку й спробуйте ще раз.',
     loading: 'Завантаження...',
+    serverUnreachable: 'Сервер зараз недоступний.',
     backToTop: 'Догори',
     nav: {
       home: 'Головна',

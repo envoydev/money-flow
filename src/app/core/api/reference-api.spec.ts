@@ -1,8 +1,15 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { aStorage, CURRENCIES } from '../../../testing/api-fixtures';
-import { exponentsOf, ReferenceApi, storageNamesOf } from './reference-api';
+import {
+  exponentsOf,
+  injectCurrencies,
+  injectMoneyNames,
+  ReferenceApi,
+  storageNamesOf,
+} from './reference-api';
 
 describe('ReferenceApi', () => {
   let api: ReferenceApi;
@@ -26,6 +33,30 @@ describe('ReferenceApi', () => {
     httpMock.expectOne('/api/storages').flush({ items: [aStorage({ id: 3, name: 'Vault' })] });
     expect((await currencies).items).toHaveLength(4);
     expect((await storages).items[0]?.name).toBe('Vault');
+  });
+
+  it('loads only the currencies for a page that names no account', async () => {
+    const names = TestBed.runInInjectionContext(() => injectCurrencies());
+    TestBed.tick();
+
+    httpMock.expectOne('/api/currencies').flush({ items: CURRENCIES });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(names.exponents().get('JPY')).toBe(0);
+  });
+
+  it('keeps a failed currency read as an error that a page can show', async () => {
+    const names = TestBed.runInInjectionContext(() => injectMoneyNames());
+    TestBed.tick();
+
+    for (const request of httpMock.match('/api/currencies')) {
+      request.flush(null, { status: 500, statusText: 'Server Error' });
+    }
+    httpMock.expectOne('/api/storages').flush({ items: [] });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(names.currencies.error()).toBeDefined();
+    expect(names.exponents().size).toBe(0);
   });
 });
 

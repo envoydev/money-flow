@@ -16,6 +16,10 @@ describe('categoryIcon', () => {
     },
   );
 
+  it('shows the default for a category named after a built-in property', () => {
+    expect(categoryIcon('constructor')).toBe(faTag);
+  });
+
   it('keeps the icon of a workbook category', () => {
     expect(categoryIcon('daily', 'mug-hot')).toBe(faCartShopping);
   });

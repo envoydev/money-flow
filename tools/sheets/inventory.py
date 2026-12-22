@@ -21,7 +21,8 @@ def private_root(environ) -> Path:
 
 PRIVATE_ROOT = private_root(os.environ)
 SHEETS_ROOT = PRIVATE_ROOT / "sheets"
-INVENTORY_DIR = PRIVATE_ROOT / "analysis" / "inventory"
+ANALYSIS_DIR = PRIVATE_ROOT / "analysis"
+INVENTORY_DIR = ANALYSIS_DIR / "inventory"
 WORKBOOKS_DIRNAME = "workbooks"
 VISIBLE = "visible"
 
@@ -58,8 +59,8 @@ def _json_safe(value):
     return value
 
 
-def _load_workbooks(path: Path):
-    return load_workbook(path, data_only=False), load_workbook(path, data_only=True)
+def _load_workbook(path: Path):
+    return load_workbook(path, data_only=False)
 
 
 def _openpyxl_cells(sheet) -> list:
@@ -74,7 +75,7 @@ def _formula_fields(value) -> dict:
     return {"formula": value, "array_ref": None}
 
 
-def _cell_record(cell, cached_cell, raw_cell, counts: dict) -> dict:
+def _cell_record(cell, raw_cell, counts: dict) -> dict:
     record = {
         "type": cell.data_type,
         "number_format": cell.number_format,
@@ -84,7 +85,6 @@ def _cell_record(cell, cached_cell, raw_cell, counts: dict) -> dict:
         cached_text = raw_cell.value_text if raw_cell else None
         record.update(_formula_fields(cell.value))
         record["cached"] = cached_text if cached_text not in (None, "") else None
-        record["cached_value"] = _json_safe(cached_cell.value)
         counts["formulas"] += 1
         counts["missing_cache"] += record["cached"] is None
         return record
@@ -98,7 +98,7 @@ def _cell_record(cell, cached_cell, raw_cell, counts: dict) -> dict:
     return record
 
 
-def _sheet_record(sheet, cached_sheet, raw_sheet, relative: str, report: InventoryReport, counts: dict) -> dict:
+def _sheet_record(sheet, raw_sheet, relative: str, report: InventoryReport, counts: dict) -> dict:
     cells = _openpyxl_cells(sheet)
     found = {cell.coordinate for cell in cells}
     raw_coordinates = set(raw_sheet.cells)
@@ -117,27 +117,27 @@ def _sheet_record(sheet, cached_sheet, raw_sheet, relative: str, report: Invento
         "hidden_rows": sorted(index for index, dimension in sheet.row_dimensions.items() if dimension.hidden),
         "hidden_columns": sorted(key for key, dimension in sheet.column_dimensions.items() if dimension.hidden),
         "cells": {
-            cell.coordinate: _cell_record(
-                cell, cached_sheet[cell.coordinate], raw_sheet.cells.get(cell.coordinate), counts
-            )
+            cell.coordinate: _cell_record(cell, raw_sheet.cells.get(cell.coordinate), counts)
             for cell in cells
         },
     }
 
 
 def _workbook_record(source: sources.Source, report: InventoryReport, counts: dict) -> dict:
-    formulas, cached = _load_workbooks(source.path)
+    workbook = _load_workbook(source.path)
     raw_sheets = xlsx_raw.read_raw_sheets(source.path)
     return {
         "file": source.relative,
         "sha256": source.sha256,
         "sheets": {
-            sheet.title: _sheet_record(
-                sheet, cached[sheet.title], raw_sheets[sheet.title], source.relative, report, counts
-            )
-            for sheet in formulas.worksheets
+            sheet.title: _sheet_record(sheet, raw_sheets[sheet.title], source.relative, report, counts)
+            for sheet in workbook.worksheets
         },
     }
+
+
+def workbook_file(inventory_dir: Path, relative: str) -> Path:
+    return inventory_dir / WORKBOOKS_DIRNAME / f"{relative.replace('/', '__')}.json"
 
 
 def _write_outputs(report: InventoryReport, found: list[sources.Source], out_dir: Path) -> None:
@@ -145,8 +145,7 @@ def _write_outputs(report: InventoryReport, found: list[sources.Source], out_dir
     shutil.rmtree(workbooks_dir, ignore_errors=True)
     workbooks_dir.mkdir(parents=True)
     for relative, workbook in report.workbooks.items():
-        target = workbooks_dir / (relative.replace("/", "__") + ".json")
-        target.write_text(json.dumps(workbook, ensure_ascii=False, indent=1), encoding="utf-8")
+        workbook_file(out_dir, relative).write_text(json.dumps(workbook, ensure_ascii=False, indent=1), encoding="utf-8")
     manifest = {
         "files": [
             {
@@ -214,7 +213,8 @@ def main() -> int:
     for relative, error_name in report.load_failures:
         print(f"load failed: {relative} - {error_name}", file=sys.stderr)
     for relative, sheet, found, raw in report.incomplete:
-        print(f"cell count differs: {relative} [{sheet}] openpyxl {found} / raw XML {raw}", file=sys.stderr)
+        position = list(report.workbooks[relative]["sheets"]).index(sheet) + 1
+        print(f"cell count differs: {relative} sheet {position} openpyxl {found} / raw XML {raw}", file=sys.stderr)
     _print_summary(report)
     return 1 if failed or report.load_failures else 0
 

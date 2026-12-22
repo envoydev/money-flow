@@ -26,9 +26,7 @@
       <mat-label>{{ m().currency }}</mat-label>
       <select matNativeControl id="new-goal-currency" [formField]="form.currency">
         @for (currency of currencies(); track currency.code) {
-          <option [value]="currency.code" [selected]="currency.code === currencyCode()">
-            {{ currency.code }}
-          </option>
+          <option [value]="currency.code">{{ currency.code }}</option>
         }
       </select>
     </mat-form-field>
@@ -72,7 +70,7 @@
     </div>
   </fieldset>
 
-  @if (problem(); as text) {
+  @if (error(); as text) {
     <p class="form-error" role="alert">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
     </p>

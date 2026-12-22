@@ -33,7 +33,7 @@ class MoneyCheckTests(unittest.TestCase):
         (folder / "balances.jsonl").write_text("", encoding="utf-8")
         output = io.StringIO()
 
-        with mock.patch.object(money_check.layouts, "ANALYSIS_DIR", folder), redirect_stdout(output):
+        with mock.patch.object(money_check.inventory, "ANALYSIS_DIR", folder), redirect_stdout(output):
             exit_code = money_check.main()
 
         self.assertEqual(exit_code, 1)

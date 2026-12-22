@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from tools.sheets.daily_labels import HIDDEN_LABELS, answer_key
@@ -45,14 +46,14 @@ def _cell(record: dict) -> Cell:
     return source["file"], source["sheet"], source["range"]
 
 
-def _list_name(record: dict) -> str | None:
+def _record_pot(record: dict) -> str | None:
     block, _, name = (record["category"] or "").partition(":")
     return plain_name(name) if block == LIST else None
 
 
 def _is_move(record: dict, rules: Rules) -> bool:
     labels = {tag.casefold() for tag in record["tags"]} - set(HIDDEN_LABELS)
-    return (bool(labels) and labels <= rules.move_labels and _list_name(record) not in rules.paying_lists
+    return (bool(labels) and labels <= rules.move_labels and _record_pot(record) not in rules.paying_lists
             and plain_name(record["label"]) not in rules.spending_texts)
 
 
@@ -68,7 +69,7 @@ def apply(records: list[dict], rules: Rules) -> FlowCount:
         if record["direction"] == "transfer" and not amount.startswith("-") and _cell(record) in rules.wrong_sign:
             record["direction"] = "spend"
             purchases += not _is_move(record, rules)
-        if record["direction"] != "spend" or category.startswith(SAVINGS_PREFIX) or float(amount) == 0:
+        if record["direction"] != "spend" or category.startswith(SAVINGS_PREFIX) or Decimal(amount) == 0:
             continue
         if _cell(record) in rules.put_aside_cells or (category in BILL_BLOCKS and plain_name(record["label"]) in rules.put_aside):
             record["direction"] = "transfer"

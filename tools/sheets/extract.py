@@ -11,8 +11,9 @@ from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
 from tools.sheets import daily_labels, inventory, layouts, list_flows, periods, split_items, versions
 
-ANALYSIS_DIR = layouts.ANALYSIS_DIR
+ANALYSIS_DIR = inventory.ANALYSIS_DIR
 LABELS_FILE = "block-labels.json"
+TYPED_NUMBER = re.compile(r"=[-+*/().%\s]*\d[-+*/().%\s\d]*")
 LITERAL_TYPES = {"n", "d", "b", "e"}
 EXCEL_EPOCH = datetime.date(1899, 12, 30)
 TYPE_NAMES = {"n": "a number", "d": "a date", "b": "a boolean", "e": "an error value", "s": "text"}
@@ -25,12 +26,13 @@ class Extraction:
     balances: list = field(default_factory=list)
     unknowns: list = field(default_factory=list)
     coverage: dict = field(default_factory=dict)
-    unclassified: list = field(default_factory=list)
     periods: dict = field(default_factory=dict)
     amount_cells: dict = field(default_factory=dict)
 
 
-class Labels:
+class BlockTexts:
+    """The texts that mark a block, a heading or a total in the sheets, by kind."""
+
     def __init__(self, raw: dict):
         self.sets = {kind: {text.strip() for text in texts} for kind, texts in raw.items() if not kind.startswith("_")}
         self.prefixes = {kind: tuple(texts) for kind, texts in raw.items() if not kind.startswith("_")}
@@ -92,7 +94,7 @@ def shown_decimals(number_format: str):
 
 
 class FileContext:
-    def __init__(self, relative: str, workbook: dict, labels: Labels, extraction: Extraction):
+    def __init__(self, relative: str, workbook: dict, labels: BlockTexts, extraction: Extraction):
         self.relative = relative
         self.labels = labels
         self.extraction = extraction
@@ -107,7 +109,7 @@ class FileContext:
     def classify(self, sheet: Sheet, col: int, row: int, kind: str) -> None:
         key = (sheet.title, f"{get_column_letter(col)}{row}")
         if key in self.classes:
-            raise ValueError(f"{self.relative} {key} classified twice: {self.classes[key]} and {kind}")
+            raise ValueError(f"{self.relative} sheet {sheet.index + 1}, {key[1]} classified twice: {self.classes[key]} and {kind}")
         self.classes[key] = kind
 
     def is_classified(self, sheet: Sheet, col: int, row: int) -> bool:
@@ -211,9 +213,14 @@ class FileContext:
     def sweep(self) -> None:
         for sheet in self.sheets:
             for coordinate, found in sorted(sheet.cells.items(), key=lambda item: _order(item[0])):
-                if found["type"] in LITERAL_TYPES and (sheet.title, coordinate) not in self.classes:
+                if (sheet.title, coordinate) in self.classes:
+                    continue
+                if found["type"] in LITERAL_TYPES:
                     self.classes[(sheet.title, coordinate)] = "unknown"
                     self.unknown(sheet, coordinate, f"{TYPE_NAMES[found['type']]} outside every documented block", "what it records")
+                elif found["type"] == "f" and TYPED_NUMBER.fullmatch(found["formula"]):
+                    self.classes[(sheet.title, coordinate)] = "unknown"
+                    self.unknown(sheet, coordinate, "a number typed as a formula", "what it records, so no record was made")
 
 
 def _order(coordinate: str) -> tuple[int, int]:
@@ -231,24 +238,22 @@ def extract(inventory_dir: Path, groups: dict[str, str], labels: dict) -> Extrac
     from tools.sheets.versions import new_family, old_family
 
     extraction = Extraction()
-    parsed = Labels(labels)
+    parsed = BlockTexts(labels)
     files = sorted(groups, key=layouts.chronological_key)
     sheet_order: dict[tuple[str, str], int] = {}
     for relative in files:
-        workbook = json.loads((inventory_dir / inventory.WORKBOOKS_DIRNAME / f"{relative.replace('/', '__')}.json").read_text(encoding="utf-8"))
+        workbook = json.loads(inventory.workbook_file(inventory_dir, relative).read_text(encoding="utf-8"))
         context = FileContext(relative, workbook, parsed, extraction)
         for sheet in context.sheets:
             sheet_order[(relative, sheet.title)] = sheet.index
         if versions.is_template(relative):
             context.classes = {(s.title, c): "template" for s in context.sheets for c, v in s.cells.items() if v["type"] in LITERAL_TYPES}
         else:
-            family = versions.GROUP_FAMILY[groups[relative]]
+            family = versions.family_of(relative, groups[relative])
             (old_family if family == "old" else new_family).extract_file(context)
             context.sweep()
             extraction.periods[relative] = (context.period_start, context.sheets[0].title)
         extraction.coverage[relative] = context.classes
-        extraction.unclassified.extend((relative, s.title, c) for s in context.sheets for c, v in s.cells.items()
-                                       if v["type"] in LITERAL_TYPES and (s.title, c) not in context.classes)
     _flag_shared_periods(extraction, files)
     file_order = {relative: index for index, relative in enumerate(files)}
     for items in (extraction.records, extraction.balances, extraction.unknowns):
@@ -310,7 +315,6 @@ def _report(extraction: Extraction) -> None:
     print(f"records: {len(extraction.records)}")
     for year, count in sorted(per_year.items()):
         print(f"  {year}: {count}")
-    print(f"records with category: null: {sum(1 for r in extraction.records if r['category'] is None)}")
     digits = defaultdict(int)
     for record in extraction.records:
         fraction = record["amount"].split(".")[1] if "." in record["amount"] else ""
@@ -321,7 +325,6 @@ def _report(extraction: Extraction) -> None:
     print(f"unknowns: {len(extraction.unknowns)} (with a record: {sum(1 for u in extraction.unknowns if 'record_id' in u)})")
     classes = Counter(kind for classes in extraction.coverage.values() for kind in classes.values())
     print(f"literal cells classified: {sum(classes.values())} {dict(classes)}")
-    print(f"literal cells unclassified: {len(extraction.unclassified)}")
 
 
 def main() -> int:
@@ -340,7 +343,7 @@ def main() -> int:
     print(periods.summary_line(moved))
     print(daily_labels.summary_line(labelled))
     print(list_flows.summary_line(flows))
-    return 1 if extraction.unclassified else 0
+    return 0
 
 
 if __name__ == "__main__":

@@ -67,7 +67,7 @@ const SHEET_ICONS: Readonly<Record<string, IconDefinition>> = {
 };
 
 /** The icons a user can pick for a category; the server stores the key. */
-export const CATEGORY_ICONS: Readonly<Record<string, IconDefinition>> = {
+export const CATEGORY_ICONS = {
   'cart-shopping': faCartShopping,
   utensils: faUtensils,
   'mug-hot': faMugHot,
@@ -88,14 +88,20 @@ export const CATEGORY_ICONS: Readonly<Record<string, IconDefinition>> = {
   gift: faGift,
   'mobile-screen': faMobileScreen,
   dumbbell: faDumbbell,
-};
+} as const satisfies Record<string, IconDefinition>;
+
+export type CategoryIconKey = keyof typeof CATEGORY_ICONS;
+
+export function isCategoryIcon(key: string): key is CategoryIconKey {
+  return Object.hasOwn(CATEGORY_ICONS, key);
+}
 
 /** The icon of a category's kind, as the server's blockKind sorts them. */
 export function categoryIcon(name: string | null, picked?: string | null): IconDefinition {
   if (name === null) return faCircleQuestion;
-  const sheet = SHEET_ICONS[name];
+  const sheet = Object.hasOwn(SHEET_ICONS, name) ? SHEET_ICONS[name] : undefined;
   if (sheet) return sheet;
-  if (picked && Object.hasOwn(CATEGORY_ICONS, picked)) return CATEGORY_ICONS[picked] ?? faTag;
+  if (picked && isCategoryIcon(picked)) return CATEGORY_ICONS[picked];
   if (name === 'pot' || name.startsWith('pot:')) return faPiggyBank;
   if (name.startsWith('savings:')) return faVault;
   return faTag;

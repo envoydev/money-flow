@@ -53,8 +53,12 @@ export class BudgetCard {
   readonly exponent = input.required<number>();
   readonly month = input.required<string>();
   readonly editing = input.required<boolean>();
+  /** A save runs on the page, so no row may open or close an editor. */
+  readonly locked = input.required<boolean>();
   readonly toggled = output();
   readonly saved = output();
+  /** The answer was lost, so the page may be out of date. */
+  readonly reloadRequested = output();
 
   readonly #api = inject(BudgetApi);
   readonly #i18n = inject(I18n);
@@ -62,7 +66,6 @@ export class BudgetCard {
 
   protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
   protected readonly overBudgetIcon = overBudgetIcon;
-  protected readonly hasPlan = computed(() => this.line().plannedMinor !== null);
   protected readonly canPlan = computed(() => this.line().category !== null);
   protected readonly percent = computed(() => {
     const { plannedMinor, spentMinor } = this.line();
@@ -93,9 +96,10 @@ export class BudgetCard {
     const planned = this.line().plannedMinor;
     return planned === null ? '' : formatMinor(planned, this.exponent());
   });
-  readonly #model = linkedSignal<string, PlanDraft>({
-    source: this.#plannedInput,
-    computation: (amount) => ({ amount }),
+  /** Opening or closing the editor drops the typed text. */
+  readonly #model = linkedSignal<readonly [boolean, string], PlanDraft>({
+    source: () => [this.editing(), this.#plannedInput()],
+    computation: ([, amount]) => ({ amount }),
   });
   protected readonly form = form(this.#model, (path) => {
     validate(path.amount, ({ value }) => {
@@ -118,6 +122,8 @@ export class BudgetCard {
     return problem === undefined ? '' : problemMessage(problem, this.#core());
   });
 
+  readonly saving = computed(() => this.form().submitting());
+
   protected onSubmit(event: Event): void {
     event.preventDefault();
     if (this.form().submitting()) return;
@@ -133,7 +139,9 @@ export class BudgetCard {
           // A save that lands after the month changed belongs to a page no longer shown.
           if (this.month() === month) this.saved.emit();
         } catch (error) {
-          if (this.month() === month) this.#problem.set(asApiProblem(error));
+          const problem = asApiProblem(error);
+          if (problem.code === 'network') this.reloadRequested.emit();
+          if (this.month() === month) this.#problem.set(problem);
         }
         return undefined;
       },

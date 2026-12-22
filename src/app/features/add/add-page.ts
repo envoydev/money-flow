@@ -1,8 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AddRequest } from '../../core/add-opener';
 import { AddForm } from './add-form';
+import { DiscardAsk } from './discard-ask';
 
 const CELLS_URL = '/settings/cells';
 
@@ -13,8 +22,23 @@ function positiveId(raw: string | null | undefined): number | undefined {
 /** The `/add` address: the same form as the dialog, filled from the query (`tab`, `category`, `account`, `cell`, `period`). */
 @Component({
   selector: 'app-add-page',
-  imports: [AddForm],
-  template: `<app-add-form class="card" [request]="request()" (saved)="done()" (left)="leave()" />`,
+  imports: [AddForm, DiscardAsk],
+  template: `
+    <app-add-form
+      class="card"
+      [request]="request()"
+      (saved)="done()"
+      (left)="leave()"
+      (submit)="confirming.set(false)"
+    />
+    @if (confirming()) {
+      <app-discard-ask
+        [form]="formElement().nativeElement"
+        (keep)="confirming.set(false)"
+        (discard)="close()"
+      />
+    }
+  `,
   styles: `
     :host {
       display: block;
@@ -26,6 +50,10 @@ function positiveId(raw: string | null | undefined): number | undefined {
 export class AddPage {
   readonly #router = inject(Router);
   readonly #query = toSignal(inject(ActivatedRoute).queryParamMap);
+  private readonly addForm = viewChild.required(AddForm);
+  private readonly discardAsk = viewChild(DiscardAsk);
+  protected readonly formElement = viewChild.required(AddForm, { read: ElementRef<HTMLElement> });
+  protected readonly confirming = signal(false);
 
   protected readonly request = computed<AddRequest>(() => {
     const query = this.#query();
@@ -48,6 +76,15 @@ export class AddPage {
   }
 
   protected leave(): void {
+    if (!this.addForm().dirty()) {
+      this.close();
+      return;
+    }
+    this.discardAsk()?.askAgain();
+    this.confirming.set(true);
+  }
+
+  protected close(): void {
     void this.#router.navigateByUrl('/');
   }
 }

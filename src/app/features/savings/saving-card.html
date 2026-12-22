@@ -66,6 +66,8 @@
       class="goal"
       matButton
       type="button"
+      disabledInteractive
+      [disabled]="goalLocked()"
       [attr.aria-label]="
         saving.goal ? m().changeGoalFor(saving.title) : m().setGoalFor(saving.title)
       "
@@ -78,7 +80,7 @@
         matButton
         type="button"
         disabledInteractive
-        [disabled]="busy()"
+        [disabled]="busy() || goalLocked()"
         [attr.aria-label]="m().removeGoalOf(saving.title)"
         (click)="removeGoal.emit()"
       >

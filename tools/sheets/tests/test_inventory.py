@@ -1,5 +1,7 @@
+import io
 import shutil
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -44,6 +46,7 @@ class InventoryTests(unittest.TestCase):
         cell = self.cell(report, "2020/01.xlsx", "ZZ-main", "A3")
         self.assertEqual(cell["formula"], "=SUM(A2:B2)")
         self.assertEqual(cell["cached"], "5")
+        self.assertNotIn("cached_value", cell)
 
     def test_keeps_the_stored_number_text_beside_the_float(self):
         fixtures.build_feature_workbook(self.sheets / "2020" / "01.xlsx")
@@ -65,16 +68,29 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaises(inventory.IncompleteInventoryError):
                 self.run_inventory()
 
+    def test_names_a_sheet_with_missing_cells_by_its_position(self):
+        fixtures.build_feature_workbook(self.sheets / "2020" / "01.xlsx")
+        real = inventory._openpyxl_cells
+        errors = io.StringIO()
+
+        with mock.patch.object(inventory, "_openpyxl_cells", side_effect=lambda sheet: real(sheet)[1:]), \
+                mock.patch.multiple(inventory, SHEETS_ROOT=self.sheets, INVENTORY_DIR=self.out), \
+                redirect_stdout(io.StringIO()), redirect_stderr(errors):
+            self.assertEqual(inventory.main(), 1)
+
+        self.assertIn("cell count differs: 2020/01.xlsx sheet 1", errors.getvalue())
+        self.assertNotIn("ZZ-main", errors.getvalue())
+
     def test_fails_when_a_source_file_changes_during_the_run(self):
         target = fixtures.build_value_workbook(self.sheets / "2020" / "01.xlsx")
-        real = inventory._load_workbooks
+        real = inventory._load_workbook
 
         def load_then_touch(path):
             loaded = real(path)
             fixtures.build_value_workbook(target, value=2.5)
             return loaded
 
-        with mock.patch.object(inventory, "_load_workbooks", side_effect=load_then_touch):
+        with mock.patch.object(inventory, "_load_workbook", side_effect=load_then_touch):
             with self.assertRaises(inventory.SourceChangedError):
                 self.run_inventory()
 

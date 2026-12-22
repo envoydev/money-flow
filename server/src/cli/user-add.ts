@@ -1,6 +1,7 @@
 import type pg from 'pg';
-import { MIN_PASSWORD, USERNAME, normalizeUsername } from '../auth/credentials.ts';
+import { MAX_PASSWORD, MIN_PASSWORD, USERNAME, normalizeUsername } from '../auth/credentials.ts';
 import { hashPassword } from '../auth/password.ts';
+import { errorLabel } from '../http/logged-error.ts';
 
 export interface UserAddDeps {
   readonly pool: pg.Pool;
@@ -30,6 +31,10 @@ export async function runUserAdd(argv: readonly string[], deps: UserAddDeps): Pr
   const again = await deps.prompt('Password again: ');
   if (password.length < MIN_PASSWORD) {
     deps.err(`password must be at least ${MIN_PASSWORD} characters`);
+    return 1;
+  }
+  if (password.length > MAX_PASSWORD) {
+    deps.err(`password must be at most ${MAX_PASSWORD} characters`);
     return 1;
   }
   if (password !== again) {
@@ -91,7 +96,7 @@ async function main(): Promise<void> {
   const { parsePgConfig } = await import('../config.ts');
   const { createPool } = await import('../db/pool.ts');
   const pool = createPool(parsePgConfig(process.env), {
-    error: (_obj, msg) => process.stderr.write(`${msg}\n`),
+    error: ({ err }, msg) => process.stderr.write(`${msg}: ${errorLabel(err)}\n`),
   });
   try {
     process.exitCode = await runUserAdd(process.argv.slice(2), {

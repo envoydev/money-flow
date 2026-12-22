@@ -2,8 +2,9 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { isRealDay, MAX_AMOUNT, parseName, pgErrorOf } from '../http/validation.ts';
+import { isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
 import { addCategory } from '../names/names.ts';
+import { MAX_NAME, parseName } from '../names/parse-name.ts';
 import { type GoalKey, listSavings, removeGoal, setGoal } from './repository.ts';
 
 export interface SavingsPluginOptions {
@@ -16,6 +17,8 @@ interface GoalBody extends GoalKey {
 }
 
 const FOREIGN_KEY_VIOLATION = '23503';
+const SAVINGS_PREFIX = 'savings:';
+const MAX_SAVING_NAME = MAX_NAME - SAVINGS_PREFIX.length;
 const DAY = { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' } as const;
 const CURRENCY = { type: 'string', pattern: '^[A-Z]{3}$' } as const;
 const NAME = { type: 'string', maxLength: 200 } as const;
@@ -83,8 +86,8 @@ export const savingsPlugin = fp<SavingsPluginOptions>(
       { schema: createSchema, onRequest: app.requireAuth },
       async (request, reply) => {
         const { user } = authOf(request);
-        const name = parseName(request.body.name, 'category');
-        const added = await addCategory(pool, user.id, `savings:${name}`);
+        const name = parseName(request.body.name, 'category', MAX_SAVING_NAME);
+        const added = await addCategory(pool, user.id, `${SAVINGS_PREFIX}${name}`);
         if (added.created) {
           request.log.info({ userId: user.id, categoryId: added.id }, 'saving created');
         }
@@ -108,7 +111,14 @@ export const savingsPlugin = fp<SavingsPluginOptions>(
           { targetMinor, dueOn },
         ).catch((error: unknown) => {
           if (pgErrorOf(error)?.code !== FOREIGN_KEY_VIOLATION) throw error;
-          throw new AppError(400, 'validation_failed', 'Unknown currency.', 'currency_unknown');
+          throw new AppError(
+            400,
+            'validation_failed',
+            'Unknown currency.',
+            'currency_unknown',
+            undefined,
+            error,
+          );
         });
         if (result.kind === 'missing') {
           throw new AppError(404, 'not_found', 'No such category.', 'category_missing');

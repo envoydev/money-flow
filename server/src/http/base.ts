@@ -7,6 +7,8 @@ import Fastify, {
   type RouteHandlerMethod,
 } from 'fastify';
 import { AppError, envelope, mapStatus } from './errors.ts';
+import { loggedError } from './logged-error.ts';
+import { pgErrorOf } from './validation.ts';
 
 export interface BaseAppOptions {
   readonly notFound?: RouteHandlerMethod;
@@ -47,6 +49,16 @@ function loggedRequest(request: FastifyRequest) {
   };
 }
 
+function holdsNul(value: unknown): boolean {
+  const open: unknown[] = [value];
+  while (open.length > 0) {
+    const next = open.pop();
+    if (typeof next === 'string' && next.includes('\0')) return true;
+    if (typeof next === 'object' && next !== null) open.push(...Object.values(next));
+  }
+  return false;
+}
+
 export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
   const logger: Exclude<FastifyServerOptions['logger'], undefined> =
     opts.logger === undefined || opts.logger === false
@@ -54,7 +66,7 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
       : {
           ...(typeof opts.logger === 'object' ? opts.logger : {}),
           redact: REDACT,
-          serializers: { req: loggedRequest },
+          serializers: { req: loggedRequest, err: loggedError },
         };
   const app = Fastify({
     logger,
@@ -67,6 +79,17 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
 
   app.removeContentTypeParser('text/plain');
 
+  app.addHook('preValidation', async (request) => {
+    if (holdsNul(request.body) || holdsNul(request.query)) {
+      throw new AppError(
+        400,
+        'validation_failed',
+        'A text must not hold a NUL character.',
+        'request_invalid',
+      );
+    }
+  });
+
   app.addHook('onSend', async (_request, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
@@ -76,6 +99,15 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
 
   app.setErrorHandler(async (error, request, reply) => {
     if (error instanceof AppError) {
+      const constraint = pgErrorOf(error.cause)?.constraint;
+      request.log.info(
+        {
+          code: error.code,
+          reason: error.reason,
+          ...(constraint === undefined ? {} : { constraint }),
+        },
+        'request refused',
+      );
       return reply
         .code(error.statusCode)
         .send(envelope(error.code, error.message, error.reason, error.params));
@@ -87,6 +119,7 @@ export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
     const mapped = status === undefined ? undefined : mapStatus(status);
     if (status !== undefined && mapped) {
       const reason = isSchemaRefusal(error) ? 'request_invalid' : null;
+      request.log.info({ code: mapped.code, reason }, 'request refused');
       return reply.code(status).send(envelope(mapped.code, mapped.message, reason));
     }
     request.log.error({ err: error }, 'request failed');

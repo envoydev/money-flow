@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,8 +8,9 @@ import type { PeriodList } from './core/api/api-types';
 import { CURRENCIES, aPeriod } from '../testing/api-fixtures';
 import { expectNoEnglish } from '../testing/no-english';
 import { AddOpener } from './core/add-opener';
+import { Session } from './core/auth/session';
 import { I18n } from './core/i18n/i18n';
-import { App } from './app';
+import { ADD_DIALOG, App } from './app';
 import { appConfig } from './app.config';
 
 const ME_URL = '/api/auth/me';
@@ -33,6 +35,7 @@ const HOME_BUDGET = {
 describe('App', () => {
   let fixture: ComponentFixture<App>;
   let http: HttpTestingController;
+  const reportError = vi.fn<(error: unknown) => void>();
 
   const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
 
@@ -99,7 +102,12 @@ describe('App', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [...appConfig.providers, provideHttpClientTesting()],
+      providers: [
+        ...appConfig.providers,
+        provideHttpClientTesting(),
+        // Several specs fail a chunk on purpose, which must not reach the console.
+        { provide: ErrorHandler, useValue: { handleError: reportError } },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(App);
@@ -110,6 +118,7 @@ describe('App', () => {
     document.cookie = 'XSRF-TOKEN=; path=/; max-age=0';
     root().remove();
     vi.restoreAllMocks();
+    reportError.mockReset();
     http.verify();
   });
 
@@ -474,5 +483,300 @@ describe('App', () => {
     );
     expect(router.url).toBe(urlBefore);
     expect(root().textContent).toContain('Ada Lovelace');
+  });
+
+  async function failLogOut(): Promise<void> {
+    buttonNamed('Log out').click();
+    (await vi.waitFor(() => http.expectOne('/api/auth/logout'))).flush(
+      { error: { code: 'internal', message: 'x' } },
+      { status: 500, statusText: 'Server Error' },
+    );
+    await settle();
+    fixture.detectChanges();
+  }
+
+  const alert = () => root().querySelector('[role="alert"]');
+
+  it('drops the Log out failed alert when the address changes', async () => {
+    const router = await openSignedIn('/');
+    await failLogOut();
+    expect(alert()).not.toBeNull();
+
+    await openStorages(router);
+
+    expect(alert()).toBeNull();
+  });
+
+  it('drops the Log out failed alert when the signed-in user changes', async () => {
+    await openSignedIn('/');
+    await failLogOut();
+    expect(alert()).not.toBeNull();
+
+    TestBed.inject(Session).signOut();
+    fixture.detectChanges();
+
+    expect(alert()).toBeNull();
+  });
+
+  it('says that the Add form did not load, and tries again on the next press', async () => {
+    const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+    root().remove();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        ...appConfig.providers,
+        provideHttpClientTesting(),
+        { provide: ADD_DIALOG, useValue: load },
+        { provide: ErrorHandler, useValue: { handleError: reportError } },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(App);
+    document.body.appendChild(root());
+    await openSignedIn('/');
+    const opener = TestBed.inject(AddOpener);
+
+    opener.open();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alert()?.textContent.trim()).toBe(
+        'This part of the app did not load. Reload the page and try again.',
+      );
+    });
+    expect(opener.request()).toBeNull();
+    expect(reportError).toHaveBeenCalledWith(new TypeError('Failed to fetch'));
+
+    TestBed.inject(I18n).setLang('uk');
+    fixture.detectChanges();
+    expect(alert()?.textContent.trim()).toBe(
+      'Ця частина застосунку не завантажилася. Перезавантажте сторінку й спробуйте ще раз.',
+    );
+    expectNoEnglish(alert() as HTMLElement);
+    TestBed.inject(I18n).setLang('en');
+
+    opener.open();
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  });
+
+  it('closes the side menu when the Add form does not load, so the alert shows', async () => {
+    root().remove();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        ...appConfig.providers,
+        provideHttpClientTesting(),
+        { provide: ADD_DIALOG, useValue: () => Promise.reject(new TypeError('Failed to fetch')) },
+        { provide: ErrorHandler, useValue: { handleError: reportError } },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(App);
+    document.body.appendChild(root());
+    await openSignedIn('/');
+    buttonNamed('Menu').click();
+    await settle();
+
+    TestBed.inject(AddOpener).open();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alert()).not.toBeNull();
+    });
+    expect(root().querySelector('.sidebar')?.classList).not.toContain('open');
+  });
+
+  async function openUnanswered(url: string): Promise<Router> {
+    const router = TestBed.inject(Router);
+    void router.navigateByUrl(url);
+    (await vi.waitFor(() => http.expectOne(ME_URL))).error(new ProgressEvent('error'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alert()).not.toBeNull();
+    });
+    return router;
+  }
+
+  it('says that the server did not answer and opens the address asked for after Try again', async () => {
+    const router = await openUnanswered('/accounts');
+    expect(alert()?.textContent).toContain('The server is not available right now.');
+    expect(root().querySelector('[role="status"]')).toBeNull();
+
+    buttonNamed('Try again').click();
+    fixture.detectChanges();
+    expect(alert()).toBeNull();
+    http.expectOne(ME_URL).flush({ user: USER });
+    await flushPageLoads({
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [] },
+    });
+    await settle();
+
+    expect(router.url).toBe('/accounts');
+  });
+
+  it('moves focus to the heading of the page that a successful Try again opens', async () => {
+    await openUnanswered('/accounts');
+
+    const retry = buttonNamed('Try again');
+    retry.focus();
+    retry.click();
+    fixture.detectChanges();
+    http.expectOne(ME_URL).flush({ user: USER });
+    await flushPageLoads({
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [] },
+    });
+    await settle();
+    fixture.detectChanges();
+
+    expect(root().querySelector('.app-title')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
+  it('leaves focus where it is at the first load', async () => {
+    await openSignedIn('/');
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('says in Ukrainian that the server did not answer', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    try {
+      await openUnanswered('/accounts');
+      expect(alert()?.textContent).toContain('Сервер зараз недоступний.');
+      expectNoEnglish(root());
+    } finally {
+      TestBed.inject(I18n).setLang('en');
+    }
+  });
+
+  const dead = () => Promise.reject(new TypeError('Failed to fetch'));
+  const PAGE_TEXT = 'This part of the app did not load. Reload the page and try again.';
+
+  function addRoutes(router: Router): void {
+    router.resetConfig([
+      { path: 'zz-dead', loadComponent: dead },
+      { path: 'zz-refused', canActivate: [() => false], loadComponent: dead },
+      ...router.config,
+    ]);
+  }
+
+  it('says that a page did not load, closes the menu, and drops it at the next page', async () => {
+    const router = await openSignedIn('/');
+    addRoutes(router);
+    buttonNamed('Menu').click();
+    fixture.detectChanges();
+
+    await router.navigateByUrl('/zz-dead').catch(() => undefined);
+    fixture.detectChanges();
+
+    expect(alert()?.textContent.trim()).toBe(PAGE_TEXT);
+    expect(reportError).toHaveBeenCalledWith(new TypeError('Failed to fetch'));
+    expect(root().querySelector('.sidebar')?.classList).not.toContain('open');
+
+    await openStorages(router);
+    expect(alert()).toBeNull();
+  });
+
+  it('shows no alert when a guard refuses a page', async () => {
+    const router = await openSignedIn('/');
+    addRoutes(router);
+
+    await router.navigateByUrl('/zz-refused');
+    fixture.detectChanges();
+
+    expect(alert()).toBeNull();
+  });
+
+  it('keeps the focus on the page after Try again while the server is still down', async () => {
+    await openUnanswered('/accounts');
+
+    const retry = buttonNamed('Try again');
+    retry.focus();
+    retry.click();
+    fixture.detectChanges();
+    http.expectOne(ME_URL).error(new ProgressEvent('error'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(alert()).not.toBeNull();
+    });
+
+    await vi.waitFor(() => expect(document.activeElement?.tagName).toBe('H1'));
+  });
+
+  /** The text on the screen: what a hidden part holds is left out. */
+  function shownText(): string {
+    const copy = root().cloneNode(true) as HTMLElement;
+    for (const hidden of Array.from(copy.querySelectorAll('[hidden]'))) hidden.remove();
+    return copy.textContent;
+  }
+
+  async function openAccountsWithNoLoginPage(): Promise<void> {
+    const router = await openSignedIn('/');
+    await openStorages(router);
+    router.resetConfig([{ path: 'login', loadComponent: dead }, ...router.config]);
+    expect(shownText()).toContain('Accounts');
+  }
+
+  async function expectPageCovered(): Promise<void> {
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(shownText()).toContain(PAGE_TEXT);
+      expect(shownText()).not.toContain('Accounts');
+      expect(shownText()).toContain('MoneyFlow');
+      expect(document.activeElement).toBe(heading());
+      expect(heading()?.textContent).toBe('MoneyFlow');
+    });
+  }
+
+  it('hides the page after a log out when the login page cannot load, until a new sign-in', async () => {
+    await openAccountsWithNoLoginPage();
+
+    buttonNamed('Log out').click();
+    (await vi.waitFor(() => http.expectOne('/api/auth/logout'))).error(new ProgressEvent('error'));
+
+    await expectPageCovered();
+    TestBed.inject(Session).signIn(USER);
+    fixture.detectChanges();
+    expect(shownText()).toContain('Accounts');
+    expect(root().querySelector('.app-title')).toBeNull();
+  });
+
+  it('hides the page when the session ends and the login page cannot load', async () => {
+    await openAccountsWithNoLoginPage();
+
+    TestBed.inject(HttpClient)
+      .get('/api/zz-ended')
+      .subscribe({ error: () => undefined });
+    http
+      .expectOne('/api/zz-ended')
+      .flush(
+        { error: { code: 'unauthenticated', message: 'No session.' } },
+        { status: 401, statusText: 'Unauthorized' },
+      );
+
+    await expectPageCovered();
+  });
+
+  it('answers a navigation to a page that does not load with false, not a rejection', async () => {
+    const router = await openSignedIn('/');
+    addRoutes(router);
+
+    await expect(router.navigateByUrl('/zz-dead')).resolves.toBe(false);
+  });
+
+  it('closes the side menu when the log out fails, with the focus back on Menu', async () => {
+    await openSignedIn('/');
+    // jsdom is 1024px wide, where the phone bar is not drawn and cannot take focus.
+    buttonNamed('Menu').closest('nav')?.style.setProperty('display', 'grid');
+    buttonNamed('Menu').click();
+    await settle();
+    // The open menu takes the focus first, as it does before a user can press Log out.
+    await vi.waitFor(() => expect(document.activeElement?.closest('.sidebar')).not.toBeNull());
+
+    await failLogOut();
+
+    expect(root().querySelector('.sidebar')?.classList).not.toContain('open');
+    expect(document.activeElement).toBe(buttonNamed('Menu'));
   });
 });

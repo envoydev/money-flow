@@ -15,6 +15,7 @@ import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { categoryIcon } from '../../core/icon/icons';
 import { NO_PICKED_ICONS, type PickedIcons } from '../../core/icon/picked-icons';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { ProgressRow } from '../../core/progress/progress-row';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { money, percentOf } from './home-sums';
@@ -24,14 +25,14 @@ const ROWS = 6;
 
 @Component({
   selector: 'app-spending-card',
-  imports: [CategoryName, EmptyState, Icon, ProgressRow, RouterLink],
+  imports: [CategoryName, EmptyState, Icon, ProgressRow, LoadFailed, RouterLink],
   templateUrl: './spending-card.html',
   styleUrl: './home-card.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SpendingCard {
   readonly start = input.required<string>();
-  /** The main currency; the card shows nothing in another one. */
+  /** The main currency; with no spending in it, the card shows another one. */
   readonly currency = input<string>();
   readonly exponents = input.required<ReadonlyMap<string, number>>();
   readonly icons = input<PickedIcons>(NO_PICKED_ICONS);
@@ -45,10 +46,15 @@ export class SpendingCard {
   });
 
   protected readonly rows = computed(() => {
-    const currency = this.currency();
-    if (!this.blocks.hasValue() || currency === undefined) return [];
-    const spent = this.blocks
-      .value()
+    if (!this.blocks.hasValue()) return [];
+    const blocks = this.blocks.value();
+    const spending = blocks.flatMap((block) => block.totals).filter((total) => total.spend > 0);
+    const main = this.currency();
+    const currency = spending.some((total) => total.currency === main)
+      ? main
+      : spending[0]?.currency;
+    if (currency === undefined) return [];
+    const spent = blocks
       .map((block) => ({
         name: block.name,
         minor: block.totals.find((total) => total.currency === currency)?.spend ?? 0,

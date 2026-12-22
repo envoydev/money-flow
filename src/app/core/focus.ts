@@ -15,16 +15,21 @@ export function focusAfterRender(
   afterNextRender(() => focusFirst(host, selectors), { injector });
 }
 
-/** The same, unless the user already put the focus on something else. */
+/**
+ * The same, unless the user already put the focus on something else. A host that only the render
+ * can name comes as a function.
+ */
 export function focusAfterRenderIfLost(
-  host: HTMLElement,
+  host: HTMLElement | (() => HTMLElement | null | undefined),
   injector: Injector,
   ...selectors: readonly string[]
 ): void {
   afterNextRender(
     () => {
       const active = document.activeElement;
-      if (active === null || active === document.body) focusFirst(host, selectors);
+      if (active !== null && active !== document.body) return;
+      const within = typeof host === 'function' ? host() : host;
+      if (within) focusFirst(within, selectors);
     },
     { injector },
   );

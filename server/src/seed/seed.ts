@@ -1,7 +1,14 @@
 import type pg from 'pg';
 import { hashPassword } from '../auth/password.ts';
 import type { SeedConfig } from '../config.ts';
-import { compareImport, readExponents, readImported } from '../sheets-import/check.ts';
+import { rollback } from '../db/transaction.ts';
+import {
+  type CheckReport,
+  compareImport,
+  type Difference,
+  readExponents,
+  readImported,
+} from '../sheets-import/check.ts';
 import { readExtraction } from '../sheets-import/extraction.ts';
 import { loadExtraction, type ImportCounts } from '../sheets-import/repository.ts';
 
@@ -15,6 +22,16 @@ export type SeedResult =
 
 export class SeedCheckError extends Error {
   override name = 'SeedCheckError';
+
+  constructor(report: CheckReport) {
+    const of = (kind: Difference['kind']): number =>
+      report.differences.filter((difference) => difference.kind === kind).length;
+    super(
+      `seed check did not pass (${of('record')} records, ${of('balance')} balances, ${of('flag')} flags, ` +
+        `${report.categoryTotals.differing.length} category totals and ` +
+        `${report.tagTotals.differing.length} label totals differ) - nothing was kept`,
+    );
+  }
 }
 
 const SEED_LOCK_KEY = 727_274_402;
@@ -60,9 +77,7 @@ export async function seedFirstUser(
       await readExponents(client),
     );
     if (!report.passed) {
-      throw new SeedCheckError(
-        `seed check did not pass (${report.differences.length} record differences, totals included in sheets:check) - nothing was kept`,
-      );
+      throw new SeedCheckError(report);
     }
     await client.query('COMMIT');
     log.info(
@@ -77,7 +92,7 @@ export async function seedFirstUser(
     );
     return { kind: 'seeded', userId, counts };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

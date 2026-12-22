@@ -11,7 +11,6 @@ from openpyxl.utils.cell import coordinate_from_string
 
 from tools.sheets import inventory
 
-ANALYSIS_DIR = inventory.PRIVATE_ROOT / "analysis"
 LAYOUTS_FILE = "layouts.json"
 SAMPLES_DIRNAME = "layout-samples"
 CANDIDATES_FILE = "label-candidates.txt"
@@ -222,11 +221,9 @@ def _group_differences(group: Group, versions: dict[str, Version]) -> dict:
 
 def _load_workbooks(inventory_dir: Path) -> dict[str, dict]:
     manifest = json.loads((inventory_dir / "manifest.json").read_text(encoding="utf-8"))
-    workbooks_dir = inventory_dir / inventory.WORKBOOKS_DIRNAME
     loaded = {}
     for entry in manifest["files"]:
-        target = workbooks_dir / (entry["file"].replace("/", "__") + ".json")
-        loaded[entry["file"]] = json.loads(target.read_text(encoding="utf-8"))
+        loaded[entry["file"]] = json.loads(inventory.workbook_file(inventory_dir, entry["file"]).read_text(encoding="utf-8"))
     return loaded
 
 
@@ -362,9 +359,6 @@ def build_layouts(inventory_dir: Path, out_dir: Path, recurring_min_variants: in
             for index, (fingerprint, files) in enumerate(ordered, start=1)
         ]
     )
-    assigned = sorted(file for version in result.versions for file in version.files)
-    if assigned != sorted(workbooks):
-        raise AssertionError("a workbook is assigned to no version or to more than one")
     for index, first in enumerate(result.versions):
         for second in result.versions[index + 1 :]:
             similarity = _similarity(first.fingerprint, second.fingerprint)
@@ -409,7 +403,6 @@ def _print_layouts(result: LayoutResult) -> None:
     for group in result.groups:
         print(f"  {group.id}: {len(group.variants)} variants, {len(group.files)} files - {group.files[0]} .. {group.files[-1]}")
     print(f"near-identical pairs: {len(result.near_identical)}")
-    print("unassigned: 0")
     print(f"row labels approved (recurring): {len(result.approved_labels)}")
     print(f"label candidates held back: {len(result.candidates)}")
 
@@ -433,8 +426,8 @@ def main() -> int:
     parser.add_argument("--check-doc", type=Path)
     arguments = parser.parse_args()
     if arguments.check_doc:
-        return _print_doc_report(check_doc(ANALYSIS_DIR, arguments.check_doc))
-    _print_layouts(build_layouts(inventory.INVENTORY_DIR, ANALYSIS_DIR))
+        return _print_doc_report(check_doc(inventory.ANALYSIS_DIR, arguments.check_doc))
+    _print_layouts(build_layouts(inventory.INVENTORY_DIR, inventory.ANALYSIS_DIR))
     return 0
 
 

@@ -3,9 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aRecord, aTotal } from '../../../testing/api-fixtures';
+import { CURRENCIES, aPeriod, aRecord, aTotal } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
-import { problemText } from '../../core/api/api-error';
+import { problemMessage, problemText } from '../../core/api/api-error';
 import type { YearTotals } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
@@ -74,14 +74,26 @@ describe('ReportsPage', () => {
     harness.fixture.detectChanges();
   }
 
-  function flushLists(blocks: string[] = ['daily', 'mandatory']): void {
+  const SERVER_ERROR = { status: 500, statusText: 'Server Error' };
+  const alertText = (): string =>
+    [...root().querySelectorAll('[role="alert"]')].map((a) => a.textContent).join(' ');
+
+  function flushLists(
+    blocks: string[] = ['daily', 'mandatory'],
+    failing: readonly string[] = [],
+  ): void {
+    for (const url of failing) {
+      http.match((req) => req.url === url).forEach((r) => r.flush({}, SERVER_ERROR));
+    }
     http.match('/api/currencies').forEach((r) => r.flush({ items: CURRENCIES }));
     http
       .match((req) => req.url === '/api/periods')
       .forEach((r) =>
-        r.flush({ periods: [], current: { start: '2027-01-16', end: '2027-02-15' } }),
+        r.flush({
+          periods: [aPeriod({ start: '2026-03-16', end: '2026-04-15' })],
+          current: { start: '2027-01-16', end: '2027-02-15' },
+        }),
       );
-    http.match('/api/storages').forEach((r) => r.flush({ items: [] }));
     http.match('/api/names').forEach((r) => r.flush({ blocks, labels: [] }));
   }
 
@@ -90,13 +102,27 @@ describe('ReportsPage', () => {
     year = '2026',
     body: YearTotals = YEAR,
     blocks?: string[],
+    failing?: readonly string[],
   ): Promise<void> {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(url, ReportsPage);
     TestBed.tick();
-    flushLists(blocks);
+    flushLists(blocks, failing);
     getOne(`/api/totals?year=${year}`).flush(body);
     await settle();
+  }
+
+  async function openEmptyYearWithFailedSearch(): Promise<void> {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2027', ReportsPage);
+    TestBed.tick();
+    flushLists([]);
+    getOne('/api/totals?year=2027').flush({ year: 2027, months: [], totals: [] });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/records?limit=1').flush({}, SERVER_ERROR);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   beforeEach(() => {
@@ -218,6 +244,7 @@ describe('ReportsPage', () => {
     TestBed.inject(RecordsChanged).notify();
     TestBed.tick();
     getOne('/api/totals?year=2026').flush(YEAR);
+    flushLists();
     await settle();
   });
 
@@ -241,6 +268,90 @@ describe('ReportsPage', () => {
     expect(root().querySelectorAll('app-bar-chart .group').length).toBe(12);
   });
 
+  it('says an empty year could not look for another one, and tries again', async () => {
+    await openEmptyYearWithFailedSearch();
+
+    expect(() => {
+      TestBed.tick();
+      harness.fixture.detectChanges();
+    }).not.toThrow();
+    expect(alertText()).toContain('This could not be loaded.');
+    expect(root().textContent).not.toContain('No records yet.');
+
+    press(/Try again/).click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/records?limit=1').flush({
+        items: [aRecord({ periodStart: '2026-12-16' })],
+        nextCursor: null,
+      });
+    });
+    await settle();
+
+    const link = [...root().querySelectorAll('a')].find((a) => a.textContent.includes('Show 2026'));
+    expect(link?.getAttribute('href')).toBe('/reports?year=2026');
+  });
+
+  it('says the categories failed in place of the picker, and keeps the chart', async () => {
+    await open('/reports?year=2026', '2026', YEAR, [], ['/api/names']);
+
+    expect(alertText()).toContain('The categories could not be loaded.');
+    expect(root().querySelector('select')).toBeNull();
+    expect(root().querySelector('app-bar-chart')).not.toBeNull();
+
+    press(/Try again/).click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/names').flush({ blocks: ['daily'], labels: [] });
+    });
+    await settle();
+
+    expect(root().querySelector('select')).not.toBeNull();
+  });
+
+  it('draws no amount without the currencies, and asks only them again', async () => {
+    await open('/reports?year=2026', '2026', YEAR, [], ['/api/currencies']);
+
+    expect(root().querySelector('app-bar-chart')).toBeNull();
+    expect(alertText()).toContain('This could not be loaded.');
+
+    press(/Try again/).click();
+    TestBed.tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const sent = http.match(() => true);
+    expect(sent.map((r) => r.request.urlWithParams)).toEqual(['/api/currencies']);
+    sent[0]!.flush({ items: CURRENCIES });
+    await settle();
+
+    expect(root().querySelectorAll('app-bar-chart .group').length).toBe(12);
+  });
+
+  it('shows no amount while the currencies are on their way', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2026', ReportsPage);
+    TestBed.tick();
+    const [currencies] = http.match('/api/currencies');
+    flushLists();
+    getOne('/api/totals?year=2026').flush(YEAR);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    expect(root().querySelector('.year-totals')).toBeNull();
+    expect(root().textContent).toContain('Loading…');
+
+    currencies!.flush({ items: CURRENCIES });
+    await settle();
+  });
+
+  it('says in Ukrainian that the categories could not be loaded', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open('/reports?year=2026', '2026', YEAR, [], ['/api/names']);
+
+    expect(alertText()).toContain('Не вдалося завантажити категорії.');
+    expectNoEnglish(root(), ['UAH', 'JPY']);
+  });
+
   it('speaks only Ukrainian in uk mode', async () => {
     TestBed.inject(I18n).setLang('uk');
     await open('/reports?year=2026');
@@ -248,5 +359,106 @@ describe('ReportsPage', () => {
     expect(root().querySelector('h1')?.textContent.trim()).toBe('Звіти');
     expect(tableRows()[2]).toContain('Березень 2026');
     expectNoEnglish(root(), ['UAH', 'JPY']);
+  });
+
+  it('links only a month in which a period starts', async () => {
+    await open('/reports?year=2026');
+
+    const links = [...root().querySelectorAll('a.month-link')].map((a) => a.textContent.trim());
+    expect(links).toEqual(['March 2026']);
+    expect(tableRows()[0]).toContain('January 2026');
+  });
+
+  it('asks the periods again when they failed, and then links the months', async () => {
+    await open('/reports?year=2026', '2026', YEAR, [], ['/api/periods']);
+    expect(root().querySelector('a.month-link')).toBeNull();
+
+    press(/Try again/).click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      http
+        .expectOne((req) => req.url === '/api/periods')
+        .flush({
+          periods: [aPeriod({ start: '2026-03-16', end: '2026-04-15' })],
+          current: { start: '2027-01-16', end: '2027-02-15' },
+        });
+    });
+    await settle();
+
+    expect(root().querySelector('a.month-link')?.textContent.trim()).toBe('March 2026');
+  });
+
+  it('does not offer the empty year that is already on the screen', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2027', ReportsPage);
+    TestBed.tick();
+    flushLists([]);
+    getOne('/api/totals?year=2027').flush({ year: 2027, months: [], totals: [] });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/records?limit=1').flush({
+        items: [aRecord({ periodStart: '2027-01-16' })],
+        nextCursor: null,
+      });
+    });
+    await settle();
+
+    expect(root().textContent).toContain('No records in 2027');
+    expect(root().textContent).not.toContain('Show 2027');
+    expect(root().textContent).not.toContain('No records yet.');
+  });
+
+  it('says why a year is refused', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=1800', ReportsPage);
+    TestBed.tick();
+    flushLists([]);
+    getOne('/api/totals?year=1800').flush(
+      {
+        error: {
+          code: 'validation_failed',
+          reason: 'year_range',
+          message: 'server words',
+          params: { max: 9999 },
+        },
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await settle();
+
+    expect(alertText()).toContain(
+      problemMessage({
+        code: 'validation_failed',
+        reason: 'year_range',
+        message: '',
+        params: { max: 9999 },
+      }),
+    );
+    expect(alertText()).not.toContain('server words');
+  });
+
+  it('reads the category names again after a record is saved', async () => {
+    await open('/reports?year=2026', '2026', YEAR, ['daily']);
+
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+    getOne('/api/totals?year=2026').flush(YEAR);
+    getOne('/api/names').flush({ blocks: ['daily', 'ZZ-New'], labels: [] });
+    flushLists();
+    await settle();
+
+    const options = [...root().querySelectorAll('select option')].map((o) => o.textContent.trim());
+    expect(options).toContain('ZZ-New');
+  });
+
+  it('asks for no accounts', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2026', ReportsPage);
+    TestBed.tick();
+
+    expect(http.match('/api/storages')).toHaveLength(0);
+    flushLists();
+    getOne('/api/totals?year=2026').flush(YEAR);
+    await settle();
   });
 });

@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
 
 export const CELL_STATUSES = ['open', 'recorded', 'dismissed'] as const;
 export type CellStatus = (typeof CELL_STATUSES)[number];
@@ -200,6 +201,34 @@ export type DismissResult =
   | { readonly kind: 'missing' }
   | { readonly kind: 'recorded' };
 
+export interface LockedCell {
+  readonly dismissed: boolean;
+  readonly recorded: boolean;
+}
+
+/**
+ * Locks the cell, then looks for its record in a second statement: a statement that waited for the
+ * lock still sees `records` as they were before the other transaction committed.
+ */
+export async function lockCell(
+  client: pg.PoolClient,
+  userId: number,
+  id: number,
+): Promise<LockedCell | undefined> {
+  const cell = await client.query<{ dismissed: boolean }>(
+    `SELECT dismissed_at IS NOT NULL AS dismissed
+       FROM unsettled_cells WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+    [id, userId],
+  );
+  const row = cell.rows[0];
+  if (!row) return undefined;
+  const record = await client.query(
+    'SELECT 1 FROM records WHERE user_id = $1 AND unsettled_cell_id = $2',
+    [userId, id],
+  );
+  return { dismissed: row.dismissed, recorded: record.rowCount !== 0 };
+}
+
 export async function setDismissed(
   pool: pg.Pool,
   userId: number,
@@ -209,12 +238,7 @@ export async function setDismissed(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const found = await client.query<{ recorded: boolean }>(
-      `SELECT EXISTS (SELECT 1 FROM records AS r WHERE r.unsettled_cell_id = u.id) AS recorded
-         FROM unsettled_cells AS u WHERE u.id = $1 AND u.user_id = $2 FOR UPDATE`,
-      [id, userId],
-    );
-    const row = found.rows[0];
+    const row = await lockCell(client, userId, id);
     let result: DismissResult;
     if (!row) {
       result = { kind: 'missing' };
@@ -233,7 +257,7 @@ export async function setDismissed(
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

@@ -35,10 +35,6 @@ export interface CopiedPlans {
 export class BudgetApi {
   readonly #http = inject(HttpClient);
 
-  forMonth(month: string): Promise<Budget> {
-    return sendApi(this.#http.get<Budget>(BUDGET_URL, { params: { month } }));
-  }
-
   /** The budget of the month whose period holds the day. */
   forDay(day: string): Promise<Budget> {
     return sendApi(this.#http.get<Budget>(BUDGET_URL, { params: { day } }));

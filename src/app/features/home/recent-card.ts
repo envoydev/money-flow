@@ -16,6 +16,7 @@ import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { categoryIcon } from '../../core/icon/icons';
 import { NO_PICKED_ICONS, type PickedIcons } from '../../core/icon/picked-icons';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { money, shortDay } from './home-sums';
 import { HOME_MESSAGES } from './home.messages';
@@ -24,7 +25,7 @@ const LIMIT = 5;
 
 @Component({
   selector: 'app-recent-card',
-  imports: [CategoryName, EmptyState, Icon, RouterLink],
+  imports: [CategoryName, EmptyState, Icon, LoadFailed, RouterLink],
   templateUrl: './recent-card.html',
   styleUrl: './home-card.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

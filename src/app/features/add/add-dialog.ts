@@ -7,14 +7,12 @@ import {
   DestroyRef,
   ElementRef,
   Injector,
-  afterNextRender,
   effect,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { NavigationStart, Router } from '@angular/router';
 import { filter, lastValueFrom, merge } from 'rxjs';
@@ -23,6 +21,7 @@ import { Session } from '../../core/auth/session';
 import { I18n } from '../../core/i18n/i18n';
 import { AddForm } from './add-form';
 import { ADD_MESSAGES } from './add.messages';
+import { DiscardAsk } from './discard-ask';
 
 const PHONE_QUERY = '(max-width: 599.98px)';
 const ADD_ENTRY = 'addForm';
@@ -34,44 +33,26 @@ function isAddEntry(state: unknown): boolean {
 /** The Add form in a dialog. Escape, the backdrop, the X and the browser's Back ask first when something is typed. */
 @Component({
   selector: 'app-add-dialog',
-  imports: [AddForm, MatButtonModule],
+  imports: [AddForm, DiscardAsk],
   template: `
-    <app-add-form [request]="request" (saved)="afterSave()" (left)="leave()" />
+    <app-add-form
+      [request]="request"
+      (saved)="afterSave()"
+      (left)="leave()"
+      (submit)="confirming.set(false)"
+    />
     @if (confirming()) {
-      <div class="confirm" role="group" aria-labelledby="add-discard-text">
-        <p id="add-discard-text">{{ m().discardAsk }}</p>
-        <div class="buttons">
-          <button #keep matButton="filled" type="button" (click)="confirming.set(false)">
-            {{ m().keepEditing }}
-          </button>
-          <button matButton type="button" (click)="close()">{{ m().discard }}</button>
-        </div>
-      </div>
+      <app-discard-ask
+        [form]="formElement().nativeElement"
+        (keep)="confirming.set(false)"
+        (discard)="close()"
+      />
     }
   `,
   styles: `
     :host {
       display: block;
       padding: var(--space-5);
-    }
-
-    .confirm {
-      display: grid;
-      gap: var(--space-3);
-      margin-block-start: var(--space-4);
-      padding: var(--space-4);
-      border: 1px solid var(--color-line);
-      border-radius: var(--radius);
-
-      p {
-        margin: 0;
-      }
-    }
-
-    .buttons {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,9 +64,9 @@ export class AddDialog {
 
   readonly #ref = inject<MatDialogRef<AddDialog>>(MatDialogRef);
   readonly #announcer = inject(LiveAnnouncer);
-  readonly #injector = inject(Injector);
   private readonly addForm = viewChild.required(AddForm);
-  private readonly keepButton = viewChild('keep', { read: ElementRef<HTMLButtonElement> });
+  private readonly discardAsk = viewChild(DiscardAsk);
+  protected readonly formElement = viewChild.required(AddForm, { read: ElementRef<HTMLElement> });
 
   readonly #location = inject(Location);
   readonly #back = this.#location.subscribe(() => this.#onBack());
@@ -121,13 +102,15 @@ export class AddDialog {
     this.close();
   }
 
+  /** A running save holds the dialog: closing it would hide whether the record was saved. */
   protected leave(): void {
+    if (this.addForm().busy()) return;
     if (!this.addForm().dirty()) {
       this.close();
       return;
     }
+    this.discardAsk()?.askAgain();
     this.confirming.set(true);
-    afterNextRender(() => this.keepButton()?.nativeElement.focus(), { injector: this.#injector });
   }
 
   protected close(): void {
@@ -145,7 +128,7 @@ export class AddDialog {
 
   /** Back takes only the form's own history entry, so the page under it stays. */
   #onBack(): void {
-    if (this.addForm().dirty()) this.#addHistoryEntry();
+    if (this.addForm().busy() || this.addForm().dirty()) this.#addHistoryEntry();
     this.leave();
   }
 

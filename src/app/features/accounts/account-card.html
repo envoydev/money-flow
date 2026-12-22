@@ -104,7 +104,7 @@
       </button>
     </div>
   }
-  @if (problemText(); as text) {
+  @if (errorText(); as text) {
     <p role="alert" class="problem">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
     </p>

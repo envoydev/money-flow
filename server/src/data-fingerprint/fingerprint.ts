@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
 
 /** Part name to a row count or 'count sha256'; it never holds a name, a note or an amount. */
 export type Fingerprint = Readonly<Record<string, string>>;
@@ -113,7 +114,7 @@ export async function fingerprint(pool: pg.Pool): Promise<Fingerprint> {
     await client.query('COMMIT');
     return parts;
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

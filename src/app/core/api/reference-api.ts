@@ -1,7 +1,15 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, inject, resource, type Signal } from '@angular/core';
+import {
+  Injectable,
+  computed,
+  inject,
+  resource,
+  type ResourceRef,
+  type Signal,
+} from '@angular/core';
 import { sendApi } from './api-error';
 import { Currency, CurrencyList, Storage, StorageList } from './api-types';
+import { STORAGES_URL } from './storages-api';
 
 @Injectable({ providedIn: 'root' })
 export class ReferenceApi {
@@ -12,7 +20,7 @@ export class ReferenceApi {
   }
 
   storages(): Promise<StorageList> {
-    return sendApi(this.#http.get<StorageList>('/api/storages'));
+    return sendApi(this.#http.get<StorageList>(STORAGES_URL));
   }
 }
 
@@ -24,18 +32,33 @@ export function storageNamesOf(storages: readonly Storage[]): Map<number, string
   return new Map(storages.map((storage) => [storage.id, storage.name]));
 }
 
-export interface MoneyNames {
+export interface CurrencyNames {
+  readonly currencies: ResourceRef<CurrencyList | undefined>;
   readonly exponents: Signal<ReadonlyMap<string, number>>;
+}
+
+export interface MoneyNames extends CurrencyNames {
+  readonly storages: ResourceRef<StorageList | undefined>;
   readonly storageNames: Signal<ReadonlyMap<number, string>>;
 }
 
-/** The currency exponents and storage names every page that shows money needs. */
-export function injectMoneyNames(): MoneyNames {
+/** What a page that shows money and names no account needs. */
+export function injectCurrencies(): CurrencyNames {
   const api = inject(ReferenceApi);
   const currencies = resource({ loader: () => api.currencies() });
+  return {
+    currencies,
+    exponents: computed(() => exponentsOf(currencies.hasValue() ? currencies.value().items : [])),
+  };
+}
+
+/** The currency exponents and storage names of a page that names accounts. */
+export function injectMoneyNames(): MoneyNames {
+  const api = inject(ReferenceApi);
   const storages = resource({ loader: () => api.storages() });
   return {
-    exponents: computed(() => exponentsOf(currencies.hasValue() ? currencies.value().items : [])),
+    ...injectCurrencies(),
+    storages,
     storageNames: computed(() => storageNamesOf(storages.hasValue() ? storages.value().items : [])),
   };
 }

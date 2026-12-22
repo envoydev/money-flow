@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestPool, resetDatabase, truncateUsers } from '../../test/db.ts';
 import { signIn, type SignedIn } from '../../test/session.ts';
 import { createTestUser, type TestUser } from '../../test/users.ts';
@@ -197,6 +197,31 @@ describe('POST /api/storages', () => {
     const res = await create({ name: 'One too many', kind: 'other' });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('validation_failed');
+  });
+
+  it('counts a storage that another request is still saving', async () => {
+    const addStorages = `INSERT INTO storages (user_id, name, kind)
+      SELECT $1, 'ZZ-' || n, 'other' FROM generate_series($2::int, $3::int) AS n`;
+    await pool.query(addStorages, [alice.id, 1, 99]);
+    const other = await pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [alice.id]);
+      await other.query(addStorages, [alice.id, 100, 100]);
+      const late = create({ name: 'ZZ-late', kind: 'other' });
+      await vi.waitFor(async () => {
+        const { rowCount } = await pool.query(
+          `SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        expect(rowCount).toBe(1);
+      });
+      await other.query('COMMIT');
+
+      expect((await late).json().error.reason).toBe('storages_full');
+    } finally {
+      other.release();
+    }
   });
 
   it('answers 401 without a session', async () => {

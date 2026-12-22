@@ -5,8 +5,6 @@ export const HOME_MESSAGES = translations({
     title: 'Home',
     add: 'Add',
     seeAll: 'See all',
-    tryAgain: 'Try again',
-    loadFailed: 'This could not be loaded.',
     loading: 'Loading…',
     emptyPeriod: 'Nothing is recorded in this period yet.',
     left: 'Left to spend',
@@ -33,6 +31,7 @@ export const HOME_MESSAGES = translations({
     addFirstAccount: 'Add your first account',
     sheetBalances: 'No accounts yet. Your sheets show these balances:',
     noSheetBalances: 'No accounts yet.',
+    allArchived: 'All your accounts are archived.',
     balanceKinds: {
       pot: 'set aside',
       on_hand: 'on hand',
@@ -52,8 +51,6 @@ export const HOME_MESSAGES = translations({
     title: 'Головна',
     add: 'Додати',
     seeAll: 'Дивитись усе',
-    tryAgain: 'Спробувати ще',
-    loadFailed: 'Не вдалося завантажити.',
     loading: 'Завантаження…',
     emptyPeriod: 'У цьому періоді ще немає записів.',
     left: 'Залишилось витратити',
@@ -80,6 +77,7 @@ export const HOME_MESSAGES = translations({
     addFirstAccount: 'Додайте перший рахунок',
     sheetBalances: 'Рахунків ще немає. У таблицях такі залишки:',
     noSheetBalances: 'Рахунків ще немає.',
+    allArchived: 'Усі рахунки в архіві.',
     balanceKinds: {
       pot: 'відкладене',
       on_hand: 'на руках',

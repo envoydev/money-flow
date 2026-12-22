@@ -327,6 +327,31 @@ describe('MoveTab', () => {
     expect(byId<HTMLSelectElement>('move-currency').value).toBe('UAH');
   });
 
+  it('starts in the currency of the saving it was opened from', async () => {
+    await create({ saving: 'savings:Vault', currency: 'USD', account: 2 });
+    await type('move-amount', '100');
+    await submit();
+
+    const req = httpMock.expectOne('/api/records');
+    expect(req.request.body).toMatchObject({ amountMinor: 10000, currency: 'USD' });
+    req.flush(aRecord(), { status: 201, statusText: 'Created' });
+  });
+
+  it('keeps the currency of the saving when an account without it is chosen', async () => {
+    await create({ saving: 'savings:Vault', currency: 'USD', takeOut: true });
+    await type('move-account', '2');
+
+    expect(byId<HTMLSelectElement>('move-currency').value).toBe('USD');
+  });
+
+  it('starts another saving on a currency the chosen account holds', async () => {
+    await create({ saving: 'savings:Vault', currency: 'USD' });
+    await type('move-saving', 'savings:Bank savings');
+    await type('move-account', '2');
+
+    expect(byId<HTMLSelectElement>('move-currency').value).toBe('UAH');
+  });
+
   it('says to add an account when a move between accounts has none', async () => {
     await create({}, []);
 

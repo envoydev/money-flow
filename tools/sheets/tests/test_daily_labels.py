@@ -101,11 +101,12 @@ class DailyLabelTests(unittest.TestCase):
         self.assertEqual(self.labels("ZZ-text", {"ZZ-all": ["^", " ^ "]}), ())
 
     def test_a_rules_value_that_is_not_a_list_is_refused(self):
-        self.write({"ZZ-food": "zz-bread"})
+        self.write({"ZZ-taxi": ["zz-ride"], "ZZ-food": "zz-bread"})
 
         with self.assertRaises(ValueError) as caught:
             daily_labels.load_rules(self.folder / daily_labels.RULES_FILE)
-        self.assertIn("ZZ-food", str(caught.exception))
+        self.assertIn("entry 2", str(caught.exception))
+        self.assertNotIn("ZZ-", str(caught.exception))
 
     def test_rows_in_the_names_section_are_ignored(self):
         answers = answer_file([], names_rows=[("ZZ-name", "ZZ-gift")])
@@ -349,14 +350,22 @@ class DailyLabelTests(unittest.TestCase):
         count = daily_labels.apply_files(records, self.folder)
 
         self.assertEqual(count.from_rule, 2)
-        self.assertTrue(daily_labels.summary_line(count).endswith("; 2 from a word rule"))
+        self.assertIn("; 2 from a word rule;", daily_labels.summary_line(count))
+
+    def test_apply_files_counts_the_answer_rows_that_fit_no_record(self):
+        self.write({}, answer_file([("ZZ-cafe", "ZZ-eat", ""), ("ZZ-a, ZZ-b", "", "ZZ-shop"), ("ZZ-gone", "ZZ-old", ""),
+                                    ("cell ZZ-file ZZ-sheet A1:A1", "ZZ-cash", "")]))
+        records = [daily("ZZ-Cafe (40)"), dict(daily("ZZ-a(50)"), row_label="ZZ-a(50), ZZ-b(1100)"),
+                   {**daily(None), "source": {"file": "ZZ-file", "sheet": "ZZ-sheet", "range": "A1:A1"}}]
+
+        self.assertEqual(daily_labels.apply_files(records, self.folder).unused_answers, 1)
 
     def test_summary_line_gives_the_counts_or_says_why_nothing_ran(self):
         count = daily_labels.DailyLabelCount(records=3, labelled=2, rest=daily_labels.RestLabelCount(ruled=4, general=5),
-                                             from_rule=6)
+                                             from_rule=6, unused_answers=1)
         self.assertEqual(daily_labels.summary_line(count),
                          "labels: 2 of 3 daily and mandatory records labelled; 4 more by an answer row or a rule, "
-                         "5 with the name of their category; 6 from a word rule")
+                         "5 with the name of their category; 6 from a word rule; 1 answer rows fit no record")
         self.assertEqual(daily_labels.summary_line(None),
                          "labels: not applied - label-rules.json or daily-unlabelled.md is missing")
 

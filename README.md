@@ -62,7 +62,7 @@ On its first start, the app creates the user from `private/secrets/seed.env` and
 
 `make-secrets.sh` writes `private/secrets/seed.env` only when `MONEY_FLOW_SEED_USERNAME` is set, with a random 24-character password. Copy that password into your password manager: the app has no password change. Without `seed.env` the app starts with no user.
 
-Create any other user (the command asks for the password twice; at least 12 characters):
+Create any other user (the command asks for the password twice; 12 to 256 characters):
 
 ```bash
 docker compose exec -it money-flow npm run user:add -- <username>

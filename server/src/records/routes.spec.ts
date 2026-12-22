@@ -651,6 +651,20 @@ describe('records made from sheet cells', () => {
     expect(second.statusCode).toBe(409);
   });
 
+  it('gives a cell to one of the records sent at once and refuses the others', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const cell = await unsettledCell(alice.id);
+
+      const answers = await Promise.all(
+        Array.from({ length: 4 }, () => create({ ...valid, unsettledCellId: cell })),
+      );
+
+      expect(answers.map((res) => res.statusCode).sort()).toEqual([201, 409, 409, 409]);
+      const refused = answers.filter((res) => res.statusCode === 409);
+      expect(refused.map((res) => res.json().error.reason)).toEqual(Array(3).fill('cell_settled'));
+    }
+  });
+
   it('refuses a dismissed cell with 409', async () => {
     const cell = await unsettledCell(alice.id);
     await pool.query('UPDATE unsettled_cells SET dismissed_at = now() WHERE id = $1', [cell]);
@@ -946,6 +960,14 @@ describe('GET /api/records/summary', () => {
       count: 2,
       totals: [{ ...NO_SUMS, currency: 'UAH' }],
     });
+  });
+
+  it('leaves the leg of a move out of the savings, whatever its category says', async () => {
+    const [out, into] = await moveLegs();
+    await patch(into, { category: 'savings:ZZ-car', labels: [], counted: true });
+    await patch(out, { category: 'savings:ZZ-trip', labels: [], counted: true });
+
+    expect((await read('summary')).json().totals).toEqual([{ ...NO_SUMS, currency: 'UAH' }]);
   });
 
   it('answers no lines for an empty list', async () => {

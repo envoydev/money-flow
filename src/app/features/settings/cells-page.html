@@ -18,7 +18,13 @@
   <p class="undo-line" role="status">
     @if (dismissed(); as last) {
       <span>{{ m().moved(last.cell.sheet, last.cell.cell) }}</span>
-      <button matButton type="button" [disabled]="busyId() !== null" (click)="undo()">
+      <button
+        matButton
+        type="button"
+        disabledInteractive
+        [disabled]="busyId() !== null || reading()"
+        (click)="undo()"
+      >
         {{ m().undo }}
       </button>
     }
@@ -28,10 +34,13 @@
     <p role="alert">{{ m().loadFailed }}</p>
   } @else if (!loaded()) {
     <p>{{ m().loading }}</p>
-  } @else if (cells().length === 0) {
+  } @else if (cells().length === 0 && !hasMore()) {
     <p>{{ m().empty }}</p>
   } @else {
-    <div class="table-box">
+    @if (cells().length === 0 && loadingMore()) {
+      <p>{{ m().loading }}</p>
+    }
+    <div class="table-box" [hidden]="cells().length === 0">
       <table class="data-table">
         <caption class="visually-hidden">
           {{
@@ -49,7 +58,7 @@
         </thead>
         <tbody>
           @for (cell of cells(); track cell.id) {
-            <tr class="cell">
+            <tr class="cell" [attr.data-cell]="cell.id">
               <td [attr.data-label]="m().workbook">{{ cell.file }}</td>
               <td [attr.data-label]="m().sheetAndCell">{{ cell.sheet }} {{ cell.cell }}</td>
               <td [attr.data-label]="m().seen">{{ cell.seen ?? m().nothing }}</td>
@@ -61,7 +70,8 @@
                       <button
                         matButton="outlined"
                         type="button"
-                        [disabled]="busyId() === cell.id"
+                        disabledInteractive
+                        [disabled]="busyId() !== null || reading()"
                         (click)="setDismissed(cell, true)"
                       >
                         {{ m().notMoney }}
@@ -70,6 +80,8 @@
                         class="add"
                         matButton="filled"
                         type="button"
+                        disabledInteractive
+                        [disabled]="busyId() !== null"
                         (click)="addRecord(cell)"
                       >
                         {{ m().addRecord }}
@@ -86,7 +98,8 @@
                       <button
                         matButton="outlined"
                         type="button"
-                        [disabled]="busyId() === cell.id"
+                        disabledInteractive
+                        [disabled]="busyId() !== null || reading()"
                         (click)="setDismissed(cell, false)"
                       >
                         {{ m().isMoney }}
@@ -110,6 +123,7 @@
         class="show-more"
         matButton="outlined"
         type="button"
+        disabledInteractive
         [disabled]="loadingMore()"
         (click)="showMore()"
       >

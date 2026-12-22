@@ -2,6 +2,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts';
+import { loggedError } from '../http/logged-error.ts';
 import { ExtractionError, readExtraction, toMinor } from './extraction.ts';
 
 const dirs: string[] = [];
@@ -171,6 +172,16 @@ describe('readExtraction', () => {
     const error = await readError(await dirFor(anExtraction(), ['reconciliation.json']));
 
     expect(error.message).toContain('run -m tools.sheets.reconcile first');
+  });
+
+  it('logs a line that is not JSON by its file, without the text around the mistake', async () => {
+    const dir = await dirFor(anExtraction());
+    await writeFile(join(dir, 'records.jsonl'), '{"label": ZZ-private}', 'utf8');
+
+    const error = await readError(dir);
+
+    expect(error.message).toMatch(/^records\.jsonl.*: not valid JSON$/);
+    expect(JSON.stringify(loggedError(error))).not.toContain('ZZ-');
   });
 
   it('refuses an extraction whose records.jsonl has no rows', async () => {

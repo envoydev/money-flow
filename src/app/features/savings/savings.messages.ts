@@ -10,6 +10,7 @@ export const SAVINGS_MESSAGES = translations({
     empty: 'No savings yet. Add one to put money aside for a goal.',
     loading: 'Loading savings...',
     loadFailed: 'Could not load the savings.',
+    budgetFailed: 'What is left in the budget could not be loaded.',
     savingsHeading: 'Savings',
     potsHeading: 'Set aside for spending',
     potsHint: 'Money kept apart for one kind of spending, taken from its budget.',
@@ -51,6 +52,7 @@ export const SAVINGS_MESSAGES = translations({
     save: 'Save',
     cancel: 'Cancel',
     add: 'Add saving',
+    existsAlready: 'A saving with this name exists already.',
     lostOnSave: 'Connection lost - check the list before you try again.',
   },
   uk: {
@@ -61,6 +63,7 @@ export const SAVINGS_MESSAGES = translations({
     empty: 'Заощаджень ще немає. Додайте одне, щоб відкладати гроші на ціль.',
     loading: 'Завантаження заощаджень...',
     loadFailed: 'Не вдалося завантажити заощадження.',
+    budgetFailed: 'Не вдалося завантажити залишок бюджету.',
     savingsHeading: 'Заощадження',
     potsHeading: 'Відкладено на витрати',
     potsHint: 'Гроші, відкладені на один вид витрат, з його бюджету.',
@@ -102,6 +105,7 @@ export const SAVINGS_MESSAGES = translations({
     save: 'Зберегти',
     cancel: 'Скасувати',
     add: 'Додати заощадження',
+    existsAlready: 'Заощадження з такою назвою вже є.',
     lostOnSave: 'Звʼязок втрачено - перевірте список, перш ніж пробувати знову.',
   },
 });

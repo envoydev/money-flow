@@ -129,6 +129,20 @@ describe('reasons', () => {
     expect(problemMessage(problem, UK)).toBe('Не більше 60 символів.');
   });
 
+  it('tells how long a note may be, not a name', () => {
+    const problem = toApiProblem(
+      refusal(400, {
+        code: 'validation_failed',
+        message: 'server words',
+        reason: 'note_too_long',
+        params: { max: 500 },
+      }),
+    );
+
+    expect(problemMessage(problem)).toBe('The note takes at most 500 characters.');
+    expect(problemMessage(problem, UK)).toBe('Нотатка може мати не більше 500 символів.');
+  });
+
   it('reads a reason in Ukrainian', () => {
     const problem = toApiProblem(
       refusal(409, { code: 'conflict', message: 'server words', reason: 'cell_has_record' }),

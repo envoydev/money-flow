@@ -1,3 +1,14 @@
+@use '@angular/material' as mat;
+
+@mixin visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 :host {
   --bar-height: 4rem;
   display: block;
@@ -31,9 +42,31 @@
   color: var(--color-heading);
 }
 
+/* Stays on a scrolled screen, under the open menu. */
+.alerts {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 9;
+}
+
 .alert {
-  margin: var(--space-4) var(--space-5) 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-card);
   color: var(--mat-sys-error);
+}
+
+.app-title {
+  margin: 0;
+  padding: var(--space-4) var(--space-5) 0;
+  font-size: 1.375rem;
+  color: var(--color-heading);
+}
+
+/* In line with the title above it. */
+app-load-failed {
+  display: block;
+  padding-inline: var(--space-5);
 }
 
 .layout {
@@ -92,15 +125,6 @@
   color: var(--color-on-lime);
   font-size: 1.25rem;
   font-weight: 700;
-}
-
-.visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .log-out {
@@ -188,8 +212,7 @@
     padding: var(--space-4) var(--space-1);
   }
 
-  .brand-name,
-  .user-name {
+  .brand-name {
     display: none;
   }
 
@@ -218,7 +241,11 @@
 
   .log-out {
     justify-self: center;
-    --mat-button-text-horizontal-padding: var(--space-1);
+    @include mat.button-overrides(
+      (
+        text-horizontal-padding: var(--space-1),
+      )
+    );
     font-size: 0.75rem;
   }
 
@@ -227,6 +254,13 @@
     padding: var(--space-4) var(--space-5) var(--space-6);
     border-radius: 28px 0 0 28px;
     background: var(--color-card);
+  }
+}
+
+/* Read out, not shown: the narrow side bar has room for the avatar only. */
+@media (min-width: 600px) and (max-width: 1023.98px) {
+  .user-name {
+    @include visually-hidden;
   }
 }
 
@@ -242,10 +276,6 @@
 
   .brand-name {
     display: block;
-  }
-
-  .user-name {
-    display: inline;
   }
 
   .side-tools {

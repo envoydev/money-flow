@@ -4,6 +4,8 @@
     <button
       matButton="outlined"
       type="button"
+      disabledInteractive
+      [disabled]="formSubmitting()"
       [attr.aria-expanded]="adding()"
       (click)="toggleForm()"
     >
@@ -17,7 +19,9 @@
     <p role="alert" class="problem">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
     </p>
-    <button matButton="outlined" type="button" (click)="reload()">{{ m().retry }}</button>
+    <button matButton="outlined" type="button" appRefocusHeading (click)="reload()">
+      {{ m().retry }}
+    </button>
   }
 
   @if (ready()) {
@@ -29,7 +33,7 @@
           [usedCurrencies]="usedCurrencies()"
           [listVersion]="listVersion()"
           (created)="onCreated()"
-          (reloadRequested)="storages.reload()"
+          (reloadRequested)="reloadStorages()"
         />
       </section>
     }
@@ -67,7 +71,7 @@
                 [listVersion]="listVersion()"
                 (changed)="onChanged($event)"
                 (listChanged)="onListChanged($event)"
-                (reloadRequested)="storages.reload()"
+                (reloadRequested)="reloadStorages()"
               />
             </li>
           }
@@ -86,7 +90,7 @@
                   [listVersion]="listVersion()"
                   (changed)="onChanged($event)"
                   (listChanged)="onListChanged($event)"
-                  (reloadRequested)="storages.reload()"
+                  (reloadRequested)="reloadStorages()"
                 />
               </li>
             }

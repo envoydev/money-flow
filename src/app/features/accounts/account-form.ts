@@ -123,10 +123,12 @@ export class AccountForm {
     const problem = this.#problem();
     if (!problem) return undefined;
     if (problem.code === 'network') return this.m().lostOnAdd;
-    return problem.code === 'conflict'
+    return problem.reason !== undefined || problem.code === 'conflict'
       ? problemMessage(problem, this.#core())
       : problemText(problem.code, this.#core());
   });
+
+  readonly submitting = computed(() => this.form().submitting());
 
   protected addOpening(): void {
     if (!this.canAddOpening()) return;
@@ -138,14 +140,17 @@ export class AccountForm {
       ) ??
       codes[0] ??
       '';
-    this.#model.update((m) => ({
-      ...m,
-      openings: [...m.openings, { currency, amount: '', debt: false }],
+    this.#model.update((model) => ({
+      ...model,
+      openings: [...model.openings, { currency, amount: '', debt: false }],
     }));
   }
 
   protected removeOpening(index: number): void {
-    this.#model.update((m) => ({ ...m, openings: m.openings.filter((_, i) => i !== index) }));
+    this.#model.update((model) => ({
+      ...model,
+      openings: model.openings.filter((_, i) => i !== index),
+    }));
   }
 
   protected onSubmit(event: Event): void {

@@ -118,6 +118,20 @@ describe('GET /api/savings', () => {
     expect(await savings()).toMatchObject([{ savedMinor: 20_000, depositsMinor: 20_000 }]);
   });
 
+  it('leaves out the leg of a move between accounts, as the sums of the records do', async () => {
+    await add('savings:ZZ-car', NOVEMBER, 'transfer', 20_000);
+    await pool.query(
+      `WITH move AS (INSERT INTO moves (user_id) VALUES ($1) RETURNING id),
+            account AS (INSERT INTO storages (user_id, name, kind) VALUES ($1, 'ZZ-Bank', 'bank_account') RETURNING id)
+       INSERT INTO records (user_id, category_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id)
+       SELECT $1, c.id, $2::date, $2::date, $2::date, 700, 'UAH', 'transfer', account.id, move.id
+         FROM move, account, categories AS c WHERE c.user_id = $1`,
+      [alice.id, NOVEMBER],
+    );
+
+    expect(await savings()).toMatchObject([{ savedMinor: 20_000, depositsMinor: 20_000 }]);
+  });
+
   it('keeps two currencies apart', async () => {
     await add('savings:ZZ-car', NOVEMBER, 'transfer', 20_000);
     await add('savings:ZZ-car', NOVEMBER, 'transfer', 700, { currency: 'USD' });
@@ -246,11 +260,20 @@ describe('POST /api/savings', () => {
 
   it.each([
     ['  ', 'name_blank'],
-    ['x'.repeat(61), 'name_too_long'],
+    ['x'.repeat(53), 'name_too_long'],
   ])('refuses the name %j', async (name, reason) => {
     const res = await send('POST', '/api/savings', { name });
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error.reason).toBe(reason);
+  });
+
+  it('takes a name only as long as a record can carry it as a category', async () => {
+    const longest = await send('POST', '/api/savings', { name: 'x'.repeat(52) });
+    const refused = await send('POST', '/api/savings', { name: 'x'.repeat(53) });
+
+    expect(longest.statusCode).toBe(201);
+    expect(longest.json().category).toHaveLength(60);
+    expect(refused.json().error.params).toEqual({ max: 52 });
   });
 });

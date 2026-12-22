@@ -1,15 +1,12 @@
 <section class="card" aria-labelledby="spending-title">
   <header>
-    <h2 id="spending-title">{{ m().spendingByCategory }}</h2>
+    <h2 id="spending-title" tabindex="-1">{{ m().spendingByCategory }}</h2>
     <a class="see-all" routerLink="/transactions" [queryParams]="{ period: start() }">{{
       m().seeAll
     }}</a>
   </header>
   @if (blocks.error()) {
-    <div class="failed" role="alert">
-      <p>{{ m().loadFailed }}</p>
-      <button type="button" class="retry" (click)="blocks.reload()">{{ m().tryAgain }}</button>
-    </div>
+    <app-load-failed (retry)="blocks.reload()" />
   } @else if (!blocks.hasValue()) {
     <p class="muted">{{ m().loading }}</p>
   } @else if (rows().length === 0) {

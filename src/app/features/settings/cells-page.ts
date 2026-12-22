@@ -1,6 +1,8 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
   computed,
   inject,
   linkedSignal,
@@ -21,6 +23,7 @@ import type {
 } from '../../core/api/api-types';
 import { WorkbookApi } from '../../core/api/workbook-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
+import { focusAfterRenderIfLost } from '../../core/focus';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { PageHeader } from '../../core/page-header/page-header';
@@ -52,6 +55,8 @@ interface Dismissed {
 export class CellsPage {
   readonly #api = inject(WorkbookApi);
   readonly #opener = inject(AddOpener);
+  readonly #injector = inject(Injector);
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(CELLS_MESSAGES);
@@ -83,6 +88,8 @@ export class CellsPage {
   });
   protected readonly loaded = computed(() => this.#first.hasValue());
   protected readonly failed = computed(() => this.#first.error() !== undefined);
+  /** A list read now would bring back a cell marked while it runs, so no cell is marked then. */
+  protected readonly reading = this.#first.isLoading;
   protected readonly loadingMore = signal(false);
   protected readonly busyId = signal<number | null>(null);
   protected readonly dismissed = linkedSignal<CellStatus, Dismissed | undefined>({
@@ -95,6 +102,7 @@ export class CellsPage {
   }
 
   protected addRecord(cell: UnsettledCell): void {
+    if (this.busyId() !== null) return;
     this.#opener.open({
       tab: 'spend',
       cellId: cell.id,
@@ -116,7 +124,7 @@ export class CellsPage {
         problem: undefined,
       }));
     } catch (error) {
-      this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
+      this.#report(status, error);
     } finally {
       this.loadingMore.set(false);
     }
@@ -124,10 +132,12 @@ export class CellsPage {
 
   /** Marks a cell as not money (or money again) and takes it off the list it no longer fits. */
   async setDismissed(cell: UnsettledCell, dismissed: boolean): Promise<void> {
-    if (this.busyId() !== null) return;
+    if (this.busyId() !== null || this.reading()) return;
+    const status = this.#filter().status;
     this.busyId.set(cell.id);
     try {
       await this.#api.dismiss(cell.id, dismissed);
+      if (this.#filter().status !== status) return;
       const index = this.#listed().items.findIndex((item) => item.id === cell.id);
       this.#listed.update((listed) => ({
         ...listed,
@@ -135,8 +145,10 @@ export class CellsPage {
         problem: undefined,
       }));
       this.dismissed.set({ cell, index: Math.max(index, 0) });
+      this.#keepFocus('.undo-line button', 'tr.cell button');
+      if (this.cells().length === 0) void this.showMore();
     } catch (error) {
-      this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
+      this.#report(status, error);
     } finally {
       this.busyId.set(null);
     }
@@ -145,20 +157,33 @@ export class CellsPage {
   /** Puts the last changed cell back where it was. */
   async undo(): Promise<void> {
     const last = this.dismissed();
-    if (last === undefined || this.busyId() !== null) return;
+    if (last === undefined || this.busyId() !== null || this.reading()) return;
+    const status = this.#filter().status;
     this.busyId.set(last.cell.id);
     try {
-      await this.#api.dismiss(last.cell.id, this.#filter().status !== 'open');
+      await this.#api.dismiss(last.cell.id, status !== 'open');
+      if (this.#filter().status !== status) return;
       this.#listed.update((listed) => ({
         ...listed,
         items: [...listed.items.slice(0, last.index), last.cell, ...listed.items.slice(last.index)],
         problem: undefined,
       }));
       this.dismissed.set(undefined);
+      this.#keepFocus(`tr.cell[data-cell="${last.cell.id}"] button`);
     } catch (error) {
-      this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
+      this.#report(status, error);
     } finally {
       this.busyId.set(null);
     }
+  }
+
+  /** A failure of a list that left the screen says nothing about the one on it. */
+  #report(status: CellStatus, error: unknown): void {
+    if (this.#filter().status !== status) return;
+    this.#listed.update((listed) => ({ ...listed, problem: asApiProblem(error) }));
+  }
+
+  #keepFocus(...selectors: readonly string[]): void {
+    focusAfterRenderIfLost(this.#host.nativeElement, this.#injector, ...selectors);
   }
 }

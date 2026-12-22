@@ -15,23 +15,27 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Subject, debounceTime, map } from 'rxjs';
-import { PeriodsApi } from '../../core/api/periods-api';
+import { Subject, debounceTime } from 'rxjs';
+import { NamesApi } from '../../core/api/names-api';
 import { NO_BLOCK, RecordsQuery, type SumsFilter } from '../../core/api/records-query';
 import { injectMoneyNames } from '../../core/api/reference-api';
 import { AddOpener, type AddRequest } from '../../core/add-opener';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
+import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { pickedIcons } from '../../core/icon/picked-icons';
 import { Icon } from '../../core/icon/icon';
 import { filtersIcon, searchIcon } from '../../core/icon/icons';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
-import { blockTitle, categoryText } from '../../core/period/period';
+import { MONTH_PATTERN, isDay } from '../../core/dates';
+import { blockTitle, categoryText } from '../../core/category-name/category-text';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { RecordList } from '../../core/record-list/record-list';
 import { injectRecordPages } from '../../core/record-list/record-pages';
+import { lastValue } from '../../core/last-value';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { TRANSACTIONS_MESSAGES } from './transactions.messages';
 
@@ -49,6 +53,7 @@ interface Address {
   readonly counted: YesNo | undefined;
   readonly text: string;
   readonly period: string | undefined;
+  readonly month: string | undefined;
 }
 
 function noticeOf(state: unknown): string {
@@ -89,6 +94,21 @@ function filterOf(
   };
 }
 
+interface SelectOption {
+  readonly value: string;
+  readonly title: string;
+}
+
+/** The address filters the rows whether or not its list came, so the select still names the value. */
+function withChosen(
+  options: readonly SelectOption[],
+  value: string,
+  title: () => string,
+): readonly SelectOption[] {
+  if (value === '' || options.some((option) => option.value === value)) return options;
+  return [...options, { value, title: title() }];
+}
+
 /** Add from a filtered list starts with the category the list shows. */
 function addRequestFor(category: string): AddRequest {
   if (category === 'income') return { tab: 'income' };
@@ -103,6 +123,7 @@ function addRequestFor(category: string): AddRequest {
   imports: [
     EmptyState,
     Icon,
+    LoadFailed,
     MatButtonModule,
     NgTemplateOutlet,
     PageHeader,
@@ -141,26 +162,36 @@ export class TransactionsPage {
     const params = this.#params();
     const type = params.get('type');
     const account = Number(params.get('account'));
+    const period = params.get('period') ?? '';
+    const month = params.get('month') ?? '';
     return {
       category: params.get('category') ?? '',
-      account: params.has('account') && Number.isInteger(account) ? account : undefined,
+      account: Number.isSafeInteger(account) && account > 0 ? account : undefined,
       label: params.get('label') ?? '',
       type: TYPES.find((known) => known === type),
       counted: yesNo(params.get('counted')),
       text: params.get('q')?.trim() ?? '',
-      period: params.get('period') ?? undefined,
+      period: isDay(period) ? period : undefined,
+      month: MONTH_PATTERN.test(month) ? month : undefined,
     };
   });
 
-  readonly #periodsApi = inject(PeriodsApi);
-  readonly #names = resource({ loader: () => this.#periodsApi.names() });
-  readonly #textCategories = computed(() => {
-    const text = this.#address().text.toLowerCase();
-    if (text === '' || !this.#names.hasValue()) return [];
-    return this.#names
-      .value()
-      .blocks.filter((name) => blockTitle(name, this.#core()).toLowerCase().includes(text));
-  });
+  readonly #namesApi = inject(NamesApi);
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
+  readonly #lastNames = lastValue(this.#names);
+  /** A boolean, so names read again do not build a new filter. */
+  readonly #namesKnown = computed(() => this.#lastNames() !== undefined);
+  readonly #textCategories = computed(
+    () => {
+      const text = this.#address().text.toLowerCase();
+      if (text === '') return [];
+      return (this.#lastNames()?.blocks ?? []).filter((name) =>
+        blockTitle(name, this.#core()).toLowerCase().includes(text),
+      );
+    },
+    // Names read again with the same matches must not ask for the list a second time.
+    { equal: (a, b) => a.length === b.length && a.every((name, i) => name === b[i]) },
+  );
 
   /** Undefined until the page knows what to ask for; a search names no period of its own. */
   readonly #filter = computed(() => {
@@ -168,7 +199,7 @@ export class TransactionsPage {
     const searching = address.text !== '';
     const period = searching ? address.period : this.selection.start();
     if (!searching && period === undefined) return undefined;
-    if (searching && this.#names.isLoading()) return undefined;
+    if (searching && !this.#namesKnown()) return undefined;
     return filterOf(address, period, this.#textCategories(), true);
   });
   readonly #filterWithoutLabel = computed(() => {
@@ -190,7 +221,7 @@ export class TransactionsPage {
   });
 
   protected readonly categories = computed(() => {
-    const names = this.#names.hasValue() ? this.#names.value().blocks : [];
+    const names = this.#lastNames()?.blocks ?? [];
     return [...names, NO_BLOCK].map((name) => ({
       value: name,
       title:
@@ -199,17 +230,42 @@ export class TransactionsPage {
           : categoryText(name, names, this.#core()),
     }));
   });
-  protected readonly icons = computed(() =>
-    pickedIcons(this.#names.hasValue() ? this.#names.value() : undefined),
-  );
-  protected readonly labels = computed(() =>
-    this.#names.hasValue() ? this.#names.value().labels : [],
-  );
+  protected readonly icons = computed(() => pickedIcons(this.#lastNames()));
+  protected readonly labels = computed(() => this.#lastNames()?.labels ?? []);
   protected readonly accounts = computed(() =>
     [...this.money.storageNames()].map(([id, name]) => ({ value: String(id), title: name })),
   );
 
-  protected readonly searchDraft = linkedSignal(() => this.#address().text);
+  /** The box keeps the spaces typed around the text the address holds. */
+  protected readonly searchDraft = linkedSignal<string, string>({
+    source: () => this.#address().text,
+    computation: (text, previous) =>
+      previous !== undefined && previous.value.trim() === text ? previous.value : text,
+  });
+  readonly #periodUnknown = computed(
+    () => this.selection.start() === undefined && anyFailed(this.selection.list),
+  );
+  /** The page asks for nothing until it knows the period, so a failed period read stops it. */
+  protected readonly periodFailed = computed(
+    () => this.#address().text === '' && this.#periodUnknown(),
+  );
+  protected readonly listFailed = computed(
+    () =>
+      this.pages.failed() ||
+      anyFailed(this.money.currencies) ||
+      (this.#address().text !== '' && !this.#namesKnown() && anyFailed(this.#names)),
+  );
+  protected readonly failed = computed(() => this.periodFailed() || this.listFailed());
+  protected readonly loaded = computed(
+    () => this.pages.loaded() && this.money.currencies.hasValue(),
+  );
+  protected readonly filtersFailed = computed(() => anyFailed(this.#names, this.money.storages));
+  protected readonly sumsFailed = computed(() => anyFailed(this.#summary, this.#labelSums));
+  protected readonly summaryFailed = computed(() => anyFailed(this.#summary));
+  /** A search in all dates runs without the period list, so its failure leaves the rows. */
+  protected readonly periodsFailed = computed(
+    () => this.#address().text !== '' && this.#periodUnknown(),
+  );
   protected readonly isFiltered = computed(() => {
     const a = this.#address();
     return (
@@ -226,7 +282,6 @@ export class TransactionsPage {
   );
   protected readonly category = computed(() => this.#address().category);
   protected readonly addRequest = computed(() => addRequestFor(this.#address().category));
-  protected readonly selectedLabel = computed(() => this.#address().label);
   protected readonly values = computed(() => {
     const a = this.#address();
     return {
@@ -242,24 +297,34 @@ export class TransactionsPage {
     const m = this.m();
     const value = this.values();
     const all = { value: '', title: m.all };
+    const names = this.#lastNames()?.blocks ?? [];
+    const labels = this.labels().map((name) => ({ value: name, title: name }));
     return [
       {
         name: 'category',
         title: m.category,
         value: value.category,
-        options: [all, ...this.categories()],
+        options: [
+          all,
+          ...withChosen(this.categories(), value.category, () =>
+            categoryText(value.category, [...names, value.category], this.#core()),
+          ),
+        ],
       },
       {
         name: 'account',
         title: m.account,
         value: value.account,
-        options: [all, ...this.accounts()],
+        options: [
+          all,
+          ...withChosen(this.accounts(), value.account, () => m.accountNumber(value.account)),
+        ],
       },
       {
         name: 'label',
         title: m.label,
         value: value.label,
-        options: [all, ...this.labels().map((name) => ({ value: name, title: name }))],
+        options: [all, ...withChosen(labels, value.label, () => value.label)],
       },
       {
         name: 'type',
@@ -285,7 +350,7 @@ export class TransactionsPage {
     this.#summary.hasValue() ? this.m().count(this.#summary.value().count) : '',
   );
   protected readonly stats = computed(() => {
-    if (!this.#summary.hasValue()) return [];
+    if (!this.#summary.hasValue() || !this.money.currencies.hasValue()) return [];
     const m = this.m();
     const exponents = this.money.exponents();
     const money = (minor: number, currency: string): string =>
@@ -306,7 +371,7 @@ export class TransactionsPage {
     );
   });
   protected readonly labelRows = computed(() => {
-    if (!this.#labelSums.hasValue()) return [];
+    if (!this.#labelSums.hasValue() || !this.money.currencies.hasValue()) return [];
     const m = this.m();
     const exponents = this.money.exponents();
     return this.#labelSums.value().map((row) => {
@@ -330,7 +395,7 @@ export class TransactionsPage {
   readonly #typed = new Subject<string>();
 
   constructor() {
-    injectReloadOnChange(this.pages, this.#summary, this.#labelSums);
+    injectReloadOnChange(this.pages, this.#summary, this.#labelSums, this.#names);
     if (this.#arrival !== '') void inject(LiveAnnouncer).announce(this.#arrival, 'polite');
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => this.#sheet.dismiss());
@@ -339,7 +404,27 @@ export class TransactionsPage {
       .subscribe((text) => this.#search(text));
   }
 
-  protected type(text: string): void {
+  protected retry(): void {
+    reloadFailed(
+      this.selection.list,
+      this.money.currencies,
+      this.money.storages,
+      this.#names,
+      this.#summary,
+      this.#labelSums,
+    );
+    if (this.pages.failed()) this.pages.reload();
+  }
+
+  protected retryFilters(): void {
+    reloadFailed(this.#names, this.money.storages);
+  }
+
+  protected retrySums(): void {
+    reloadFailed(this.#summary, this.#labelSums);
+  }
+
+  protected typeSearch(text: string): void {
     this.searchDraft.set(text);
     this.#typed.next(text);
   }
@@ -353,12 +438,15 @@ export class TransactionsPage {
   }
 
   protected clear(): void {
-    const { period } = this.#address();
+    const { period, month } = this.#address();
     // Takes the place of a search that still waits for the typing to end.
-    this.type('');
+    this.typeSearch('');
     void this.#router.navigate([], {
       relativeTo: this.#route,
-      queryParams: period === undefined ? {} : { period },
+      queryParams: {
+        ...(period === undefined ? {} : { period }),
+        ...(month === undefined ? {} : { month }),
+      },
     });
   }
 

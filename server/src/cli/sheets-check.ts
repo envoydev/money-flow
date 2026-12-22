@@ -1,6 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
+import { errorLabel } from '../http/logged-error.ts';
 import { pgErrorOf } from '../http/validation.ts';
 import {
   compareImport,
@@ -116,13 +118,12 @@ function summaryOf(report: CheckReport): string[] {
 }
 
 // A PostgreSQL error's detail carries the failing row, which can hold a private label,
-// so only its code is printed.
+// so only its code and constraint name are printed.
 function failureLine(error: unknown): string {
   if (error instanceof ExtractionError)
     return `bad extraction - ${error.message} - nothing checked`;
-  const pgError = pgErrorOf(error);
-  if (pgError) return `database error ${pgError.code} - nothing checked`;
-  return 'check failed - nothing checked';
+  if (pgErrorOf(error)) return `${errorLabel(error)} - nothing checked`;
+  return `check failed: ${errorLabel(error)} - nothing checked`;
 }
 
 async function readReport(
@@ -148,7 +149,7 @@ async function readReport(
     await client.query('COMMIT');
     return { report: compareImport(extraction, imported, exponents), records: extraction.records };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();
@@ -183,8 +184,8 @@ export async function runSheetsCheck(
   const reportPath = join(dir, REPORT);
   try {
     await writeFile(reportPath, reportOf(report, records), 'utf8');
-  } catch {
-    deps.err(`checked, but the report could not be written to ${reportPath}`);
+  } catch (error) {
+    deps.err(`checked, but the report could not be written to ${reportPath}: ${errorLabel(error)}`);
     return 1;
   }
   deps.out(`report written to ${reportPath}`);
@@ -207,7 +208,7 @@ async function main(): Promise<void> {
     return;
   }
   const pool = createPool(config, {
-    error: (_obj, msg) => process.stderr.write(`${msg}\n`),
+    error: ({ err }, msg) => process.stderr.write(`${msg}: ${errorLabel(err)}\n`),
   });
   try {
     process.exitCode = await runSheetsCheck(process.argv.slice(2), {

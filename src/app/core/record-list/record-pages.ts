@@ -11,6 +11,8 @@ export interface RecordPages {
   readonly failed: Signal<boolean>;
   readonly hasMore: Signal<boolean>;
   readonly loadingMore: Signal<boolean>;
+  /** The first page is being read. */
+  readonly isLoading: Signal<boolean>;
   readonly moreError: Signal<string>;
   showMore(): Promise<void>;
   /** Asks for the first page again, for a list a saved record may have changed. */
@@ -43,6 +45,7 @@ export function injectRecordPages(filter: () => RecordsFilter | undefined): Reco
     failed: computed(() => first.error() !== undefined),
     hasMore: computed(() => more().cursor !== null),
     loadingMore,
+    isLoading: first.isLoading,
     moreError: computed(() => {
       const problem = more().problem;
       return problem === undefined ? '' : problemMessage(problem, core());

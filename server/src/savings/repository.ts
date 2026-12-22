@@ -42,7 +42,8 @@ const isSavings = (name: string): boolean => ['savings', 'pot'].includes(blockKi
 
 /**
  * Saved is the money carried into the latest period that has a carry-over, plus the moves from
- * that period on: a carry-over already holds every older move. A spend takes money out.
+ * that period on: a carry-over already holds every older move. A spend takes money out. A leg of
+ * a move between accounts counts in no saving, as in the sums of the records.
  */
 export async function listSavings(
   pool: pg.Pool,
@@ -59,7 +60,8 @@ export async function listSavings(
               CASE WHEN r.direction = 'spend' THEN -r.amount_minor ELSE r.amount_minor END AS minor
          FROM records AS r
          JOIN kept AS k ON k.id = r.category_id
-        WHERE r.user_id = $1 AND r.direction <> 'planned' AND r.period_start <= $2::date
+        WHERE r.user_id = $1 AND r.direction <> 'planned' AND r.move_id IS NULL
+          AND r.period_start <= $2::date
      ),
      carried AS (
        SELECT category_id, currency, max(period_start) AS since

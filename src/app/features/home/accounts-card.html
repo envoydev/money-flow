@@ -1,13 +1,10 @@
 <section class="card" aria-labelledby="accounts-title">
   <header>
-    <h2 id="accounts-title">{{ m().myAccounts }}</h2>
+    <h2 id="accounts-title" tabindex="-1">{{ m().myAccounts }}</h2>
     <a class="see-all" routerLink="/accounts">{{ m().seeAll }}</a>
   </header>
   @if (failed()) {
-    <div class="failed" role="alert">
-      <p>{{ m().loadFailed }}</p>
-      <button type="button" class="retry" (click)="retry()">{{ m().tryAgain }}</button>
-    </div>
+    <app-load-failed (retry)="retry()" />
   } @else if (!loaded()) {
     <p class="muted">{{ m().loading }}</p>
   } @else if (hasAccounts()) {
@@ -29,6 +26,8 @@
         </li>
       }
     </ul>
+  } @else if (allArchived()) {
+    <p class="muted">{{ m().allArchived }}</p>
   } @else {
     <p class="muted">{{ sheetRows().length > 0 ? m().sheetBalances : m().noSheetBalances }}</p>
     @if (sheetRows().length > 0) {

@@ -23,12 +23,16 @@ import { focusAfterRender } from '../../core/focus';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
+import { lastValue } from '../../core/last-value';
 import { overdueIcon, paidIcon, setAsideIcon, toPayIcon } from '../../core/icon/icons';
+import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
-import { blockTitle } from '../../core/period/period';
+import { blockTitle } from '../../core/category-name/category-text';
 import { injectPeriodSelection } from '../../core/period/period-selection';
-import { injectReloadOnChange } from '../../core/records-changed';
+import { resetOnPeriod } from '../../core/period/reset-on-period';
+import { RecordsChanged, injectReloadOnChange } from '../../core/records-changed';
 import { BILLS_MESSAGES } from './bills.messages';
 
 type TabKey = 'all' | BillStatus;
@@ -49,13 +53,22 @@ interface PaidNotice {
 
 @Component({
   selector: 'app-bills-page',
-  imports: [EmptyState, Icon, MatButtonModule, MatFormFieldModule, MatInputModule, PageHeader],
+  imports: [
+    EmptyState,
+    Icon,
+    LoadFailed,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    PageHeader,
+  ],
   templateUrl: './bills-page.html',
   styleUrl: './bills-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BillsPage {
   readonly #billsApi = inject(BillsApi);
+  readonly #changed = inject(RecordsChanged);
   readonly #referenceApi = inject(ReferenceApi);
   readonly #addOpener = inject(AddOpener);
   readonly #injector = inject(Injector);
@@ -73,23 +86,36 @@ export class BillsPage {
 
   protected readonly m = this.#i18n.text(BILLS_MESSAGES);
   protected readonly selectedTab = signal<TabKey>('all');
-  /** The row that asks for its account; another period closes it. */
-  protected readonly paying = linkedSignal<string | undefined, number | null>({
-    source: () => this.#selection.start(),
-    computation: () => null,
+  // Kept when a later read of the same period fails, so the list and an open question stay.
+  readonly #all = lastValue(this.#bills, this.#selection.start);
+  /** The row that asks for its account; another period closes it, and so does its payment. */
+  protected readonly paying = linkedSignal<
+    { start: string | undefined; bills: readonly Bill[] | undefined },
+    number | null
+  >({
+    source: () => ({ start: this.#selection.start(), bills: this.#all() }),
+    computation: ({ start, bills }, previous) => {
+      if (previous === undefined || previous.source.start !== start) return null;
+      const bill = bills?.find((b) => b.id === previous.value);
+      return bill && !PAYABLE.includes(bill.status) ? null : previous.value;
+    },
   });
   protected readonly accountId = signal('');
   protected readonly busy = signal(false);
-  protected readonly notice = linkedSignal<string | undefined, PaidNotice | null>({
-    source: () => this.#selection.start(),
-    computation: () => null,
-  });
-  readonly #problem = signal<ApiProblem | undefined>(undefined);
+  protected readonly notice = resetOnPeriod<PaidNotice | null>(this.#selection.start, null);
+  readonly #problem = resetOnPeriod<ApiProblem | undefined>(this.#selection.start, undefined);
 
-  readonly #all = computed(() => (this.#bills.hasValue() ? this.#bills.value() : undefined));
-  protected readonly loaded = computed(() => this.#all() !== undefined);
-  protected readonly loadFailed = computed(() => this.#bills.error() !== undefined);
+  protected readonly loaded = computed(
+    () => this.#all() !== undefined && this.#currencies.hasValue(),
+  );
+  protected readonly loadFailed = computed(() => anyFailed(this.#bills, this.#currencies));
   protected readonly isEmpty = computed(() => this.#all()?.length === 0);
+  protected readonly periodFailed = computed(
+    () => this.#selection.start() === undefined && this.#selection.list.error() !== undefined,
+  );
+  /** Until then an empty account list does not say that the user has no account. */
+  protected readonly accountsKnown = computed(() => this.#storages.hasValue());
+  protected readonly accountsFailed = computed(() => this.#storages.error() !== undefined);
   protected readonly error = computed(() => {
     const problem = this.#problem();
     return problem === undefined ? '' : problemMessage(problem, this.#core());
@@ -151,7 +177,10 @@ export class BillsPage {
         (byCurrency.get(bill.currency) ?? 0) + Math.abs(bill.amountMinor),
       );
     }
-    return [...byCurrency].map(([currency, minor]) => this.#money(minor, currency));
+    return [...byCurrency].map(([currency, minor]) => ({
+      currency,
+      text: this.#money(minor, currency),
+    }));
   });
 
   constructor() {
@@ -163,15 +192,25 @@ export class BillsPage {
   }
 
   protected openAdd(): void {
+    const period = this.#selection.start();
     this.#addOpener.open({
       tab: 'spend',
       category: BILL_CATEGORY,
-      period: this.#selection.start(),
+      ...(period === undefined ? {} : { period }),
       notPaid: true,
     });
   }
 
+  protected retry(): void {
+    reloadFailed(this.#selection.list, this.#bills, this.#currencies, this.#storages);
+  }
+
+  protected reloadAccounts(): void {
+    this.#storages.reload();
+  }
+
   protected startPay(bill: Bill): void {
+    if (!this.accountsKnown()) return;
     this.#problem.set(undefined);
     this.notice.set(null);
     const first = this.accounts()[0];
@@ -185,6 +224,7 @@ export class BillsPage {
   }
 
   protected cancelPay(bill: Bill): void {
+    if (this.busy()) return;
     this.paying.set(null);
     this.#focusRow(bill.id, '.pay');
   }
@@ -211,12 +251,13 @@ export class BillsPage {
     const period = this.#selection.start();
     try {
       const updated = await this.#billsApi.undoPayment(bill.id, localToday());
+      this.#changed.notify();
       if (this.#selection.start() !== period) return;
       this.#replace(updated);
       if (this.notice()?.id === bill.id) this.notice.set(null);
       this.#focusRow(bill.id, '.pay');
     } catch (error) {
-      this.#problem.set(asApiProblem(error));
+      this.#failed(asApiProblem(error), period);
     } finally {
       this.busy.set(false);
     }
@@ -225,6 +266,7 @@ export class BillsPage {
   async #pay(bill: Bill, storageId: number | undefined): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
+    this.#problem.set(undefined);
     const period = this.#selection.start();
     try {
       const paidOn = localToday();
@@ -232,6 +274,7 @@ export class BillsPage {
         bill.id,
         storageId === undefined ? { paidOn } : { paidOn, storageId },
       );
+      this.#changed.notify();
       if (this.#selection.start() !== period) return;
       this.#replace(updated);
       this.paying.set(null);
@@ -241,7 +284,7 @@ export class BillsPage {
       });
       this.#focusRow(bill.id, '.undo');
     } catch (error) {
-      this.#problem.set(asApiProblem(error));
+      this.#failed(asApiProblem(error), period);
     } finally {
       this.busy.set(false);
     }
@@ -258,7 +301,12 @@ export class BillsPage {
     );
   }
 
-  /** Writing to a list that still loads would cancel the load, so then the load brings the change. */
+  /** A lost answer can hide a saved change, so the bills are read again. */
+  #failed(problem: ApiProblem, period: string | undefined): void {
+    if (problem.code === 'network') this.#changed.notify();
+    if (this.#selection.start() === period) this.#problem.set(problem);
+  }
+
   #replace(updated: Bill): void {
     const bills = this.#all();
     if (bills === undefined) return;

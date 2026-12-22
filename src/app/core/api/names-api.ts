@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { sendApi } from './api-error';
+import type { Names } from './api-types';
 
 export interface CreatedName {
   readonly name: string;
@@ -10,6 +11,10 @@ export interface CreatedName {
 @Injectable({ providedIn: 'root' })
 export class NamesApi {
   readonly #http = inject(HttpClient);
+
+  names(): Promise<Names> {
+    return sendApi(this.#http.get<Names>('/api/names'));
+  }
 
   /** Answers the stored spelling when the name exists in another case (`created: false`). */
   createCategory(name: string): Promise<CreatedName> {

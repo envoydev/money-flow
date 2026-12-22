@@ -36,12 +36,10 @@ describe('PeriodsApi', () => {
     expect(await balances).toEqual([]);
   });
 
-  it('reads the names and the settings, and saves the start day with PUT', async () => {
-    const names = api.names();
+  it('reads the settings, and saves the start day with PUT', async () => {
     const settings = api.settings();
     const saved = api.saveSettings(1);
 
-    httpMock.expectOne('/api/names').flush({ blocks: ['income'], labels: [] });
     httpMock
       .expectOne((r) => r.url === '/api/settings' && r.method === 'GET')
       .flush({
@@ -50,7 +48,6 @@ describe('PeriodsApi', () => {
     const put = httpMock.expectOne((r) => r.url === '/api/settings' && r.method === 'PUT');
     expect(put.request.body).toEqual({ periodStartDay: 1 });
     put.flush({ periodStartDay: 1, recordsMoved: 2 });
-    expect(await names).toEqual({ blocks: ['income'], labels: [] });
     expect(await settings).toEqual({ periodStartDay: 16 });
     expect(await saved).toEqual({ periodStartDay: 1, recordsMoved: 2 });
   });

@@ -1,0 +1,46 @@
+import { AppError } from '../http/errors.ts';
+import { isFlagTag } from '../periods/blocks.ts';
+
+export const MAX_NAME = 60;
+/** The list filter's word for 'no category'; never a category name. */
+export const NO_BLOCK = '-';
+
+const NAME_SUBJECT = { category: 'A category', label: 'A label' } as const;
+
+export function parseName(
+  value: string,
+  kind: 'category' | 'label',
+  max: number = MAX_NAME,
+): string {
+  const what = NAME_SUBJECT[kind];
+  const name = value.trim();
+  if (name.length === 0) {
+    throw new AppError(400, 'validation_failed', `${what} must not be blank.`, 'name_blank');
+  }
+  if (name.length > max) {
+    throw new AppError(
+      400,
+      'validation_failed',
+      `${what} must be at most ${max} characters.`,
+      'name_too_long',
+      { max },
+    );
+  }
+  if (kind === 'category' && name === NO_BLOCK) {
+    throw new AppError(
+      400,
+      'validation_failed',
+      `'${NO_BLOCK}' is kept for records with no category.`,
+      'category_reserved',
+    );
+  }
+  if (kind === 'label' && isFlagTag(name)) {
+    throw new AppError(
+      400,
+      'validation_failed',
+      `'${name}' is kept for the sheets' own flags.`,
+      'label_reserved',
+    );
+  }
+  return name;
+}

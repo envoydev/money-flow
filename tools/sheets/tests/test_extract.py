@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from tools.sheets import extract, inventory, versions
@@ -73,7 +74,19 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(coverage[("January", "B10")], "total")
         self.assertEqual(coverage[("ZZ-pots", "E2")], "copy")
         self.assertEqual(coverage[("January", "B1")], "period")
-        self.assertEqual(result.unclassified, [])
+        workbook = json.loads(inventory.workbook_file(self.inventory_dir, "2020/January.xlsx").read_text(encoding="utf-8"))
+        literal = {(title, cell) for title, sheet in workbook["sheets"].items() for cell, found in sheet["cells"].items()
+                   if found["type"] in extract.LITERAL_TYPES}
+        self.assertEqual(literal - set(coverage), set())
+
+    def test_refuses_a_second_kind_for_a_cell_without_the_title_of_its_sheet(self):
+        workbook = {"sheets": {"ZZ-first": {"cells": {}}, "ZZ-second": {"cells": {}}}}
+        context = extract.FileContext("2020/January.xlsx", workbook, extract.BlockTexts({}), extract.Extraction())
+        context.classify(context.sheets[1], 2, 5, "record")
+
+        with self.assertRaisesRegex(ValueError, "sheet 2, B5 classified twice: record and total") as refused:
+            context.classify(context.sheets[1], 2, 5, "total")
+        self.assertNotIn("ZZ-second", str(refused.exception))
 
     def test_writes_every_asked_field(self):
         result = self.run_extract(fixtures.build_old_family_workbook)
@@ -91,6 +104,30 @@ class ExtractTests(unittest.TestCase):
         income = result.records[1]
         self.assertEqual((income["date"], income["period_start"], income["period_end"]), (None, "2020-01-05", "2020-02-04"))
         self.assertEqual(result.records[0]["date"], "2020-01-05")
+
+    def test_lists_an_amount_typed_as_a_formula_and_no_formula_that_computes(self):
+        def build(path):
+            fixtures.build_old_family_workbook(path)
+            for coordinate, formula in (("E10", "=250"), ("B4", "=100+250"), ("I2", "=(2.5-1)*3"), ("Z51", "=TODAY()"), ("Z52", "=E10*2"),
+                                        ("Z53", '=SUM(INDIRECT(ADDRESS(3,COLUMN())&":"&ADDRESS(5,COLUMN())))')):
+                fixtures.add_formula_cell(path, coordinate, formula)
+
+        result = self.run_extract(build)
+
+        typed = [u["source"]["range"] for u in result.unknowns if u["seen"] == "a number typed as a formula"]
+        self.assertEqual(typed, ["I2", "B4", "E10"])
+        self.assertEqual(result.coverage["2020/January.xlsx"][("January", "E10")], "unknown")
+
+    def test_lists_a_savings_row_with_no_day(self):
+        def build(path):
+            fixtures.build_new_family_workbook(path)
+            fixtures.set_sheet_cell(path, "ZZ-savings", "G4", None)
+
+        result = self.run_extract(build, group="L13")
+
+        undated = [u for u in result.unknowns if u["source"]["sheet"] == "ZZ-savings"]
+        self.assertEqual([(u["source"]["range"], u["seen"]) for u in undated], [("G4:I4", "a savings row with no date")])
+        self.assertEqual(undated[0]["record_id"], result.records[-1]["id"])
 
     def test_never_emits_two_records_from_one_cell(self):
         result = self.run_extract(fixtures.build_new_family_workbook, group="L13")
@@ -119,6 +156,17 @@ class ExtractTests(unittest.TestCase):
             ("D26:E26", "a pot balance that does not equal the previous balance plus the items"),
         ])
 
+    def test_checks_each_of_two_pots_in_one_column_by_its_own_balances(self):
+        def build(path):
+            fixtures.build_month_sheet_blocks_workbook(path)
+            for coordinate, value in (("D30", "ZZ-second-pot"), ("D31", "ZZ-balance"), ("E31", 50), ("D32", "ZZ-item4"), ("E32", 5),
+                                      ("D33", "ZZ-balance"), ("E33", 56)):
+                fixtures.set_sheet_cell(path, "January", coordinate, value)
+
+        result = self.run_extract(build, group="L01")
+
+        self.assertEqual([u["source"]["range"] for u in result.unknowns if u["seen"].startswith("a pot balance")], ["D26:E26", "D33:E33"])
+
     def test_marks_done_flags_of_empty_planned_rows(self):
         result = self.run_extract(fixtures.build_new_family_workbook, group="L13")
 
@@ -144,6 +192,10 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual([b["source"]["range"] for b in result.balances], ["A21:B21", "A23:B23", "A25:B25", "A27:B27", "A29:B29"])
         self.assertEqual([(u["source"]["range"], u["seen"]) for u in result.unknowns],
                          [("A27:B27", "a ledger balance that does not equal the previous balance plus the movements")])
+
+    def test_names_the_file_and_the_map_for_a_layout_without_a_family(self):
+        with self.assertRaisesRegex(ValueError, r"2020/January\.xlsx.*L99.*GROUP_FAMILY"):
+            self.run_extract(fixtures.build_old_family_workbook, group="L99")
 
     def test_every_group_has_a_family(self):
         self.assertEqual(sorted(versions.GROUP_FAMILY), [f"L{n:02d}" for n in range(1, 15)])

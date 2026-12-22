@@ -1,5 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -186,5 +190,175 @@ describe('CellsPage', () => {
       expect(alert()).toContain('З цієї клітинки вже створено запис; спочатку видаліть його.');
     });
     expect(alert()).not.toContain('server words');
+  });
+
+  async function dismiss(id: number): Promise<void> {
+    rows()[0]?.querySelector<HTMLButtonElement>('button')?.click();
+    await answer(`/api/unsettled/${id}`, aCell({ id, status: 'dismissed' }), 'PATCH');
+    await settle();
+  }
+
+  it('loads the next page, not saying the list is empty, once every shown cell is settled', async () => {
+    await dismiss(4);
+    await dismiss(5);
+    expect(root().textContent).not.toContain('No cells here.');
+    await answer('/api/unsettled?status=open&cursor=5', {
+      items: [aCell({ id: 6 })],
+      nextCursor: null,
+    });
+    await settle();
+
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('keeps Show more, and no empty text, when the next page fails to load', async () => {
+    await dismiss(4);
+    await dismiss(5);
+    const next = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne('/api/unsettled?status=open&cursor=5');
+    });
+    next.error(new ProgressEvent('error'));
+
+    await vi.waitFor(() => {
+      harness.fixture.detectChanges();
+      expect(root().querySelector('[role="alert"]')).not.toBeNull();
+    });
+    expect(button('Show more')).toBeDefined();
+    expect(root().textContent).not.toContain('No cells here.');
+  });
+
+  it('moves the focus to Undo after a dismiss, and back to the cell after the undo', async () => {
+    await dismiss(4);
+    await vi.waitFor(() => expect(document.activeElement).toBe(button('Undo')));
+
+    button('Undo')?.click();
+    await answer('/api/unsettled/4', aCell({ id: 4 }), 'PATCH');
+    await settle();
+    await vi.waitFor(() => expect(rows()[0]?.contains(document.activeElement)).toBe(true));
+  });
+
+  it('keeps the empty notice line readable to a screen reader', () => {
+    const line = root().querySelector('.undo-line') as HTMLElement;
+    expect(getComputedStyle(line).display).not.toBe('none');
+  });
+
+  async function show(status: string, body: unknown): Promise<void> {
+    const select = root().querySelector('select')!;
+    select.value = status;
+    select.dispatchEvent(new Event('input'));
+    select.dispatchEvent(new Event('change'));
+    await answer(`/api/unsettled?status=${status}`, body);
+    await settle();
+  }
+
+  /** An answer reaches the page a few microtasks after its flush. */
+  async function arrive(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
+  }
+
+  async function sentPatch(): Promise<TestRequest> {
+    return vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne((req) => req.method === 'PATCH');
+    });
+  }
+
+  const recorded = {
+    items: [aCell({ id: 7, status: 'recorded', recordId: 30 })],
+    nextCursor: null,
+  };
+
+  it('offers no Undo on another list than the one the cell was dismissed from', async () => {
+    rows()[0]?.querySelector<HTMLButtonElement>('button')?.click();
+    const patch = await sentPatch();
+    await show('recorded', recorded);
+    patch.flush(aCell({ id: 4, status: 'dismissed' }));
+    await arrive();
+
+    expect(button('Undo')).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('adds no cell to another list when the undo answers late', async () => {
+    await dismiss(4);
+    button('Undo')?.click();
+    const patch = await sentPatch();
+    await show('recorded', recorded);
+    patch.flush(aCell({ id: 4 }));
+    await arrive();
+
+    expect(rows().map((row) => row.dataset['cell'])).toEqual(['7']);
+  });
+
+  it('shows no error of a dismiss on a list opened since', async () => {
+    rows()[0]?.querySelector<HTMLButtonElement>('button')?.click();
+    const patch = await sentPatch();
+    await show('recorded', recorded);
+    patch.error(new ProgressEvent('error'));
+    await arrive();
+
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows no error of a next page on a list opened since', async () => {
+    button('Show more')?.click();
+    const next = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne('/api/unsettled?status=open&cursor=5');
+    });
+    await show('recorded', recorded);
+    next.error(new ProgressEvent('error'));
+    await arrive();
+
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('turns every row button off, still focusable, while one row saves', async () => {
+    rows()[0]?.querySelector<HTMLButtonElement>('button')?.click();
+    const patch = await sentPatch();
+    harness.fixture.detectChanges();
+
+    const buttons = [...root().querySelectorAll<HTMLButtonElement>('tr.cell button')];
+    expect(buttons).toHaveLength(4);
+    expect(buttons.map((b) => b.getAttribute('aria-disabled'))).toEqual(Array(4).fill('true'));
+    expect(buttons.map((b) => b.disabled)).toEqual(Array(4).fill(false));
+
+    for (const each of buttons) each.click();
+    http.expectNone((req) => req.method === 'PATCH');
+    expect(TestBed.inject(AddOpener).request()).toBeNull();
+
+    patch.flush(aCell({ id: 4, status: 'dismissed' }));
+    await settle();
+  });
+
+  it('marks no cell while the list is read again', async () => {
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    button('Not money')?.click();
+    expect(http.match((req) => req.method === 'PATCH')).toHaveLength(0);
+    expect(button('Not money')?.getAttribute('aria-disabled')).toBe('true');
+
+    await answer('/api/unsettled?status=open', { items: [aCell({ id: 4 })], nextCursor: null });
+    await settle();
+    expect(button('Not money')?.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('undoes nothing while the list is read again', async () => {
+    button('Not money')?.click();
+    await answer('/api/unsettled/4', aCell({ id: 4, status: 'dismissed' }), 'PATCH');
+    await settle();
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    button('Undo')?.click();
+    expect(http.match((req) => req.method === 'PATCH')).toHaveLength(0);
+
+    await answer('/api/unsettled?status=open', { items: [aCell({ id: 5 })], nextCursor: null });
+    await settle();
   });
 });

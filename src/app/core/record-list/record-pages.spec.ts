@@ -55,6 +55,33 @@ describe('injectRecordPages', () => {
     request.flush({ items: [], nextCursor: null });
   });
 
+  it('is loading while the first page is read again', async () => {
+    expect(pages.isLoading()).toBe(false);
+
+    pages.reload();
+    expect(pages.isLoading()).toBe(true);
+    TestBed.tick();
+    http.expectOne((req) => req.url === '/api/records').flush({ items: [], nextCursor: null });
+
+    await vi.waitFor(() => expect(pages.isLoading()).toBe(false));
+  });
+
+  it('leaves a More page asked for before a new read out of the new list', async () => {
+    const more = pages.showMore();
+    const late = http.expectOne((req) => req.params.get('cursor') === '9');
+
+    pages.reload();
+    TestBed.tick();
+    http
+      .expectOne((req) => req.url === '/api/records' && !req.params.has('cursor'))
+      .flush({ items: [aRecord({ id: 7 })], nextCursor: null });
+    await vi.waitFor(() => expect(pages.records().map((record) => record.id)).toEqual([7]));
+    late.flush({ items: [aRecord({ id: 8 })], nextCursor: null });
+    await more;
+
+    expect(pages.records().map((record) => record.id)).toEqual([7]);
+  });
+
   it('shows the failed More page in Ukrainian', async () => {
     await failMore();
     TestBed.inject(I18n).setLang('uk');

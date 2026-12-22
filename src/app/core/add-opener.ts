@@ -9,6 +9,8 @@ export interface AddRequest {
   readonly saving?: string;
   /** Money leaves the saving instead of entering it. */
   readonly takeOut?: boolean;
+  /** The currency the saving holds. */
+  readonly currency?: string;
   readonly account?: number;
   /** The unsettled workbook cell a saved record settles. */
   readonly cellId?: number;

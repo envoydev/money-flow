@@ -15,18 +15,19 @@ import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import { asApiProblem, problemMessage } from '../../core/api/api-error';
 import { NamesApi } from '../../core/api/names-api';
-import { PeriodsApi } from '../../core/api/periods-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
-import { CATEGORY_ICONS, categoryIcon } from '../../core/icon/icons';
+import { CATEGORY_ICONS, categoryIcon, isCategoryIcon } from '../../core/icon/icons';
 import { pickedIcons } from '../../core/icon/picked-icons';
 import { PageHeader } from '../../core/page-header/page-header';
-import { blockTitle, categoryText } from '../../core/period/period';
+import { lastValue } from '../../core/last-value';
+import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
+import { blockTitle, categoryText } from '../../core/category-name/category-text';
 import { NameForm } from './name-form';
 import { CATEGORIES_MESSAGES } from './settings.messages';
 
-const ICON_KEYS = Object.keys(CATEGORY_ICONS);
+const ICON_KEYS = Object.keys(CATEGORY_ICONS).filter(isCategoryIcon);
 const UNPICKED_ICON = categoryIcon('');
 
 @Component({
@@ -37,23 +38,22 @@ const UNPICKED_ICON = categoryIcon('');
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CategoriesPage {
-  readonly #periods = inject(PeriodsApi);
-  readonly #names = inject(NamesApi);
+  readonly #namesApi = inject(NamesApi);
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
-  readonly #list = resource({ loader: () => this.#periods.names() });
+  readonly #list = resource({ loader: () => this.#namesApi.names() });
+  protected readonly reload = injectQueuedReload(this.#list);
   private readonly listbox = viewChild<ElementRef<HTMLElement>>('picker');
 
   protected readonly m = this.#i18n.text(CATEGORIES_MESSAGES);
-  protected readonly loaded = computed(() => this.#list.hasValue());
+  readonly #lastList = lastValue(this.#list);
+  protected readonly loaded = computed(() => this.#lastList() !== undefined);
   protected readonly loadFailed = computed(() => this.#list.error() !== undefined);
-  readonly #pickedIcons = computed(() =>
-    pickedIcons(this.#list.hasValue() ? this.#list.value() : undefined),
-  );
+  readonly #pickedIcons = computed(() => pickedIcons(this.#lastList()));
   protected readonly categories = computed(() =>
-    (this.#list.hasValue() ? this.#list.value().blocks : []).map((name, _index, names) => {
+    (this.#lastList()?.blocks ?? []).map((name, _index, names) => {
       const picked = this.#pickedIcons().get(name);
       return {
         name,
@@ -64,9 +64,7 @@ export class CategoriesPage {
       };
     }),
   );
-  protected readonly labels = computed(() =>
-    this.#list.hasValue() ? this.#list.value().labels : [],
-  );
+  protected readonly labels = computed(() => this.#lastList()?.labels ?? []);
 
   protected readonly picking = signal<string | undefined>(undefined);
   protected readonly pickingTitle = computed(() =>
@@ -76,24 +74,24 @@ export class CategoriesPage {
     const name = this.picking();
     return name === undefined ? undefined : this.#pickedIcons().get(name);
   });
-  protected readonly iconOptions = computed(() =>
-    ICON_KEYS.map((key) => ({
-      key,
-      icon: CATEGORY_ICONS[key]!,
-      label: this.m().iconNames[key] ?? key,
-    })),
-  );
+  protected readonly iconOptions = computed(() => {
+    const names = this.m().iconNames;
+    return ICON_KEYS.map((key) => ({ key, icon: CATEGORY_ICONS[key], label: names[key] }));
+  });
   protected readonly iconSaved = signal('');
   protected readonly iconError = signal('');
-  readonly #busy = signal(false);
+  /** A failed save whose picker is no longer open. */
+  protected readonly missedError = signal('');
+  protected readonly busy = signal(false);
 
-  protected reload(): void {
-    this.#list.reload();
+  constructor() {
+    injectReloadOnChange(this.#list);
   }
 
   protected openPicker(name: string): void {
     this.iconSaved.set('');
     this.iconError.set('');
+    this.missedError.set('');
     this.picking.set(this.picking() === name ? undefined : name);
     afterNextRender(() => this.listbox()?.nativeElement.focus(), { injector: this.#injector });
   }
@@ -106,14 +104,16 @@ export class CategoriesPage {
 
   protected async setIcon(icon: string | null): Promise<void> {
     const name = this.picking();
-    if (name === undefined || this.#busy()) return;
-    this.#busy.set(true);
+    if (name === undefined || this.busy()) return;
+    this.busy.set(true);
     this.iconError.set('');
+    this.missedError.set('');
     try {
-      await this.#names.setIcon(name, icon);
-      this.picking.set(undefined);
-      this.#list.reload();
+      await this.#namesApi.setIcon(name, icon);
+      this.reload();
       this.iconSaved.set(this.m().iconSaved(blockTitle(name, this.#core())));
+      if (this.picking() !== name) return;
+      this.picking.set(undefined);
       afterNextRender(
         () =>
           this.#host.nativeElement
@@ -122,9 +122,14 @@ export class CategoriesPage {
         { injector: this.#injector },
       );
     } catch (error) {
-      this.iconError.set(problemMessage(asApiProblem(error), this.#core()));
+      const problem = asApiProblem(error);
+      // A lost answer can hide a saved icon.
+      if (problem.code === 'network') this.reload();
+      const text = problemMessage(problem, this.#core());
+      if (this.picking() === name) this.iconError.set(text);
+      else this.missedError.set(`${this.m().iconsFor(blockTitle(name, this.#core()))}: ${text}`);
     } finally {
-      this.#busy.set(false);
+      this.busy.set(false);
     }
   }
 }

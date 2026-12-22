@@ -1,14 +1,11 @@
 <section class="card" aria-labelledby="budget-title">
   <header>
-    <h2 id="budget-title">{{ m().budgetLeft }}</h2>
+    <h2 id="budget-title" tabindex="-1">{{ m().budgetLeft }}</h2>
     <a class="see-all" routerLink="/budget" [queryParams]="{ period: start() }">{{ m().seeAll }}</a>
   </header>
   @if (budget.error()) {
-    <div class="failed" role="alert">
-      <p>{{ m().loadFailed }}</p>
-      <button type="button" class="retry" (click)="budget.reload()">{{ m().tryAgain }}</button>
-    </div>
-  } @else if (!budget.hasValue()) {
+    <app-load-failed (retry)="budget.reload()" />
+  } @else if (!budget.hasValue() || !currencyKnown()) {
     <p class="muted">{{ m().loading }}</p>
   } @else if (rows().length === 0) {
     <app-empty-state [text]="m().budgetEmpty" />

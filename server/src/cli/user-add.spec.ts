@@ -61,6 +61,13 @@ describe('user:add', () => {
     expect(run.err).toEqual(['password must be at least 12 characters']);
   });
 
+  it('refuses a password that the login would not take', async () => {
+    const long = 'x'.repeat(257);
+    const run = io([long, long]);
+    expect(await runUserAdd(['bob'], run.deps)).toBe(1);
+    expect(run.err).toEqual(['password must be at most 256 characters']);
+  });
+
   it('refuses two passwords that do not match', async () => {
     const run = io(['a long enough pass', 'a long enough pazz']);
     expect(await runUserAdd(['bob'], run.deps)).toBe(1);

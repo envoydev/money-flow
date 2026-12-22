@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { CURRENCIES, aRecord, aStorage, aUser } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
@@ -35,6 +35,24 @@ describe('TransactionPage', () => {
       return getOne(path);
     });
     request.flush(body as object);
+  }
+
+  async function fail(path: string): Promise<void> {
+    const request = await vi.waitFor(() => {
+      TestBed.tick();
+      return getOne(path);
+    });
+    request.flush(null, { status: 500, statusText: 'Server Error' });
+  }
+
+  async function openWithFailedNames(record = RECORD): Promise<void> {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/transactions/7');
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: STORAGES });
+    await fail('/api/names');
+    await answer('/api/records/7', record);
+    await settle();
   }
 
   async function settle(): Promise<void> {
@@ -89,10 +107,14 @@ describe('TransactionPage', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([
-          { path: 'transactions/:id', component: TransactionPage },
-          { path: 'transactions', component: Blank },
-        ]),
+        provideRouter(
+          [
+            { path: 'transactions/:id', component: TransactionPage },
+            { path: 'transactions', component: Blank },
+          ],
+          // As the app sets it: a page that does not load is not a rejection.
+          withRouterConfig({ resolveNavigationPromiseOnError: true }),
+        ),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -166,6 +188,39 @@ describe('TransactionPage', () => {
     await settle();
 
     expect(root().querySelector('[role="alert"]')?.textContent).toContain('Transaction not found.');
+    expect(button('Try again')).toBeUndefined();
+  });
+
+  it('offers no form while the names fail, and saves the stored name after the retry', async () => {
+    const record = { ...RECORD, category: 'daily' };
+    await openWithFailedNames(record);
+
+    expect(root().querySelector('form')).toBeNull();
+    expect(button('Save')).toBeUndefined();
+    expect(root().querySelector('app-load-failed')?.textContent).toContain(
+      'This page could not be loaded.',
+    );
+
+    button('Try again')?.click();
+    await answer('/api/names', { ...NAMES, blocks: ['daily'] });
+    await settle();
+    expect(field<HTMLInputElement>('transaction-category').value).toBe('Everyday');
+    await submit();
+
+    const req = http.expectOne('/api/records/7');
+    expect(req.request.body).toMatchObject({ category: 'daily' });
+    req.flush(record);
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
+  it('speaks only Ukrainian in the failed state', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await openWithFailedNames();
+
+    expect(root().querySelector('app-load-failed')?.textContent).toContain(
+      'Не вдалося завантажити сторінку.',
+    );
+    expectNoEnglish(root(), []);
   });
 
   it('sends a category change with the same labels and the counted mark, and notifies', async () => {
@@ -326,6 +381,241 @@ describe('TransactionPage', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  async function sendDelete() {
+    button('Delete')?.click();
+    await settle();
+    button('Yes, delete')?.click();
+    return vi.waitFor(() => http.expectOne({ method: 'DELETE', url: '/api/records/7' }));
+  }
+
+  async function sendSave() {
+    root()
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    return vi.waitFor(() => http.expectOne({ method: 'PATCH', url: '/api/records/7' }));
+  }
+
+  const lost = (): ProgressEvent => new ProgressEvent('error');
+  const changes = (): number => TestBed.inject(RecordsChanged).count();
+  const sent = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it.each([
+    ['save', sendSave],
+    ['delete', sendDelete],
+  ])('keeps the user on the page they left for while the %s runs', async (_, send) => {
+    await openRecord();
+    const request = await send();
+    await harness.navigateByUrl('/transactions?q=tea');
+
+    request.flush(RECORD);
+    await sent();
+
+    expect(url()).toBe('/transactions?q=tea');
+    expect(changes()).toBe(1);
+  });
+
+  it('tells the other pages when a save answer is lost after the page was left', async () => {
+    await openRecord();
+    const request = await sendSave();
+    await harness.navigateByUrl('/transactions?q=tea');
+
+    request.error(lost());
+    await sent();
+
+    expect(changes()).toBe(1);
+  });
+
+  async function loseSaveAnswer(): Promise<void> {
+    (await sendSave()).error(lost());
+  }
+
+  const alert = (): string => root().querySelector('[role="alert"]')?.textContent ?? '';
+
+  it('compares a later save with the record read again after a lost save answer', async () => {
+    await openRecord();
+    await type('transaction-amount', '20');
+    await loseSaveAnswer();
+    await answer('/api/records/7', { ...RECORD, amountMinor: 2000 });
+    await answer('/api/names', NAMES);
+    await settle();
+    expect(alert()).not.toBe('');
+
+    await type('transaction-amount', '12.50');
+    const request = await sendSave();
+
+    expect(request.request.body).toMatchObject({ amountMinor: 1250 });
+    request.flush(RECORD);
+    await sent();
+  });
+
+  it('shows no save error when the list does not load after a save', async () => {
+    await openRecord();
+    const router = TestBed.inject(Router);
+    const loadList = () => Promise.reject(new TypeError('Failed to fetch'));
+    router.resetConfig([
+      { path: 'transactions/:id', component: TransactionPage },
+      { path: 'transactions', loadComponent: loadList },
+    ]);
+
+    (await sendSave()).flush(RECORD);
+    await sent();
+    // The page stays, so it hears of its own write and reads the names again.
+    await answer('/api/names', NAMES);
+    await settle();
+
+    expect(alert()).toBe('');
+    expect(changes()).toBe(1);
+  });
+
+  it('compares the next save with the saved record when the list did not load', async () => {
+    await openRecord();
+    TestBed.inject(Router).resetConfig([
+      { path: 'transactions/:id', component: TransactionPage },
+      { path: 'transactions', loadComponent: () => Promise.reject(new TypeError('no file')) },
+    ]);
+    await type('transaction-amount', '20');
+    (await sendSave()).flush({ ...RECORD, amountMinor: 2000 });
+    await sent();
+    await answer('/api/names', NAMES);
+    await settle();
+
+    await type('transaction-amount', '12.50');
+    const request = await sendSave();
+
+    expect(request.request.body).toMatchObject({ amountMinor: 1250 });
+    request.flush(RECORD);
+    await sent();
+    await answer('/api/names', NAMES);
+  });
+
+  it('keeps what was typed when the lost save did not happen', async () => {
+    await openRecord();
+    await type('transaction-amount', '20');
+    await type('transaction-note', 'ZZ-note');
+    await loseSaveAnswer();
+    await answer('/api/records/7', { ...RECORD });
+    await answer('/api/names', NAMES);
+    await settle();
+
+    expect(field('transaction-amount').value).toBe('20');
+    expect(field('transaction-note').value).toBe('ZZ-note');
+    const request = await sendSave();
+    expect(request.request.body).toMatchObject({ amountMinor: 2000, label: 'ZZ-note' });
+    request.flush(RECORD);
+    await sent();
+  });
+
+  it('takes the fresh value into a field the user did not touch, and does not send it', async () => {
+    await openRecord();
+    await type('transaction-amount', '20');
+    await loseSaveAnswer();
+    await answer('/api/records/7', { ...RECORD, label: 'ZZ-elsewhere' });
+    await answer('/api/names', NAMES);
+    await settle();
+
+    expect(field('transaction-note').value).toBe('ZZ-elsewhere');
+    const request = await sendSave();
+    expect(request.request.body).not.toHaveProperty('label');
+    request.flush(RECORD);
+    await sent();
+  });
+
+  it('keeps the form and the error when the read after a lost save fails too', async () => {
+    await openRecord();
+    await type('transaction-amount', '20');
+    await loseSaveAnswer();
+    await fail('/api/records/7');
+    await answer('/api/names', NAMES);
+    await settle();
+
+    expect(alert()).not.toBe('');
+    expect(field('transaction-amount').value).toBe('20');
+    expect(button('Save')?.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('keeps the confirm buttons focusable while deleting, and a second press does nothing', async () => {
+    await openRecord();
+    const request = await sendDelete();
+    await settle();
+    const confirm = button('Yes, delete')!;
+    const cancel = button('Cancel')!;
+    expect([confirm.disabled, cancel.disabled]).toEqual([false, false]);
+    expect(confirm.getAttribute('aria-disabled')).toBe('true');
+    expect(cancel.getAttribute('aria-disabled')).toBe('true');
+
+    confirm.click();
+    cancel.click();
+    await settle();
+
+    expect(button('Yes, delete')).toBeDefined();
+    http.expectNone('/api/records/7');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
+  it('gives the focus back to Delete after a failed delete', async () => {
+    await openRecord();
+    (await sendDelete()).flush(null, { status: 500, statusText: 'Server Error' });
+
+    await vi.waitFor(() => {
+      harness.fixture.detectChanges();
+      expect(button('Delete')).toBeDefined();
+      expect(document.activeElement).toBe(button('Delete'));
+    });
+  });
+
+  it('counts a lost delete as done when the record is gone', async () => {
+    await openRecord();
+    const request = await sendDelete();
+
+    request.error(lost());
+    const read = await vi.waitFor(() => getOne('/api/records/7'));
+    read.flush(
+      { error: { code: 'not_found', message: 'No such record.', reason: 'record_missing' } },
+      { status: 404, statusText: 'Not Found' },
+    );
+
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+    expect(TestBed.inject(Location).getState()).toMatchObject({ notice: 'Transaction deleted.' });
+    expect(changes()).toBe(1);
+  });
+
+  it('stays on the record when a lost delete did not happen', async () => {
+    await openRecord();
+    const request = await sendDelete();
+
+    request.error(lost());
+    await answer('/api/records/7', RECORD);
+    await answer('/api/names', NAMES);
+
+    await vi.waitFor(() => {
+      harness.fixture.detectChanges();
+      expect(root().querySelector('[role="alert"]')).not.toBeNull();
+    });
+    expect(url()).toBe('/transactions/7');
+    expect(changes()).toBe(1);
+  });
+
+  it.each([
+    ['/transactions?category=ZZ-daily&month=2026-11', '?category=ZZ-daily&period=2026-12-16'],
+    ['/transactions?q=tyres&period=2026-11-16', '?q=tyres&period=2026-12-16'],
+    ['/transactions?q=tyres', '?q=tyres'],
+  ])('goes back from %s to where the moved record shows', async (from, query) => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(from);
+    await harness.navigateByUrl('/transactions/7');
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: STORAGES });
+    await answer('/api/names', NAMES);
+    await answer('/api/records/7', RECORD);
+    await settle();
+    const request = await sendSave();
+
+    request.flush({ ...RECORD, periodStart: '2026-12-16' });
+
+    await vi.waitFor(() => expect(url()).toBe(`/transactions${query}`));
+  });
+
   it('sends nothing on Cancel and gives the focus back to Delete', async () => {
     await openRecord();
 
@@ -336,6 +626,39 @@ describe('TransactionPage', () => {
 
     await vi.waitFor(() => expect(document.activeElement).toBe(button('Delete')));
     http.expectNone('/api/records/7');
+  });
+
+  it('makes text left in the label box a label before the save', async () => {
+    await openRecord();
+    await type('transaction-labels', 'ZZ-trip');
+
+    await submit();
+
+    const request = http.expectOne('/api/records/7');
+    expect(request.request.body.labels).toEqual(['ZZ-food', 'ZZ-trip']);
+    request.flush(RECORD);
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
+  it('does not save a label that cannot be one, and focuses the box', async () => {
+    await openRecord();
+    await type('transaction-labels', 'z'.repeat(61));
+
+    await submit();
+
+    http.expectNone('/api/records/7');
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain('60');
+    await vi.waitFor(() => expect(document.activeElement).toBe(field('transaction-labels')));
+  });
+
+  it('ties the delete question to the button that takes the focus', async () => {
+    await openRecord();
+
+    button('Delete')?.click();
+    await settle();
+
+    const id = button('Yes, delete')?.getAttribute('aria-describedby');
+    expect(root().querySelector(`#${id}`)?.textContent).toContain('Delete this transaction?');
   });
 
   it('names both sides when the record is a move leg', async () => {
@@ -357,5 +680,67 @@ describe('TransactionPage', () => {
     await settle();
     expect(root().textContent).toContain('Видалити цю операцію?');
     expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food', 'ZZ-wallet', 'ZZ-bank', 'UAH']);
+  });
+
+  const missing = { error: { code: 'not_found', message: 'm', reason: 'record_missing' } };
+  const notFound = { status: 404, statusText: 'Not Found' };
+
+  async function expectDeleted(): Promise<void> {
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+    expect(TestBed.inject(Location).getState()).toMatchObject({ notice: 'Transaction deleted.' });
+  }
+
+  it('counts a delete of a record that is gone already as done', async () => {
+    await openRecord();
+    (await sendDelete()).flush(missing, notFound);
+
+    await expectDeleted();
+  });
+
+  it('counts a second Delete as done after a lost delete and a lost read', async () => {
+    await openRecord();
+    (await sendDelete()).error(lost());
+    (await vi.waitFor(() => getOne('/api/records/7'))).error(lost());
+    await answer('/api/names', NAMES);
+    await settle();
+
+    (await sendDelete()).flush(missing, notFound);
+
+    await expectDeleted();
+  });
+
+  it('keeps what was typed when the names are read again', async () => {
+    await openRecord();
+    await type('transaction-note', 'ZZ-typed');
+    await type('transaction-category', 'ZZ-new category');
+    TestBed.inject(RecordsChanged).notify();
+
+    await answer('/api/names', { ...NAMES, blocks: [...NAMES.blocks, 'ZZ-other'] });
+    await settle();
+
+    expect(field('transaction-note').value).toBe('ZZ-typed');
+    expect(field('transaction-category').value).toBe('ZZ-new category');
+  });
+
+  it('keeps the form and what was typed when a new read of the names fails', async () => {
+    await openRecord();
+    await type('transaction-note', 'ZZ-typed');
+    TestBed.inject(RecordsChanged).notify();
+
+    await fail('/api/names');
+    await settle();
+
+    expect(field('transaction-note').value).toBe('ZZ-typed');
+    expect(root().querySelector('app-load-failed')).toBeNull();
+  });
+
+  it('shows an untouched category in the language picked later', async () => {
+    await openRecord(aRecord({ ...RECORD, category: 'daily' }), 7, ['daily']);
+    expect(field('transaction-category').value).toBe('Everyday');
+
+    TestBed.inject(I18n).setLang('uk');
+    await settle();
+
+    expect(field('transaction-category').value).toBe('Щоденні витрати');
   });
 });

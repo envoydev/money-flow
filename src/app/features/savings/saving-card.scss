@@ -21,7 +21,7 @@ h3 {
 }
 
 .none {
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .saved b,
@@ -38,7 +38,7 @@ h3 {
 
 .due,
 .monthly {
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .moves {
@@ -47,7 +47,7 @@ h3 {
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .actions {

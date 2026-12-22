@@ -1,3 +1,5 @@
+@use '@angular/material' as mat;
+
 :host {
   display: block;
 }
@@ -45,8 +47,12 @@ h1 {
 }
 
 .add {
-  --mat-button-filled-container-color: var(--color-button);
-  --mat-button-filled-label-text-color: var(--color-on-button);
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--color-button),
+      filled-label-text-color: var(--color-on-button),
+    )
+  );
 }
 
 .add-label {

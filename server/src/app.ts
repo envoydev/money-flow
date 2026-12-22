@@ -25,14 +25,15 @@ export interface AppDeps {
 
 const HEALTH_TIMEOUT_MS = 2000;
 
-async function databaseAnswers(pool: pg.Pool): Promise<boolean> {
+async function databaseFailure(pool: pg.Pool): Promise<unknown> {
   let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), HEALTH_TIMEOUT_MS);
+  const timeout = new Promise<unknown>((resolve) => {
+    const late = new Error(`no answer in ${HEALTH_TIMEOUT_MS} ms`);
+    timer = setTimeout(() => resolve(late), HEALTH_TIMEOUT_MS);
   });
   const probe = pool.query('SELECT 1').then(
-    () => true,
-    () => false,
+    () => null,
+    (error: unknown) => error,
   );
   try {
     return await Promise.race([probe, timeout]);
@@ -62,8 +63,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(workbookPlugin, { pool: deps.pool });
 
   app.get('/api/health', async (request, reply) => {
-    if (await databaseAnswers(deps.pool)) return { status: 'ok' };
-    request.log.warn('health check failed');
+    const failure = await databaseFailure(deps.pool);
+    if (failure === null) return { status: 'ok' };
+    request.log.warn({ err: failure }, 'health check failed');
     return reply.code(503).send(envelope('internal', 'The database does not answer.'));
   });
 

@@ -7,21 +7,12 @@
 }
 
 .data-table {
-  inline-size: 100%;
-  border-collapse: collapse;
-
   th {
-    padding: var(--space-3) var(--space-4);
-    text-align: start;
     font: var(--mat-sys-label-large);
-    color: var(--color-muted-text);
-    background: var(--color-field);
   }
 
   td {
-    padding: var(--space-3) var(--space-4);
     vertical-align: middle;
-    border-block-end: 1px solid var(--color-line);
     overflow-wrap: anywhere;
   }
 }

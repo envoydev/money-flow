@@ -106,7 +106,14 @@ export const billsPlugin = fp<BillsPluginOptions>(
         };
         const result = await payBill(pool, user.id, id, payment).catch((error: unknown) => {
           if (pgErrorOf(error)?.code !== FOREIGN_KEY_VIOLATION) throw error;
-          throw new AppError(400, 'validation_failed', 'Unknown storage.', 'storage_unknown');
+          throw new AppError(
+            400,
+            'validation_failed',
+            'Unknown storage.',
+            'storage_unknown',
+            undefined,
+            error,
+          );
         });
         const bill = billOf(result);
         request.log.info({ userId: user.id, recordId: id }, 'bill paid');

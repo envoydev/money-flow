@@ -10,6 +10,7 @@ import {
   linkedSignal,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { FormField, form, submit, validate } from '@angular/forms/signals';
@@ -29,6 +30,12 @@ import { SAVINGS_MESSAGES } from './savings.messages';
 
 const DEFAULT_CURRENCY = 'UAH';
 
+interface GoalModel {
+  readonly currency: string;
+  readonly target: string;
+  readonly dueOn: string;
+}
+
 /** Sets or changes the goal of one saving; a saving with no money yet also picks its currency. */
 @Component({
   selector: 'app-goal-form',
@@ -46,6 +53,8 @@ export class GoalForm {
   readonly goal = input<SavingsGoal | null>(null);
   readonly saved = output();
   readonly cancelled = output();
+  /** The answer was lost, so the list may be out of date. */
+  readonly reloadRequested = output();
 
   readonly #api = inject(SavingsApi);
   readonly #injector = inject(Injector);
@@ -54,16 +63,20 @@ export class GoalForm {
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(SAVINGS_MESSAGES);
 
-  readonly #model = linkedSignal(() => {
-    const initial = this.goal();
-    const currency = this.currency() ?? this.#defaultCurrency();
-    return {
-      currency,
-      target: initial ? formatMinor(initial.targetMinor, this.#exponent(currency)) : '',
-      dueOn: initial?.dueOn ?? '',
-    };
+  // A reload of the list gives a new goal object, which must not wipe what is typed.
+  readonly #model = linkedSignal<{ category: string; currency: string | null }, GoalModel>({
+    source: () => ({ category: this.category(), currency: this.currency() }),
+    computation: ({ category, currency }, previous) =>
+      untracked(() => {
+        const first = previous?.source.category === category && previous.source.currency === null;
+        if (!first || currency === null) return this.#startFrom(currency);
+        // The saving got its first currency under an open form: a picked one stays picked.
+        return { ...previous.value, currency: this.#picked ? previous.value.currency : currency };
+      }),
   });
-  protected readonly problem = signal('');
+  /** The user chose a currency in the list. */
+  #picked = false;
+  protected readonly error = signal('');
   private readonly targetInput = viewChild<ElementRef<HTMLInputElement>>('targetInput');
 
   protected readonly form = form(this.#model, (path) => {
@@ -76,7 +89,10 @@ export class GoalForm {
     );
   });
 
-  protected readonly fixedCurrency = computed(() => this.currency());
+  /** Null while the form shows its currency list. */
+  protected readonly fixedCurrency = computed(() =>
+    this.currency() === this.#model().currency ? this.currency() : null,
+  );
   protected readonly targetMessage = computed(() => {
     const state = this.form.target();
     return state.touched() ? state.errors()[0]?.message : undefined;
@@ -86,8 +102,18 @@ export class GoalForm {
     return state.touched() ? state.errors()[0]?.message : undefined;
   });
 
+  readonly submitting = computed(() => this.form().submitting());
+
   constructor() {
     afterNextRender(() => this.targetInput()?.nativeElement.focus(), { injector: this.#injector });
+  }
+
+  protected pickCurrency(): void {
+    this.#picked = true;
+  }
+
+  protected cancel(): void {
+    if (!this.submitting()) this.cancelled.emit();
   }
 
   protected onSubmit(event: Event): void {
@@ -95,7 +121,7 @@ export class GoalForm {
     if (this.form().submitting()) return;
     void submit(this.form, {
       action: async () => {
-        this.problem.set('');
+        this.error.set('');
         const { currency, target, dueOn } = this.#model();
         try {
           await this.#api.setGoal(
@@ -106,16 +132,27 @@ export class GoalForm {
           this.saved.emit();
         } catch (error) {
           const problem = asApiProblem(error);
-          this.problem.set(
+          this.error.set(
             problem.code === 'network'
               ? this.m().lostOnSave
               : problemMessage(problem, this.#core()),
           );
+          if (problem.code === 'network') this.reloadRequested.emit();
         }
         return undefined;
       },
       onInvalid: () => focusFirstInvalid(this.#host.nativeElement, this.#injector),
     });
+  }
+
+  #startFrom(savingCurrency: string | null): GoalModel {
+    const initial = this.goal();
+    const currency = savingCurrency ?? this.#defaultCurrency();
+    return {
+      currency,
+      target: initial ? formatMinor(initial.targetMinor, this.#exponent(currency)) : '',
+      dueOn: initial?.dueOn ?? '',
+    };
   }
 
   #defaultCurrency(): string {

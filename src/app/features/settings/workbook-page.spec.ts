@@ -173,6 +173,7 @@ describe('WorkbookPage', () => {
     await open();
     TestBed.inject(RecordsChanged).notify();
 
+    await answer('/api/periods?today=2026-12-07', LIST);
     await answer(CHECK_URL, { ...CHECK, changedInApp: 7 });
     await settle();
 

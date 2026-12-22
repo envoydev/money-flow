@@ -58,6 +58,98 @@ describe('LabelsField', () => {
     expect(changes).toEqual([['ZZ-rent']]);
   });
 
+  it('takes the same label in another case as the one already there', async () => {
+    await render(['ZZ-food']);
+
+    await typeAndAdd('zz-FOOD');
+
+    expect(changes).toEqual([]);
+    expect(root().querySelector('.field-error')?.textContent).toContain('already a label');
+  });
+
+  it('clears the error and keeps the keyboard in the box when a label is removed', async () => {
+    document.body.append(root());
+    await render(['ZZ-food', 'ZZ-rent']);
+    await typeAndAdd('ZZ-food');
+    const remove = root().querySelector<HTMLButtonElement>('.remove')!;
+
+    remove.focus();
+    remove.click();
+    await fixture.whenStable();
+
+    expect(root().querySelector('.field-error')).toBeNull();
+    expect(document.activeElement).toBe(input());
+    root().remove();
+  });
+
+  it('announces the error', async () => {
+    await render(['ZZ-food']);
+
+    await typeAndAdd('ZZ-food');
+
+    expect(root().querySelector('.field-error')?.getAttribute('role')).toBe('alert');
+  });
+
+  describe('typed text that is not a label yet', () => {
+    async function type(text: string): Promise<void> {
+      input().value = text;
+      input().dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+    }
+
+    it('is told to the form around it', async () => {
+      await render([]);
+      expect(fixture.componentInstance.pending()).toBe('');
+
+      await type(' ZZ-bread ');
+
+      expect(fixture.componentInstance.pending()).toBe('ZZ-bread');
+    });
+
+    it('becomes a label when the form takes it before a save', async () => {
+      await render(['ZZ-food']);
+      await type('ZZ-bread');
+
+      expect(fixture.componentInstance.takePending()).toBe(true);
+
+      expect(changes).toEqual([['ZZ-food', 'ZZ-bread']]);
+    });
+
+    it('is taken without a second copy when the label is there already', async () => {
+      await render(['ZZ-food']);
+      await type('zz-food');
+
+      expect(fixture.componentInstance.takePending()).toBe(true);
+      await fixture.whenStable();
+
+      expect(changes).toEqual([]);
+      expect(input().value).toBe('');
+      expect(root().querySelector('.field-error')).toBeNull();
+    });
+
+    it('does not hold the save after the refused text was deleted', async () => {
+      await render(['ZZ-food']);
+      await typeAndAdd('ZZ-food');
+      await type('');
+
+      expect(fixture.componentInstance.takePending()).toBe(true);
+      await fixture.whenStable();
+
+      expect(root().querySelector('.field-error')).toBeNull();
+    });
+
+    it('holds the save and says why when it cannot be a label', async () => {
+      await render([]);
+      await type('Z'.repeat(61));
+
+      expect(fixture.componentInstance.takePending()).toBe(false);
+      await fixture.whenStable();
+
+      expect(changes).toEqual([]);
+      expect(root().querySelector('.field-error')).not.toBeNull();
+    });
+  });
+
   it('offers the known labels as suggestions', async () => {
     await render([]);
 

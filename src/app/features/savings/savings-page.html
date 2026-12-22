@@ -4,6 +4,8 @@
       class="new-saving"
       matButton="outlined"
       type="button"
+      disabledInteractive
+      [disabled]="newSubmitting() || !currenciesKnown()"
       [attr.aria-expanded]="adding()"
       (click)="toggleAdding()"
     >
@@ -12,7 +14,7 @@
   </app-page-header>
 
   <p role="status" class="notice">{{ notice() }}</p>
-  @if (problem(); as text) {
+  @if (error(); as text) {
     <p class="problem" role="alert">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
     </p>
@@ -23,6 +25,7 @@
       <h2 id="new-saving-heading">{{ m().newSaving }}</h2>
       <app-new-saving-form
         [currencies]="currencyItems()"
+        [existing]="categories()"
         (created)="onCreated()"
         (reloadRequested)="reload()"
       />
@@ -30,9 +33,15 @@
   }
 
   @if (loadFailed()) {
-    <p role="alert">{{ m().loadFailed }}</p>
+    <app-load-failed [text]="m().loadFailed" (retry)="retry()" />
+  } @else if (periodFailed()) {
+    <app-load-failed (retry)="retry()" />
   } @else if (!loaded()) {
     <p>{{ m().loading }}</p>
+  }
+
+  <!-- Under the alert, not in place of it: a failed later read keeps what was read before. -->
+  @if (!loaded()) {
   } @else if (isEmpty()) {
     @if (!adding()) {
       <section class="card">
@@ -48,25 +57,27 @@
       <section class="savings" aria-labelledby="savings-heading">
         <h2 id="savings-heading" class="visually-hidden">{{ m().savingsHeading }}</h2>
         <ul class="cards">
-          @for (row of savings(); track row.category) {
+          @for (row of savings(); track row.trackId) {
             <li>
               <app-saving-card
-                [attr.data-saving]="row.category"
+                [attr.data-saving]="row.key"
                 [row]="row"
                 [busy]="busy()"
-                (putIn)="move(row.category, false)"
-                (takeOut)="move(row.category, true)"
-                (editGoal)="editGoal(row.category)"
+                [goalLocked]="goalSubmitting()"
+                (putIn)="move(row, false)"
+                (takeOut)="move(row, true)"
+                (editGoal)="editGoal(row.key)"
                 (removeGoal)="removeGoal(row)"
               >
-                @if (editing() === row.category) {
+                @if (editing() === row.key) {
                   <app-goal-form
                     [category]="row.category"
                     [currency]="row.currency"
                     [currencies]="currencyItems()"
                     [goal]="row.goalValue"
-                    (saved)="onGoalSaved(row.category)"
-                    (cancelled)="editGoal(row.category)"
+                    (saved)="onGoalSaved(row.key)"
+                    (cancelled)="editGoal(row.key)"
+                    (reloadRequested)="reload()"
                   />
                 }
               </app-saving-card>
@@ -78,10 +89,13 @@
 
     @if (pots().length > 0) {
       <section class="pots" aria-labelledby="pots-heading">
-        <h2 id="pots-heading">{{ m().potsHeading }}</h2>
+        <h2 id="pots-heading" tabindex="-1">{{ m().potsHeading }}</h2>
         <p class="hint">{{ m().potsHint }}</p>
+        @if (budgetFailed()) {
+          <app-load-failed [text]="m().budgetFailed" (retry)="retryBudget()" />
+        }
         <ul class="cards">
-          @for (pot of pots(); track pot.category) {
+          @for (pot of pots(); track pot.trackId) {
             <li class="card pot">
               <h3><app-category-name [name]="pot.category" /></h3>
               @if (pot.spentText; as spent) {

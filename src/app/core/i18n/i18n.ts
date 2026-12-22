@@ -2,13 +2,6 @@ import { DOCUMENT, computed, effect, inject, Injectable, type Signal, signal } f
 
 export type Lang = 'en' | 'uk';
 
-export interface PluralForms {
-  readonly one: string;
-  readonly few: string;
-  readonly many: string;
-  readonly other: string;
-}
-
 type Text =
   string | readonly string[] | Readonly<Record<string, string>> | ((...args: never[]) => string);
 
@@ -66,10 +59,5 @@ export class I18n {
 
   text<T>(table: Translations<T>): Signal<SameShape<T>> {
     return computed(() => table[this.#lang()]);
-  }
-
-  plural(n: number, forms: PluralForms): string {
-    const form = new Intl.PluralRules(this.#lang()).select(n);
-    return form === 'one' || form === 'few' || form === 'many' ? forms[form] : forms.other;
   }
 }

@@ -4,6 +4,12 @@ GROUP_FAMILY: dict[str, str] = {
 }
 
 
+def family_of(relative: str, group: str) -> str:
+    if group not in GROUP_FAMILY:
+        raise ValueError(f"{relative}: layout group {group} has no family - add it to GROUP_FAMILY in tools/sheets/versions/__init__.py")
+    return GROUP_FAMILY[group]
+
+
 def is_template(relative: str) -> bool:
-    # measured in Task 3: the only top-level workbooks are the two blank templates
+    # the only top-level workbooks are the two blank templates
     return "/" not in relative

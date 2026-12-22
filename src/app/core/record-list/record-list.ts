@@ -11,7 +11,8 @@ import { NO_PICKED_ICONS, type PickedIcons } from '../icon/picked-icons';
 import { flowOf } from '../flow';
 import { I18n } from '../i18n/i18n';
 import { formatAmount } from '../money';
-import { blockTitle, periodTitle } from '../period/period';
+import { periodTitle } from '../period/period';
+import { blockTitle } from '../category-name/category-text';
 import { RECORD_LIST_MESSAGES } from './record-list.messages';
 
 type ListMessages = (typeof RECORD_LIST_MESSAGES)['en'];

@@ -8,6 +8,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { CURRENCIES, aStorage } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
+import { problemText } from '../../core/api/api-error';
 import type { Storage } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
@@ -219,6 +220,85 @@ describe('AccountsPage', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toContain('ZZ-Cash');
   });
 
+  it('keeps the new account form open while its save runs', async () => {
+    await open();
+    button(root(), 'Add account').click();
+    await settle();
+    const name = root().querySelector<HTMLInputElement>('#account-name')!;
+    name.value = 'ZZ-New';
+    name.dispatchEvent(new Event('input'));
+    await settle();
+    root().querySelector('app-account-form form')!.dispatchEvent(new Event('submit'));
+    await settle();
+
+    const close = button(root(), 'Close');
+    expect(close.getAttribute('aria-disabled')).toBe('true');
+    close.click();
+    await settle();
+    expect(root().querySelector('app-account-form')).not.toBeNull();
+
+    http.expectOne('/api/storages').flush(BANK);
+    await reloaded();
+    expect(root().querySelector('app-account-form')).toBeNull();
+  });
+
+  it('gives the reason when a rename is refused with one', async () => {
+    await open();
+    const cash = card('ZZ-Cash');
+    await choose('ZZ-Cash', /Rename/);
+    button(cash, 'Save').click();
+    await settle();
+    http
+      .expectOne('/api/storages/2')
+      .flush(
+        { error: { code: 'not_found', reason: 'storage_missing', message: 'server words' } },
+        { status: 404, statusText: 'Not Found' },
+      );
+
+    await until(() =>
+      expect(root().querySelector('[role="alert"]')?.textContent).toContain(
+        'That account no longer exists.',
+      ),
+    );
+  });
+
+  async function deleteLastAccount(): Promise<void> {
+    await open([CASH]);
+    await choose('ZZ-Cash', /Delete/);
+    button(card('ZZ-Cash'), 'Yes, delete').click();
+    await settle();
+    http.expectOne('/api/storages/2').flush(null, { status: 204, statusText: 'No Content' });
+    await until(() => expect(text()).toContain('Account deleted.'));
+  }
+
+  const emptyButton = () => root().querySelector<HTMLButtonElement>('app-empty-state button');
+
+  it('moves focus to Add account once the last account has left the list', async () => {
+    await deleteLastAccount();
+
+    await reloaded([]);
+
+    await until(() => expect(document.activeElement).toBe(emptyButton()));
+  });
+
+  it('leaves the focus where the user moved it while the last account leaves', async () => {
+    await deleteLastAccount();
+    const move = button(root(), 'Move money');
+    move.focus();
+
+    await reloaded([]);
+
+    expect(emptyButton()).not.toBeNull();
+    expect(document.activeElement).toBe(move);
+  });
+
+  it('does not take the focus at the first load of an empty page', async () => {
+    await open([]);
+
+    expect(emptyButton()).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('explains an empty page with one button that opens the form', async () => {
     await open([]);
     expect(root().querySelector('app-empty-state')?.textContent).toContain('No accounts yet');
@@ -249,6 +329,70 @@ describe('AccountsPage', () => {
     expect(card('ZZ-New')).toBeDefined();
   });
 
+  async function addFirstAccount(): Promise<void> {
+    await open([]);
+    root().querySelector<HTMLButtonElement>('app-empty-state button')!.click();
+    await settle();
+    const name = root().querySelector<HTMLInputElement>('#account-name')!;
+    name.value = 'ZZ-New';
+    name.dispatchEvent(new Event('input'));
+    await settle();
+    root()
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    http
+      .expectOne('/api/storages')
+      .flush(aStorage({ id: 9, name: 'ZZ-New' }), { status: 201, statusText: 'Created' });
+    await until(() => expect(text()).toContain('Account added.'));
+  }
+
+  const added = [aStorage({ id: 9, name: 'ZZ-New' })];
+
+  it('moves focus to the list heading once the first account is in the list', async () => {
+    await addFirstAccount();
+
+    await reloaded(added);
+
+    await until(() => expect(document.activeElement?.id).toBe('accounts-heading'));
+  });
+
+  it('leaves the focus where the user moved it while the first list loads', async () => {
+    await addFirstAccount();
+    const move = button(root(), 'Move money');
+    move.focus();
+
+    await reloaded(added);
+
+    expect(document.activeElement).toBe(move);
+  });
+
+  it('does not take the focus when the control the user moved to leaves the page', async () => {
+    await addFirstAccount();
+    root().querySelector<HTMLButtonElement>('app-empty-state button')!.focus();
+
+    await reloaded(added);
+
+    expect(root().querySelector('#accounts-heading')).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('forgets the list heading when the read after the first account fails', async () => {
+    await addFirstAccount();
+    const failing = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne('/api/storages');
+    });
+    failing.flush('', { status: 500, statusText: 'Server Error' });
+    await settle();
+
+    TestBed.inject(RecordsChanged).notify();
+    await reloaded(added);
+
+    expect(root().querySelector('#accounts-heading')).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('opens the Move tab from Move money', async () => {
     await open();
     const opener = TestBed.inject(AddOpener);
@@ -267,5 +411,99 @@ describe('AccountsPage', () => {
     TestBed.inject(I18n).setLang('uk');
     await open();
     expectNoEnglish(root(), ['UAH', 'USD', 'ZZ-Bank', 'ZZ-Cash', 'ZZ-Old']);
+  });
+
+  it('keeps the warning of a lost answer through the reload that follows it', async () => {
+    await open();
+    const cash = card('ZZ-Cash');
+    await choose('ZZ-Cash', /Rename/);
+    button(cash, 'Save').click();
+    await settle();
+    http.expectOne('/api/storages/2').error(new ProgressEvent('error'));
+    await reloaded([BANK, { ...CASH }, OLD]);
+
+    expect(cash.querySelector('[role="alert"]')?.textContent).toContain('Connection lost');
+  });
+
+  it('does not call balances out of date when the currencies fail at the first load', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/accounts', AccountsPage);
+    await answer('/api/storages', { items: [BANK] });
+    const failing = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne('/api/currencies');
+    });
+    failing.flush('', { status: 500, statusText: 'Server Error' });
+    await settle();
+
+    expect(root().querySelector('.problem')).not.toBeNull();
+    expect(text()).not.toContain('out of date');
+
+    button(root(), 'Try again').click();
+    TestBed.tick();
+    const requests = http.match(() => true);
+    expect(requests.map((req) => req.request.url)).toEqual(['/api/currencies']);
+    requests[0]!.flush({ items: CURRENCIES });
+    await settle();
+    expect(card('ZZ-Bank')).toBeDefined();
+  });
+
+  it('keeps the balances, marked out of date, when a reload of them fails', async () => {
+    await open();
+    TestBed.inject(RecordsChanged).notify();
+    const failing = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne('/api/storages');
+    });
+    failing.flush('', { status: 500, statusText: 'Server Error' });
+    await settle();
+
+    expect(card('ZZ-Bank')).toBeDefined();
+    expect(text()).toContain('these balances may be out of date');
+  });
+
+  async function pump(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    harness.fixture.detectChanges();
+  }
+
+  it('reads the accounts again for a write made while they load', async () => {
+    await open();
+    const rename = async (name: string, id: number): Promise<void> => {
+      // By hand: the menu harness waits for every request, and one is held open here.
+      const scope = card(name);
+      scope.querySelector<HTMLButtonElement>('button[aria-label*="ZZ-"]')!.click();
+      await pump();
+      [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find((item) => /Rename/.test(item.textContent))!
+        .click();
+      await pump();
+      button(scope, 'Save').click();
+      await pump();
+      http.expectOne(`/api/storages/${id}`).flush({});
+      await pump();
+    };
+    await rename('ZZ-Cash', 2);
+    const first = http.expectOne('/api/storages');
+
+    await rename('ZZ-Bank', 1);
+    first.flush({ items: [BANK, CASH] });
+
+    await reloaded([BANK, CASH]);
+  });
+
+  it('says the server cannot be reached when the accounts do not load offline', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/accounts', AccountsPage);
+    await answer('/api/currencies', { items: CURRENCIES });
+    const failing = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne('/api/storages');
+    });
+    failing.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(root().querySelector('.problem')?.textContent).toContain(problemText('network'));
   });
 });

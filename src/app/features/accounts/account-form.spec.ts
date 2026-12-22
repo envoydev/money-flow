@@ -161,6 +161,28 @@ describe('AccountForm', () => {
     expectNoEnglish(host, ['UAH', 'USD', 'EUR', 'JPY']);
   });
 
+  it('gives the reason when the account limit refuses the new one', async () => {
+    await create();
+    await type('account-name', 'ZZ-Bank');
+    await submit();
+    http.expectOne('/api/storages').flush(
+      {
+        error: {
+          code: 'validation_failed',
+          reason: 'storages_full',
+          params: { max: 100 },
+          message: 'server words',
+        },
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    await vi.waitFor(async () => {
+      await tick();
+      expect(alertText()).toContain('You can keep at most 100 accounts.');
+    });
+  });
+
   it('keeps the connection-lost alert and asks for a reload', async () => {
     await create();
     let reloads = 0;

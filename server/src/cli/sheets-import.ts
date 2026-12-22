@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type pg from 'pg';
+import { errorLabel } from '../http/logged-error.ts';
 import { pgErrorOf } from '../http/validation.ts';
 import { ExtractionError, readExtraction, type Extraction } from '../sheets-import/extraction.ts';
 import { importSheets } from '../sheets-import/repository.ts';
@@ -46,12 +47,8 @@ function reportOf(extraction: Extraction): string {
 // so only its code and constraint name are printed.
 function failureLine(error: unknown): string {
   if (error instanceof ExtractionError) return `bad extraction - ${error.message} - nothing loaded`;
-  const pgError = pgErrorOf(error);
-  if (pgError) {
-    const on = pgError.constraint === undefined ? '' : ` on ${pgError.constraint}`;
-    return `database error ${pgError.code}${on} - nothing loaded`;
-  }
-  return 'import failed - nothing loaded';
+  if (pgErrorOf(error)) return `${errorLabel(error)} - nothing loaded`;
+  return `import failed: ${errorLabel(error)} - nothing loaded`;
 }
 
 export async function runSheetsImport(
@@ -112,8 +109,8 @@ export async function runSheetsImport(
   const reportPath = join(dir, REPORT);
   try {
     await writeFile(reportPath, reportOf(extraction), 'utf8');
-  } catch {
-    deps.err(`loaded, but the report could not be written to ${reportPath}`);
+  } catch (error) {
+    deps.err(`loaded, but the report could not be written to ${reportPath}: ${errorLabel(error)}`);
     return 1;
   }
   deps.out(`report written to ${reportPath}`);
@@ -133,7 +130,7 @@ async function main(): Promise<void> {
     return;
   }
   const pool = createPool(config, {
-    error: (_obj, msg) => process.stderr.write(`${msg}\n`),
+    error: ({ err }, msg) => process.stderr.write(`${msg}: ${errorLabel(err)}\n`),
   });
   try {
     process.exitCode = await runSheetsImport(process.argv.slice(2), {

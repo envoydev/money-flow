@@ -108,6 +108,15 @@ def set_cell(path: Path, coordinate: str, value) -> Path:
     return path
 
 
+def set_sheet_cell(path: Path, sheet: str, coordinate: str, value) -> Path:
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path)
+    workbook[sheet][coordinate] = value
+    workbook.save(path)
+    return path
+
+
 TEST_LABELS = {
     "income_heading": ["ZZ-income"],
     "mandatory_heading": ["ZZ-mandatory"],

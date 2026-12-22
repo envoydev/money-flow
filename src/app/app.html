@@ -1,6 +1,11 @@
-@if (logOutFailed()) {
-  <p class="alert" role="alert">{{ m().logOutFailed }}</p>
-}
+<div class="alerts">
+  @if (logOutFailed()) {
+    <p class="alert" role="alert">{{ m().logOutFailed }}</p>
+  }
+  @if (notLoaded()) {
+    <p class="alert" role="alert">{{ m().notLoaded }}</p>
+  }
+</div>
 <div class="layout" [class.signed-in]="user()">
   @if (user(); as signedIn) {
     <aside #sideMenu id="side-menu" class="sidebar" [class.open]="menuOpen()">
@@ -46,7 +51,17 @@
         <p>{{ m().loading }}</p>
       </div>
     }
-    <router-outlet />
+    @if (checkingSession() || unreachable() || (pageHidden() && notLoaded())) {
+      <!-- Outlives 'Try again', so the focus has a place to go. -->
+      <h1 class="app-title" tabindex="-1">MoneyFlow</h1>
+    }
+    @if (unreachable()) {
+      <app-load-failed [text]="m().serverUnreachable" (retry)="retrySession()" />
+    }
+    <!-- Hidden, not removed: the outlet keeps its page. -->
+    <div [hidden]="pageHidden()">
+      <router-outlet />
+    </div>
     @if (user()) {
       <button class="back-to-top" matButton type="button" (click)="backToTop()">
         {{ m().backToTop }}

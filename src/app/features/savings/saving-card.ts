@@ -16,6 +16,9 @@ export interface GoalView {
 }
 
 export interface SavingRow {
+  /** Category and currency: the server gives one line for each pair. */
+  readonly key: string;
+  readonly trackId: string;
   readonly category: string;
   readonly title: string;
   readonly currency: string | null;
@@ -37,6 +40,7 @@ export interface SavingRow {
 export class SavingCard {
   readonly row = input.required<SavingRow>();
   readonly busy = input(false);
+  readonly goalLocked = input(false);
   readonly putIn = output();
   readonly takeOut = output();
   readonly editGoal = output();

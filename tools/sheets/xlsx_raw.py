@@ -14,9 +14,7 @@ CONTENT_CHILDREN = ("v", "f", "is")
 
 @dataclass
 class RawCell:
-    cell_type: str | None
     value_text: str | None
-    has_formula: bool
 
 
 @dataclass
@@ -55,11 +53,7 @@ def _read_sheet(xml: bytes) -> RawSheet:
             raise ValueError("a cell without an r attribute - its position cannot be traced")
         sheet.non_empty_count += 1
         value = cell.find(_tag("v"))
-        sheet.cells[coordinate] = RawCell(
-            cell_type=cell.get("t"),
-            value_text=value.text if value is not None else None,
-            has_formula=_tag("f") in children,
-        )
+        sheet.cells[coordinate] = RawCell(value_text=value.text if value is not None else None)
     return sheet
 
 

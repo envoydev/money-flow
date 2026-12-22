@@ -1,3 +1,5 @@
+@use '@angular/material' as mat;
+
 :host {
   display: block;
 }
@@ -12,10 +14,6 @@ p,
 h2,
 ul {
   margin: 0;
-}
-
-.notice:empty {
-  display: none;
 }
 
 .list {
@@ -87,8 +85,12 @@ ul {
 
 .filters-button {
   display: none;
-  --mat-button-filled-container-color: var(--color-lime);
-  --mat-button-filled-label-text-color: var(--color-on-lime);
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--color-lime),
+      filled-label-text-color: var(--color-on-lime),
+    )
+  );
 }
 
 .stats {

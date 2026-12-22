@@ -1,3 +1,5 @@
+@use '@angular/material' as mat;
+
 // The parts the Spend, Income and Move tabs share.
 .section {
   display: grid;
@@ -79,9 +81,13 @@ mat-form-field {
 }
 
 .save {
-  --mat-button-filled-container-color: var(--color-button);
-  --mat-button-filled-label-text-color: var(--color-on-button);
-  --mat-button-filled-container-shape: var(--radius);
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--color-button),
+      filled-label-text-color: var(--color-on-button),
+      filled-container-shape: var(--radius),
+    )
+  );
   min-block-size: 3.25rem;
   inline-size: 100%;
   font: var(--mat-sys-title-medium);

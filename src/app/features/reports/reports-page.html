@@ -25,9 +25,9 @@
         </button>
       }
     </nav>
-    @if (currencies().length > 1) {
+    @if (currencyCodes().length > 1) {
       <div class="currencies" role="group" [attr.aria-label]="m().currencies">
-        @for (code of currencies(); track code) {
+        @for (code of currencyCodes(); track code) {
           <button
             type="button"
             class="chip"
@@ -41,20 +41,21 @@
     }
   </div>
 
-  @if (totals.error()) {
-    <div class="failed" role="alert">
-      <p>{{ m().loadFailed }} {{ error() }}</p>
-      <button type="button" class="retry" (click)="totals.reload()">{{ m().tryAgain }}</button>
-    </div>
-  } @else if (!totals.hasValue()) {
+  @if (failed()) {
+    <app-load-failed [text]="failedText()" (retry)="retry()" />
+  } @else if (!totals.hasValue() || !currencyList.hasValue()) {
     <p class="muted">{{ m().loading }}</p>
   } @else if (isEmpty()) {
     <section class="card">
       <app-empty-state [text]="m().emptyYear(year())">
-        @if (lastYear.value(); as last) {
-          <a matButton="filled" routerLink="/reports" [queryParams]="{ year: last }">{{
-            m().goToYear(last)
-          }}</a>
+        @if (lastYear.error()) {
+          <app-load-failed (retry)="lastYear.reload()" />
+        } @else if (lastYear.value(); as last) {
+          @if (last !== year()) {
+            <a matButton="filled" routerLink="/reports" [queryParams]="{ year: last }">{{
+              m().goToYear(last)
+            }}</a>
+          }
         } @else if (lastYear.status() === 'resolved') {
           <p class="muted">{{ m().nothingYet }}</p>
         }
@@ -81,7 +82,10 @@
     </section>
 
     <section class="card" aria-labelledby="months-title">
-      <h2 id="months-title">{{ m().tableTitle(year()) }}</h2>
+      <h2 id="months-title" tabindex="-1">{{ m().tableTitle(year()) }}</h2>
+      @if (periodsFailed()) {
+        <app-load-failed (retry)="selection.list.reload()" />
+      }
       <div class="table-box">
         <table class="data-table months">
           <thead>
@@ -96,12 +100,16 @@
             @for (row of months(); track row.month) {
               <tr>
                 <th scope="row">
-                  <a
-                    class="month-link"
-                    routerLink="/transactions"
-                    [queryParams]="{ month: row.month }"
-                    >{{ row.title }}</a
-                  >
+                  @if (row.hasPeriod) {
+                    <a
+                      class="month-link"
+                      routerLink="/transactions"
+                      [queryParams]="{ month: row.month }"
+                      >{{ row.title }}</a
+                    >
+                  } @else {
+                    <span class="month-name">{{ row.title }}</span>
+                  }
                 </th>
                 <td class="num income-text in" [attr.data-label]="m().chartIn">
                   {{ row.incomeText }}
@@ -118,18 +126,22 @@
     </section>
 
     <section class="card" aria-labelledby="category-title">
-      <h2 id="category-title">{{ m().categoryTitle }}</h2>
-      <label class="picker">
-        <span>{{ m().pickCategory }}</span>
-        <select #picker [value]="category()" (change)="pickCategory(picker.value)">
-          <option value="">{{ m().chooseCategory }}</option>
-          @for (item of categories(); track item.name) {
-            <option [value]="item.name" [selected]="item.name === category()">
-              {{ item.title }}
-            </option>
-          }
-        </select>
-      </label>
+      <h2 id="category-title" tabindex="-1">{{ m().categoryTitle }}</h2>
+      @if (categoriesFailed()) {
+        <app-load-failed [text]="m().categoriesFailed" (retry)="retryCategories()" />
+      } @else {
+        <label class="picker">
+          <span>{{ m().pickCategory }}</span>
+          <select #picker [value]="category()" (change)="pickCategory(picker.value)">
+            <option value="">{{ m().chooseCategory }}</option>
+            @for (item of categories(); track item.name) {
+              <option [value]="item.name" [selected]="item.name === category()">
+                {{ item.title }}
+              </option>
+            }
+          </select>
+        </label>
+      }
       @if (category() !== '' && labelSums.hasValue()) {
         @if (labels().length === 0) {
           <p class="muted">{{ m().labelsEmpty }}</p>
@@ -158,12 +170,7 @@
           </div>
         }
       } @else if (labelSums.error()) {
-        <div class="failed" role="alert">
-          <p>{{ m().loadFailed }}</p>
-          <button type="button" class="retry" (click)="labelSums.reload()">
-            {{ m().tryAgain }}
-          </button>
-        </div>
+        <app-load-failed (retry)="labelSums.reload()" />
       }
     </section>
   }

@@ -40,6 +40,6 @@
     }
   </datalist>
   @if (error(); as text) {
-    <p class="field-error" [id]="fieldId() + '-error'">{{ text }}</p>
+    <p class="field-error" role="alert" [id]="fieldId() + '-error'">{{ text }}</p>
   }
 </div>

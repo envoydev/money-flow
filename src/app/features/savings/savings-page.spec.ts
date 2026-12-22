@@ -52,6 +52,11 @@ const BUDGET: Budget = {
   ],
 };
 
+const PERIODS = {
+  periods: [aPeriod()],
+  current: { start: '2026-11-16', end: '2026-12-15' },
+};
+
 describe('SavingsPage', () => {
   let harness: RouterTestingHarness;
   let http: HttpTestingController;
@@ -92,10 +97,7 @@ describe('SavingsPage', () => {
   async function open(items: readonly SavingsLine[] = [CAR, HOLIDAY, LATE, POT]): Promise<void> {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/savings', SavingsPage);
-    await answer('/api/periods', {
-      periods: [aPeriod()],
-      current: { start: '2026-11-16', end: '2026-12-15' },
-    });
+    await answer('/api/periods', PERIODS);
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/budget', BUDGET);
     await answer('/api/savings', { items });
@@ -176,9 +178,20 @@ describe('SavingsPage', () => {
     await open();
     const opener = TestBed.inject(AddOpener);
     button(card('ZZ-Car'), 'Put in').click();
-    expect(opener.request()).toEqual({ tab: 'move', saving: 'savings:ZZ-Car' });
+    const request = { tab: 'move', saving: 'savings:ZZ-Car', currency: 'UAH' };
+    expect(opener.request()).toEqual(request);
     button(card('ZZ-Car'), 'Take out').click();
-    expect(opener.request()).toEqual({ tab: 'move', saving: 'savings:ZZ-Car', takeOut: true });
+    expect(opener.request()).toEqual({ ...request, takeOut: true });
+  });
+
+  it('opens Put in with the currency of the card, and with none for a saving with no money', async () => {
+    const empty = line({ category: 'savings:ZZ-New', currency: null });
+    await open([line({ currency: 'EUR' }), empty]);
+    const opener = TestBed.inject(AddOpener);
+    button(card('ZZ-Car'), 'Put in').click();
+    expect(opener.request()?.currency).toBe('EUR');
+    button(card('ZZ-New'), 'Put in').click();
+    expect(opener.request()).toEqual({ tab: 'move', saving: 'savings:ZZ-New' });
   });
 
   it('lists a pot apart with what it spent, got back and has left of its budget', async () => {
@@ -305,6 +318,7 @@ describe('SavingsPage', () => {
   it('loads the numbers again after a record is saved elsewhere', async () => {
     await open();
     TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
     await reloaded([line({ ...HOLIDAY, savedMinor: 99900 })]);
     await until(() => expect(text()).toContain(`999.00 UAH`));
   });
@@ -313,5 +327,474 @@ describe('SavingsPage', () => {
     TestBed.inject(I18n).setLang('uk');
     await open();
     expectNoEnglish(root(), ['UAH', 'ZZ-Car', 'ZZ-Holiday', 'ZZ-Late', 'ZZ-Cafe']);
+  });
+
+  const newSaving = (): HTMLElement => root().querySelector('app-new-saving-form')!;
+  const openForm = (): HTMLButtonElement =>
+    root().querySelector<HTMLButtonElement>('app-page-header button.new-saving')!;
+
+  async function fillNewSaving(name: string, target: string): Promise<void> {
+    openForm().click();
+    await settle();
+    await type(root(), '#saving-name', name);
+    await type(root(), '#new-goal-target', target);
+  }
+
+  async function goalRequest() {
+    return vi.waitFor(() => http.expectOne('/api/savings/goals'));
+  }
+
+  it('sets no goal on a saving that exists already, and says so', async () => {
+    await open();
+    await fillNewSaving('ZZ-Car', '300');
+    await submit(newSaving());
+    http.expectOne('/api/savings').flush({ category: 'savings:ZZ-Car', created: false });
+
+    await until(() =>
+      expect(newSaving().textContent).toContain('A saving with this name exists already.'),
+    );
+    http.expectNone('/api/savings/goals');
+  });
+
+  it('still sets the goal on a second Save of the saving this form made', async () => {
+    await open();
+    await fillNewSaving('ZZ-New', '300');
+    await submit(newSaving());
+    http.expectOne('/api/savings').flush({ category: 'savings:ZZ-New', created: true });
+    (await goalRequest()).error(new ProgressEvent('error'));
+    await reloaded([CAR]);
+
+    await submit(newSaving());
+    http.expectOne('/api/savings').flush({ category: 'savings:ZZ-New', created: false });
+    (await goalRequest()).flush({ targetMinor: 30000, dueOn: null });
+    await reloaded([CAR]);
+    expect(root().querySelector('app-new-saving-form')).toBeNull();
+  });
+
+  it('says in Ukrainian that the saving exists already', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open();
+    await fillNewSaving('ZZ-Car', '');
+    await submit(newSaving());
+    http.expectOne('/api/savings').flush({ category: 'savings:ZZ-Car', created: false });
+
+    await until(() =>
+      expect(newSaving().textContent).toContain('Заощадження з такою назвою вже є.'),
+    );
+    expectNoEnglish(newSaving(), ['UAH', 'USD', 'EUR', 'JPY']);
+  });
+
+  it('refuses a name over 52 characters, which leaves room for the prefix', async () => {
+    await open();
+    await fillNewSaving('Z'.repeat(53), '');
+    await submit(newSaving());
+
+    expect(newSaving().textContent).toContain('Keep the name to 52 characters.');
+    http.expectNone('/api/savings');
+  });
+
+  const select = (id: string): HTMLSelectElement => root().querySelector(`#${id}`)!;
+  const input = (id: string): HTMLInputElement => root().querySelector(`#${id}`)!;
+
+  it('shows the default currency in the new saving form before anything is picked', async () => {
+    await open();
+    openForm().click();
+    await settle();
+
+    expect(select('new-goal-currency').value).toBe('UAH');
+    expect(select('new-goal-currency').querySelector('option[selected]')).toBeNull();
+  });
+
+  it('keeps the typed goal when the list is read again', async () => {
+    await open();
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+    await type(root(), '#goal-target', '4000');
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await reloaded([{ ...CAR, goal: { targetMinor: 290000, dueOn: '2027-03-21' } }]);
+
+    expect(input('goal-target').value).toBe('4000');
+  });
+
+  it('reloads the list when the answer to a new goal is lost', async () => {
+    await open();
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+    await type(root(), '#goal-target', '4000');
+    await submit(root().querySelector('app-goal-form')!);
+    (await goalRequest()).error(new ProgressEvent('error'));
+
+    await reloaded([CAR]);
+    expect(root().querySelector('app-goal-form')?.textContent).toContain('Connection lost');
+  });
+
+  async function failRead(url: string): Promise<void> {
+    const found = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne((req) => req.method === 'GET' && req.url === url);
+    });
+    found.flush(null, { status: 500, statusText: 'Server Error' });
+  }
+
+  it('keeps the list and the typed goal when the read after a lost goal save fails', async () => {
+    await open();
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+    await type(root(), '#goal-target', '4000');
+    await submit(root().querySelector('app-goal-form')!);
+    (await goalRequest()).error(new ProgressEvent('error'));
+
+    await failRead('/api/savings');
+    await failRead('/api/budget');
+    await settle();
+
+    expect(root().querySelector('app-goal-form')?.textContent).toContain('Connection lost');
+    expect(input('goal-target').value).toBe('4000');
+    expect(root().querySelector('.pot .rest')).not.toBeNull();
+    const alerts = [...root().querySelectorAll('app-load-failed')];
+    expect(alerts).toHaveLength(2);
+  });
+
+  it('keeps an open goal form and its text when Put in gives the saving a currency', async () => {
+    await open([line({ category: 'savings:ZZ-New', currency: null })]);
+    button(card('ZZ-New'), 'Set a goal').click();
+    await settle();
+    await type(root(), '#goal-target', '900');
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await reloaded([line({ category: 'savings:ZZ-New', currency: 'UAH' })]);
+
+    expect(input('goal-target')?.value).toBe('900');
+    await submit(root().querySelector('app-goal-form')!);
+    const req = await goalRequest();
+    expect(req.request.body).toMatchObject({ currency: 'UAH', targetMinor: 90000 });
+    req.flush({ targetMinor: 90000, dueOn: null });
+    await reloaded([CAR]);
+  });
+
+  it('keeps the open goal form when another currency of its saving sorts before it', async () => {
+    await open([CAR]);
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+    await type(root(), '#goal-target', '4000');
+    const field = input('goal-target');
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await reloaded([line({ category: CAR.category, currency: 'EUR' }), CAR]);
+
+    expect(input('goal-target')).toBe(field);
+    expect(field.value).toBe('4000');
+    expect(root().querySelectorAll('app-saving-card')).toHaveLength(2);
+  });
+
+  it('keeps a picked goal currency when the saving gets another one', async () => {
+    await open([line({ category: 'savings:ZZ-New', currency: null })]);
+    button(card('ZZ-New'), 'Set a goal').click();
+    await settle();
+    await type(root(), '#goal-currency', 'USD');
+    await type(root(), '#goal-target', '900');
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await reloaded([line({ category: 'savings:ZZ-New', currency: 'UAH' })]);
+
+    expect(select('goal-currency')?.value).toBe('USD');
+    await submit(root().querySelector('app-goal-form')!);
+    const req = await goalRequest();
+    expect(req.request.body).toMatchObject({ currency: 'USD' });
+    req.flush({ targetMinor: 90000, dueOn: null });
+    await reloaded([CAR]);
+  });
+
+  async function loseCreate(name: string, listAfter: readonly SavingsLine[]): Promise<void> {
+    await fillNewSaving(name, '300');
+    await submit(newSaving());
+    http.expectOne('/api/savings').error(new ProgressEvent('error'));
+    await reloaded(listAfter);
+    await submit(newSaving());
+    http.expectOne('/api/savings').flush({ category: `savings:${name}`, created: false });
+  }
+
+  it('reloads after a lost create, and the retry goes on with the goal', async () => {
+    await open();
+    const made = line({ category: 'savings:ZZ-New' });
+    await loseCreate('ZZ-New', [CAR, made]);
+
+    (await goalRequest()).flush({ targetMinor: 30000, dueOn: null });
+    await reloaded([CAR, made]);
+    expect(root().querySelector('app-new-saving-form')).toBeNull();
+  });
+
+  it('still says that a saving exists when it did before the lost create', async () => {
+    await open();
+    await loseCreate('zz-car', [CAR]);
+
+    await until(() =>
+      expect(newSaving().textContent).toContain('A saving with this name exists already.'),
+    );
+    http.expectNone('/api/savings/goals');
+  });
+
+  it('edits one currency of a saving that has two', async () => {
+    const warn = vi.spyOn(console, 'warn');
+    await open([HOLIDAY, line({ ...HOLIDAY, currency: 'EUR' }), POT, { ...POT, currency: 'EUR' }]);
+    const second = (): HTMLElement =>
+      root().querySelectorAll<HTMLElement>('app-saving-card')[1] as HTMLElement;
+    button(second(), 'Set a goal').click();
+    await settle();
+
+    expect(root().querySelectorAll('app-goal-form')).toHaveLength(1);
+    expect(second().querySelector('app-goal-form')).not.toBeNull();
+    button(second(), 'Cancel').click();
+    await settle();
+    expect(document.activeElement).toBe(button(second(), 'Set a goal'));
+    expect(warn.mock.calls.join(' ')).not.toContain('NG0955');
+    warn.mockRestore();
+  });
+
+  it('keeps the focus on the card when a first goal gives the saving a currency', async () => {
+    const empty = line({ category: 'savings:ZZ-Bike', currency: null, savedMinor: null });
+    await open([empty]);
+    button(card('ZZ-Bike'), 'Set a goal').click();
+    await settle();
+    await type(root(), '#goal-target', '10');
+    await submit(root().querySelector('app-goal-form')!);
+    http.expectOne('/api/savings/goals').flush({ targetMinor: 1000, dueOn: null });
+    await reloaded([
+      line({
+        category: 'savings:ZZ-Bike',
+        currency: 'UAH',
+        goal: { targetMinor: 1000, dueOn: null },
+      }),
+    ]);
+
+    expect(document.activeElement).toBe(button(card('ZZ-Bike'), 'Change goal'));
+  });
+
+  it('keeps the goal form open while its save runs', async () => {
+    await open();
+    button(card('ZZ-Holiday'), 'Set a goal').click();
+    await settle();
+    await type(root(), '#goal-target', '10');
+    await submit(root().querySelector('app-goal-form')!);
+    const req = http.expectOne('/api/savings/goals');
+
+    const cancel = button(root().querySelector('app-goal-form')!, 'Cancel');
+    expect(cancel.getAttribute('aria-disabled')).toBe('true');
+    cancel.click();
+    button(card('ZZ-Holiday'), 'Set a goal').click();
+    button(card('ZZ-Late'), 'Change goal').click();
+    await settle();
+    expect(card('ZZ-Holiday').querySelector('app-goal-form')).not.toBeNull();
+
+    req.flush({ targetMinor: 1000, dueOn: null });
+    await reloaded([CAR]);
+  });
+
+  it('keeps the new saving form open while its save runs', async () => {
+    await open();
+    await fillNewSaving('ZZ-New', '');
+    await submit(newSaving());
+    const req = http.expectOne('/api/savings');
+
+    expect(openForm().getAttribute('aria-disabled')).toBe('true');
+    openForm().click();
+    await settle();
+    expect(root().querySelector('app-new-saving-form')).not.toBeNull();
+
+    req.flush({ category: 'savings:ZZ-New', created: true });
+    await reloaded([CAR]);
+  });
+
+  it('closes the goal form of a goal that is removed, so Save cannot write it back', async () => {
+    await open([CAR]);
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+    button(card('ZZ-Car'), 'Remove goal').click();
+    await settle();
+    expect(root().querySelector('app-goal-form')).toBeNull();
+
+    http.expectOne((r) => r.method === 'DELETE').flush(null, { status: 204, statusText: 'OK' });
+    await reloaded([{ ...CAR, goal: null }]);
+    expect(root().querySelector('app-goal-form')).toBeNull();
+    expect(document.activeElement).toBe(button(card('ZZ-Car'), 'Set a goal'));
+  });
+
+  it('keeps the goal form of another saving when a goal is removed', async () => {
+    await open([CAR, HOLIDAY]);
+    button(card('ZZ-Holiday'), 'Set a goal').click();
+    await settle();
+    await type(root(), '#goal-target', '700');
+    button(card('ZZ-Car'), 'Remove goal').click();
+    await settle();
+    http.expectOne((r) => r.method === 'DELETE').flush(null, { status: 204, statusText: 'OK' });
+    await reloaded([{ ...CAR, goal: null }, HOLIDAY]);
+
+    expect(input('goal-target')?.value).toBe('700');
+  });
+
+  it('removes no goal while a goal save runs', async () => {
+    await open([CAR]);
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+    await submit(root().querySelector('app-goal-form')!);
+    const save = await goalRequest();
+
+    const remove = button(card('ZZ-Car'), 'Remove goal');
+    expect(remove.getAttribute('aria-disabled')).toBe('true');
+    remove.click();
+    await settle();
+    http.expectNone((r) => r.method === 'DELETE');
+
+    save.flush({ targetMinor: 290000, dueOn: null });
+    await reloaded([CAR]);
+  });
+
+  it('opens no goal form by itself when a saving that lost its last goal gets money', async () => {
+    await open([CAR]);
+    button(card('ZZ-Car'), 'Change goal').click();
+    await settle();
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await reloaded([line({ currency: null })]);
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await reloaded([CAR]);
+
+    expect(root().querySelector('app-goal-form')).toBeNull();
+  });
+
+  it('reloads after a removal whose answer was lost, and drops the error at the next action', async () => {
+    await open();
+    button(card('ZZ-Car'), 'Remove goal').click();
+    await settle();
+    http.expectOne((r) => r.method === 'DELETE').error(new ProgressEvent('error'));
+    await reloaded([CAR, HOLIDAY]);
+    expect(root().querySelector('.problem')?.textContent).toContain('Connection lost');
+
+    button(card('ZZ-Holiday'), 'Set a goal').click();
+    await settle();
+    expect(root().querySelector('.problem')).toBeNull();
+  });
+
+  it('offers to try again, in place of Loading, when the periods cannot be read', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/savings', SavingsPage);
+    await answer('/api/currencies', { items: CURRENCIES });
+    const periods = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne((req) => req.url === '/api/periods');
+    });
+    periods.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(root().querySelector('app-load-failed')).not.toBeNull();
+    expect(text()).not.toContain('Loading savings');
+
+    button(root().querySelector('app-load-failed')!, 'Try again').click();
+    await answer('/api/periods', PERIODS);
+    await answer('/api/budget', BUDGET);
+    await answer('/api/savings', { items: [CAR] });
+    await settle();
+    expect(card('ZZ-Car')).toBeDefined();
+  });
+
+  async function fail(url: string): Promise<void> {
+    const found = await vi.waitFor(() => {
+      TestBed.tick();
+      return http.expectOne((req) => req.url === url);
+    });
+    found.flush('', { status: 500, statusText: 'Server Error' });
+  }
+
+  async function openFailing(failing: '/api/budget' | '/api/currencies'): Promise<void> {
+    const bodies = {
+      '/api/periods': {
+        periods: [aPeriod()],
+        current: { start: '2026-11-16', end: '2026-12-15' },
+      },
+      '/api/currencies': { items: CURRENCIES },
+      '/api/budget': BUDGET,
+      '/api/savings': { items: [CAR, POT] },
+    };
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/savings', SavingsPage);
+    for (const [url, body] of Object.entries(bodies)) {
+      await (url === failing ? fail(url) : answer(url, body));
+    }
+    await settle();
+  }
+
+  it('keeps the list and asks only the budget again when the budget cannot be read', async () => {
+    await openFailing('/api/budget');
+    const alert = root().querySelector('.pots app-load-failed')!;
+    expect(alert?.textContent).toContain('What is left in the budget could not be loaded.');
+    expect(card('ZZ-Car')).toBeDefined();
+
+    button(alert, 'Try again').click();
+    TestBed.tick();
+    const requests = http.match(() => true);
+    expect(requests.map((req) => req.request.url)).toEqual(['/api/budget']);
+    requests[0]!.flush(BUDGET);
+    await settle();
+    expect(root().querySelector('app-load-failed')).toBeNull();
+    expect(text()).toContain('Left in budget 155.00 UAH');
+  });
+
+  it('shows one alert and opens no new saving form when the currencies cannot be read', async () => {
+    await openFailing('/api/currencies');
+    expect(root().querySelector('app-saving-card')).toBeNull();
+    expect(root().querySelectorAll('app-load-failed')).toHaveLength(1);
+    const add = root().querySelector<HTMLButtonElement>('.new-saving')!;
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+
+    add.click();
+    await settle();
+    expect(add.getAttribute('aria-expanded')).toBe('false');
+    expect(root().querySelector('app-new-saving-form')).toBeNull();
+
+    button(root().querySelector('app-load-failed')!, 'Try again').click();
+    TestBed.tick();
+    expect(http.match(() => true).map((req) => req.request.url)).toEqual(['/api/currencies']);
+  });
+
+  it('says in Ukrainian that the budget could not be read', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await openFailing('/api/budget');
+    expect(root().querySelector('.pots app-load-failed')).not.toBeNull();
+    expectNoEnglish(root(), ['UAH', 'ZZ-Car', 'ZZ-Cafe']);
+  });
+
+  async function pump(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    harness.fixture.detectChanges();
+  }
+
+  it('reads the list again for a write made while it loads', async () => {
+    await open();
+    const remove = async (name: string): Promise<void> => {
+      button(card(name), 'Remove goal').click();
+      await pump();
+      http
+        .expectOne((r) => r.method === 'DELETE')
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await pump();
+    };
+    await remove('ZZ-Car');
+    const first = http.match((r) => r.method === 'GET');
+    expect(first).toHaveLength(2);
+
+    await remove('ZZ-Late');
+    for (const request of first) {
+      request.flush(request.request.url === '/api/budget' ? BUDGET : { items: [CAR, LATE] });
+    }
+
+    await reloaded([{ ...CAR, goal: null }]);
   });
 });

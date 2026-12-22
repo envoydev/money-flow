@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestPool, resetDatabase, truncateUsers } from '../../test/db.ts';
 import { createTestUser, type TestUser } from '../../test/users.ts';
 import { migrate } from '../db/migrate.ts';
-import { ensureCategories, ensureTags } from './names.ts';
+import { addCategory, ensureCategories, ensureTags } from './names.ts';
 
 const pool = createTestPool();
 let alice: TestUser;
@@ -71,6 +71,19 @@ describe('ensureCategories', () => {
     await withClient((client) => ensureCategories(client, alice.id, ['Daily']));
 
     expect(await stored('categories')).toEqual(['daily']);
+  });
+
+  it.each([
+    ['Savings:ZZ-Car', 'savings:ZZ-Car'],
+    ['POT:ZZ-Cafe', 'pot:ZZ-Cafe'],
+    ['Pot', 'pot'],
+    ['ZZ-Savings:x', 'ZZ-Savings:x'],
+  ])('stores %s as %s, so that its kind is known', async (given, kept) => {
+    await withClient((client) => ensureCategories(client, alice.id, [given]));
+    expect(await stored('categories')).toEqual([kept]);
+
+    await pool.query('DELETE FROM categories');
+    expect((await addCategory(pool, alice.id, given)).name).toBe(kept);
   });
 
   it('returns an empty map for no names', async () => {

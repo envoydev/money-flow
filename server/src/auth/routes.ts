@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { AppError } from '../http/errors.ts';
+import { MAX_PASSWORD } from './credentials.ts';
 import {
   authOf,
   clearSessionCookies,
@@ -37,7 +38,7 @@ const loginSchema = {
     required: ['username', 'password'],
     properties: {
       username: { type: 'string', minLength: 1, maxLength: 64 },
-      password: { type: 'string', minLength: 1, maxLength: 256 },
+      password: { type: 'string', minLength: 1, maxLength: MAX_PASSWORD },
     },
   },
 } as const;

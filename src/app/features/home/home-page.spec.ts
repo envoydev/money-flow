@@ -1,5 +1,9 @@
 import { provideHttpClient, type HttpParams } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -206,8 +210,8 @@ describe('HomePage', () => {
     )!;
   const cardText = (title: string): string => card(title).textContent.replace(/\s+/g, ' ');
 
-  /** Answers every request the page makes, round by round, because a card asks only once the period is known. */
-  async function pump(answers: Answers, failing: readonly string[] = []): Promise<void> {
+  /** Answers requests round by round and leaves the others open, so a loading state can be read. */
+  async function rounds(answers: Answers, failing: readonly string[] = []): Promise<void> {
     for (let round = 0; round < 6; round++) {
       TestBed.tick();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -224,6 +228,12 @@ describe('HomePage', () => {
       }
     }
     TestBed.tick();
+    harness.fixture.detectChanges();
+  }
+
+  /** Answers every request the page makes, round by round, because a card asks only once the period is known. */
+  async function pump(answers: Answers, failing: readonly string[] = []): Promise<void> {
+    await rounds(answers, failing);
     await harness.fixture.whenStable();
     harness.fixture.detectChanges();
   }
@@ -232,6 +242,29 @@ describe('HomePage', () => {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/', HomePage);
     await pump(answers, failing);
+  }
+
+  /** Opens the page while the `unanswered` requests are still open. */
+  async function openWaiting(answers: Answers, unanswered: string): Promise<TestRequest[]> {
+    const rest = { ...answers };
+    delete rest[unanswered];
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/', HomePage);
+    await rounds(rest);
+    return http.match((req) => req.url === unanswered);
+  }
+
+  const alerts = (): HTMLElement[] => [...root().querySelectorAll<HTMLElement>('[role="alert"]')];
+  const without = (url: string, overrides: Answers = {}): Answers => {
+    const answers = filled(overrides);
+    delete answers[url];
+    return answers;
+  };
+  async function retry(within: HTMLElement): Promise<TestRequest[]> {
+    within.querySelector('button')!.click();
+    TestBed.tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return http.match(() => true);
   }
 
   beforeEach(() => {
@@ -369,6 +402,28 @@ describe('HomePage', () => {
     expect(cardText('My accounts')).toContain('1 000.00 UAH');
   });
 
+  const allArchived = (): Answers =>
+    filled({
+      '/api/storages': { items: [aStorage({ id: 1, name: 'ZZ-Old', archived: true })] },
+    });
+
+  it('with only archived accounts says so, with no sheet balances or first-account button', async () => {
+    await open(allArchived());
+
+    expect(cardText('My accounts')).toContain('All your accounts are archived.');
+    expect(cardText('My accounts')).not.toContain('No accounts yet');
+    expect(cardText('My accounts')).not.toContain('Add your first account');
+    expect(card('My accounts').querySelector('a[href="/accounts"]')).not.toBeNull();
+  });
+
+  it('says in Ukrainian that every account is archived', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open(allArchived());
+
+    expect(text()).toContain('Усі рахунки в архіві.');
+    expectNoEnglish(root(), ALLOWED);
+  });
+
   it('lists overdue bills first, then by day, five at most, never a paid one', async () => {
     await open();
 
@@ -430,11 +485,193 @@ describe('HomePage', () => {
     expect(cardText('Next payments')).toContain('Winter tyres');
   });
 
+  it('shows one alert and no amount when the currencies failed, and asks only them again', async () => {
+    await open(without('/api/currencies'), ['/api/currencies']);
+
+    expect(alerts()).toHaveLength(1);
+    expect(root().querySelector('app-recent-card')).toBeNull();
+    expect(text()).not.toContain('UAH');
+
+    const sent = await retry(alerts()[0]!);
+    expect(sent.map((r) => r.request.url)).toEqual(['/api/currencies']);
+    sent[0]!.flush({ items: CURRENCIES });
+    await pump(filled());
+
+    expect(cardText('Left to spend')).toContain('27 217.00 UAH');
+  });
+
+  it('shows no amount and no card while the currencies are on their way', async () => {
+    const [currencies] = await openWaiting(filled(), '/api/currencies');
+
+    expect(root().querySelector('app-recent-card')).toBeNull();
+    expect(text()).toContain('Loading…');
+
+    currencies!.flush({ items: CURRENCIES });
+    await pump(filled());
+  });
+
+  it('keeps Budget left loading, not empty, while the summary is on its way', async () => {
+    const answers = without('/api/budget');
+    const [summary] = await openWaiting(answers, '/api/records/summary');
+    const budget = http.match((req) => req.url === '/api/budget');
+
+    expect(budget).toHaveLength(1);
+    budget[0]!.flush(BUDGET);
+    await rounds({});
+    expect(cardText('Budget left')).toContain('Loading…');
+    expect(cardText('Budget left')).not.toContain('No plan for this month yet.');
+
+    summary!.flush(SUMMARY);
+    await pump(answers);
+  });
+
+  it('shows the plan in an empty period, which names no currency of its own', async () => {
+    await open(filled({ '/api/records/summary': { ...SUMMARY, count: 0, totals: [] } }));
+
+    expect(cardText('Budget left')).toContain('ZZ-Health');
+    expect(cardText('Budget left')).not.toContain('No plan for this month yet.');
+  });
+
+  it('says there is no plan in an empty period that has none', async () => {
+    await open(
+      filled({
+        '/api/records/summary': { ...SUMMARY, count: 0, totals: [] },
+        '/api/budget': { ...BUDGET, lines: [] },
+      }),
+    );
+
+    expect(cardText('Budget left')).toContain('No plan for this month yet.');
+  });
+
+  it('claims no missing plan when the summary failed, and keeps the other cards', async () => {
+    await open(without('/api/records/summary'), ['/api/records/summary']);
+
+    expect(text()).not.toContain('No plan for this month yet.');
+    expect(root().querySelector('app-budget-left-card')).toBeNull();
+    expect(cardText('Recent transactions')).toContain('ZZ-Household');
+  });
+
+  const retryButton = (within: HTMLElement): HTMLButtonElement =>
+    within.querySelector<HTMLButtonElement>('app-load-failed button')!;
+
+  it('asks the periods again from the alert when the address names none', async () => {
+    await open(without('/api/periods'), ['/api/periods']);
+
+    expect(root().querySelector('app-load-failed')?.textContent).toContain('could not be loaded');
+    expect(root().querySelector('app-recent-card')).toBeNull();
+
+    const sent = await retry(root().querySelector('app-load-failed')!);
+    expect(sent.map((r) => r.request.url)).toEqual(['/api/periods']);
+    sent[0]!.flush(PERIODS);
+    await pump(filled());
+
+    expect(cardText('Left to spend')).toContain('27 217.00 UAH');
+  });
+
+  it('asks the summary again from its alert and leaves the focus on the page title', async () => {
+    await open(without('/api/records/summary'), ['/api/records/summary']);
+
+    retryButton(root()).focus();
+    retryButton(root()).click();
+    await pump(filled());
+
+    expect(cardText('Left to spend')).toContain('27 217.00 UAH');
+    expect(document.activeElement).toBe(root().querySelector('h1'));
+  });
+
+  it('keeps the focus on Try again while a card still fails, then gives it to its heading', async () => {
+    await open(without('/api/bills'), ['/api/bills']);
+    const button = (): HTMLButtonElement => retryButton(card('Next payments'));
+
+    button().focus();
+    button().click();
+    await pump({}, ['/api/bills']);
+    expect(document.activeElement).toBe(button());
+
+    button().click();
+    await pump({ '/api/bills': { items: BILLS } });
+    expect(document.activeElement).toBe(card('Next payments').querySelector('h2'));
+  });
+
+  it('claims no missing account while the sheet balances are on their way', async () => {
+    const url = `/api/periods/${START}/balances`;
+    const answers = filled({ '/api/storages': { items: [] } });
+    const [balances] = await openWaiting(answers, url);
+
+    expect(cardText('My accounts')).not.toContain('No accounts yet.');
+    expect(cardText('My accounts')).toContain('Loading…');
+
+    balances!.flush([]);
+    await pump(answers);
+  });
+
+  it('asks only the failed sheet balances again, not the accounts', async () => {
+    const url = `/api/periods/${START}/balances`;
+    await open(without(url, { '/api/storages': { items: [] } }), [url]);
+
+    const sent = await retry(card('My accounts').querySelector<HTMLElement>('[role="alert"]')!);
+
+    expect(sent.map((r) => r.request.url)).toEqual([url]);
+    sent[0]!.flush([]);
+    await pump({});
+  });
+
+  it('says in Ukrainian that the page could not be loaded', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open(without('/api/currencies'), ['/api/currencies']);
+
+    expect(alerts()[0]?.textContent).toContain('Не вдалося завантажити.');
+    expect(root().querySelector('app-recent-card')).toBeNull();
+    expectNoEnglish(root(), ALLOWED);
+  });
+
   it('speaks only Ukrainian in uk mode', async () => {
     TestBed.inject(I18n).setLang('uk');
     await open();
 
     expect(root().querySelector('h1')?.textContent.trim()).toBe('Головна');
     expectNoEnglish(root(), ALLOWED);
+  });
+
+  it('shows the plan of another currency when the main one has none', async () => {
+    await open(
+      filled({
+        '/api/budget': {
+          ...BUDGET,
+          lines: [{ category: 'ZZ-Cafe', currency: 'USD', plannedMinor: 10000, spentMinor: 2500 }],
+        },
+      }),
+    );
+
+    expect(cardText('Budget left')).toContain('25.00 USD of 100.00 USD');
+    expect(cardText('Budget left')).not.toContain('No plan for this month yet.');
+  });
+
+  it('shows the spending of another currency when the main one has none', async () => {
+    const block = aBlock({
+      name: 'ZZ-Cafe',
+      totals: [{ currency: 'USD', income: 0, spend: 2500, transfer: 0, carryOver: 0, planned: 0 }],
+    });
+    await open(filled({ [`/api/periods/${START}/blocks`]: [block] }));
+
+    expect(cardText('Spending by category')).toContain('25.00 USD');
+    expect(cardText('Spending by category')).not.toContain('Nothing was spent');
+  });
+
+  it('names no last period when the one before has a gap', async () => {
+    const [older, shown] = HISTORY.items;
+    await open(
+      filled({ '/api/totals/periods': { items: [{ ...older, end: '2026-12-14' }, shown] } }),
+    );
+
+    expect(text()).not.toContain('last period:');
+  });
+
+  it('asks for the accounts once, for their card', async () => {
+    const storages = await openWaiting(filled(), '/api/storages');
+
+    expect(storages).toHaveLength(1);
+    storages[0]!.flush(STORAGES);
+    await harness.fixture.whenStable();
   });
 });

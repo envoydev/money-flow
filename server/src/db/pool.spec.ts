@@ -9,6 +9,21 @@ afterAll(async () => {
   await pool.end();
 });
 
+describe('createPool', () => {
+  it('listens to a client that a request holds, so its broken connection does not stop the process', async () => {
+    const client = await pool.connect();
+    const ended = new Promise((resolve) => client.once('end', resolve));
+
+    await expect(client.query('SELECT pg_terminate_backend(pg_backend_pid())')).rejects.toThrow(
+      /terminating connection/,
+    );
+    await ended;
+    client.release();
+
+    expect((await pool.query<{ one: number }>('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);
+  });
+});
+
 describe('createPool type parsers', () => {
   it('returns int8 as a number and date as the YYYY-MM-DD text', async () => {
     const { rows } = await pool.query<{ big: number; day: string }>(

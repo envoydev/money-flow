@@ -14,7 +14,6 @@ export const ACCOUNTS_MESSAGES = translations({
     archived: 'Archived',
     archivedHint: 'Kept for history. Not offered when you add a record or move money.',
     loading: 'Loading accounts...',
-    loadFailed: 'Could not load the accounts.',
     retry: 'Try again',
     stale: 'Could not refresh - these balances may be out of date.',
     kinds: {
@@ -72,7 +71,6 @@ export const ACCOUNTS_MESSAGES = translations({
     archived: 'Архів',
     archivedHint: 'Зберігаються для історії. Їх не пропонують, коли додаєте запис або переказ.',
     loading: 'Завантаження рахунків...',
-    loadFailed: 'Не вдалося завантажити рахунки.',
     retry: 'Спробувати ще раз',
     stale: 'Не вдалося оновити - ці залишки можуть бути застарілими.',
     kinds: {

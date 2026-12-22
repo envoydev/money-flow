@@ -4,6 +4,7 @@ import {
   Component,
   ElementRef,
   Injector,
+  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -31,7 +32,7 @@ import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { amountErrorText, parseAmount } from '../../core/money';
-import { blockTitle } from '../../core/period/period';
+import { blockTitle } from '../../core/category-name/category-text';
 import { RecordsChanged } from '../../core/records-changed';
 import { ADD_MESSAGES } from './add.messages';
 import { MoreOptions } from './more-options';
@@ -91,7 +92,9 @@ function freshDraft({ request, accounts, currencies, savings }: Sources): MoveDr
     toAmount: '',
     saving: request.saving ?? savings[0] ?? '',
     account,
-    currency: heldCurrency(accounts, account, base),
+    currency:
+      currencies.find((c) => c.code === request.currency)?.code ??
+      heldCurrency(accounts, account, base),
     amount: '',
   };
 }
@@ -114,9 +117,12 @@ function freshDraft({ request, accounts, currencies, savings }: Sources): MoveDr
   providers: [provideFormFieldDefaults()],
   templateUrl: './move-tab.html',
   styleUrl: './move-tab.scss',
+  host: { '[hidden]': '!shown()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MoveTab {
+  /** False while another tab is open: the tab is hidden and keeps what was typed. */
+  readonly shown = input(true);
   readonly request = input.required<AddRequest>();
   readonly accounts = input.required<readonly Storage[]>();
   readonly currencies = input.required<readonly Currency[]>();
@@ -230,6 +236,8 @@ export class MoveTab {
     return [model.fromAmount, model.toAmount, model.amount].some((text) => text.trim() !== '');
   });
 
+  readonly submitting = computed(() => this.form().submitting());
+
   readonly #tried = signal(false);
   protected readonly dateError = this.#firstError(() => this.form.occurredOn());
   protected readonly fromAmountError = this.#firstError(() => this.form.fromAmount());
@@ -249,7 +257,10 @@ export class MoveTab {
   readonly #account = computed(() => this.#model().account);
 
   constructor() {
-    effect(() => this.firstAmount()?.nativeElement.focus());
+    // After the render: a tab shown again cannot take the focus while it is still hidden.
+    afterRenderEffect(() => {
+      if (this.shown()) this.firstAmount()?.nativeElement.focus();
+    });
     effect(() => {
       const from = this.#fromAccount();
       const account = this.#account();
@@ -327,11 +338,15 @@ export class MoveTab {
     return this.#records.create(this.#newRecord(model));
   }
 
-  // An account that holds other currencies cannot send the one shown.
+  // An account that holds other currencies cannot send the one shown; the saving's own one stays.
   #followHeldCurrency(fromAccount: string, account: string): void {
     this.#model.update((model) => {
       const fromCurrency = heldCurrency(this.accounts(), fromAccount, model.fromCurrency);
-      const currency = heldCurrency(this.accounts(), account, model.currency);
+      const { saving, currency: savingCurrency } = this.request();
+      const currency =
+        savingCurrency !== undefined && model.saving === saving
+          ? model.currency
+          : heldCurrency(this.accounts(), account, model.currency);
       if (fromCurrency === model.fromCurrency && currency === model.currency) return model;
       return {
         ...model,

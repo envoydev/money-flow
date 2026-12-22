@@ -21,7 +21,7 @@ import { CORE_MESSAGES } from '../../core/core.messages';
 import { type AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
-import { blockTitle } from '../../core/period/period';
+import { blockTitle } from '../../core/category-name/category-text';
 import { CATEGORIES_MESSAGES } from './settings.messages';
 
 export type NameKind = 'category' | 'label';

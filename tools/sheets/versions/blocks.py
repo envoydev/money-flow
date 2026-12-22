@@ -7,6 +7,9 @@ A, B, D, E = 1, 2, 4, 5
 LOWER_HEADINGS = ("personal_heading", "subscriptions_heading", "apartment_heading", "pots_list_heading", "on_hand_heading", "debts_heading")
 SPEND_BLOCKS = {"personal_heading": "personal", "subscriptions_heading": "subscriptions", "apartment_heading": "apartment"}
 BALANCE_LABELS = ("on_hand_row", "balance_row", "usd_row", "eur_row")
+# A headless list is a cash ledger when this many balances fit, and at most one in so many does not.
+MIN_MATCHING_BALANCES = 3
+MATCHES_PER_MISMATCH = 3
 BALANCE_BLOCKS = {"pots_list_heading": "pot", "on_hand_heading": "on_hand", "debts_heading": "debt"}
 
 
@@ -99,7 +102,8 @@ def lower_area(context: FileContext, sheet: Sheet, start: int, columns: tuple[tu
                 if heading:
                     block, pot_name = heading, None
                 elif isinstance(label, str) and label.strip() and block in (None, "inline_pot") and not labels.is_("total", label):
-                    pot_name = label.strip()
+                    ledger.check(context, sheet, label_col, amount_col)
+                    pot_name, ledger = label.strip(), PotLedger()
                 continue
             if context.is_classified(sheet, amount_col, row):
                 continue
@@ -162,7 +166,7 @@ def cash_ledger(context: FileContext, sheet: Sheet, start: int, columns: tuple[t
                 matches += 1
             else:
                 mismatched.add(current)
-        if matches < 3 or len(mismatched) > matches // 3:
+        if matches < MIN_MATCHING_BALANCES or len(mismatched) > matches // MATCHES_PER_MISMATCH:
             continue
         for row in rows:
             if row in labelled:

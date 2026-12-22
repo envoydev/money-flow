@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
 import { SHEET_BLOCKS } from '../periods/blocks.ts';
 import { reperiodAppRecords } from '../periods/repository.ts';
@@ -512,7 +513,7 @@ export async function importSheets(
     await client.query(result.kind === 'loaded' && !options.dryRun ? 'COMMIT' : 'ROLLBACK');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

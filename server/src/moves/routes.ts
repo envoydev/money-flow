@@ -36,8 +36,8 @@ const createSchema = {
   },
 } as const;
 
-function invalid(reason: Reason, message: string): AppError {
-  return new AppError(400, 'validation_failed', message, reason);
+function invalid(reason: Reason, message: string, cause?: unknown): AppError {
+  return new AppError(400, 'validation_failed', message, reason, undefined, cause);
 }
 
 export const movesPlugin = fp<MovesPluginOptions>(
@@ -71,8 +71,8 @@ export const movesPlugin = fp<MovesPluginOptions>(
           const pgError = pgErrorOf(error);
           if (pgError?.code === FOREIGN_KEY_VIOLATION) {
             throw pgError.constraint === STORAGE_FOREIGN_KEY
-              ? invalid('storage_unknown', 'Unknown storage.')
-              : invalid('currency_unknown', 'Unknown currency.');
+              ? invalid('storage_unknown', 'Unknown storage.', error)
+              : invalid('currency_unknown', 'Unknown currency.', error);
           }
           throw error;
         }

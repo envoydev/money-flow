@@ -1,0 +1,6 @@
+<div class="load-failed" role="alert">
+  <p>{{ text() ?? core().loadFailed }}</p>
+  <button matButton="outlined" type="button" appRefocusHeading (click)="retry.emit()">
+    {{ core().tryAgain }}
+  </button>
+</div>

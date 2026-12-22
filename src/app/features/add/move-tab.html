@@ -5,6 +5,7 @@
         type="button"
         class="kind"
         [attr.aria-pressed]="kind() === option.value"
+        [disabled]="submitting()"
         (click)="selectKind(option.value)"
       >
         {{ option.label }}

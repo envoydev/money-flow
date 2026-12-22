@@ -157,6 +157,7 @@ export const API_REASONS = [
   'year_range',
   'name_blank',
   'name_too_long',
+  'note_too_long',
   'category_reserved',
   'label_reserved',
   'too_many_labels',

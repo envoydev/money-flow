@@ -1,15 +1,21 @@
 import { Location } from '@angular/common';
 import { HttpRequest } from '@angular/common/http';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aPeriod, aRecord } from '../../../testing/api-fixtures';
+import { CURRENCIES, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
+import type { Storage } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { CATEGORY_ICONS } from '../../core/icon/icons';
+import { RecordsChanged } from '../../core/records-changed';
 import { TransactionsPage } from './transactions-page';
 
 const PERIODS = {
@@ -47,6 +53,20 @@ describe('TransactionsPage', () => {
   let requests: HttpRequest<unknown>[];
   let records: unknown;
   let summary: unknown;
+  let storages: Storage[];
+  let failing: Set<string>;
+
+  const asked = (): string[] => requests.map((request) => request.url);
+  const alerts = (): string[] =>
+    [...root().querySelectorAll('app-load-failed p')].map((p) => p.textContent.trim());
+
+  async function tryAgain(): Promise<string[]> {
+    const before = requests.length;
+    failing.clear();
+    button('Try again')?.click();
+    await settle();
+    return asked().slice(before);
+  }
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
   const listRequests = (): HttpRequest<unknown>[] =>
@@ -62,7 +82,7 @@ describe('TransactionsPage', () => {
       case '/api/currencies':
         return { items: CURRENCIES };
       case '/api/storages':
-        return { items: [] };
+        return { items: storages };
       case '/api/names':
         return {
           blocks: ['daily', 'ZZ-trip'],
@@ -85,7 +105,11 @@ describe('TransactionsPage', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       for (const pending of http.match(() => true)) {
         requests.push(pending.request);
-        pending.flush(bodyFor(pending.request.url) as object);
+        if (failing.has(pending.request.url)) {
+          pending.flush(null, { status: 500, statusText: 'Server Error' });
+        } else {
+          pending.flush(bodyFor(pending.request.url) as object);
+        }
       }
     }
     TestBed.tick();
@@ -102,7 +126,9 @@ describe('TransactionsPage', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
     requests = [];
+    failing = new Set();
     summary = SUMMARY;
+    storages = [];
     records = { items: [aRecord({ id: 1, category: 'daily' })], nextCursor: 'c1' };
     TestBed.configureTestingModule({
       providers: [
@@ -189,6 +215,39 @@ describe('TransactionsPage', () => {
     expect(TestBed.inject(Router).url).toBe('/transactions?period=2026-11-16');
   });
 
+  it('keeps the month on Clear filters', async () => {
+    await open('/transactions?category=daily&month=2026-10');
+
+    button('Clear filters')?.click();
+    await settle();
+
+    expect(TestBed.inject(Router).url).toBe('/transactions?month=2026-10');
+  });
+
+  it('sends a search no period that is not a real day', async () => {
+    await open('/transactions?q=tea&period=2026-02-30');
+
+    expect(listRequests()[0]?.params.has('period')).toBe(false);
+  });
+
+  it.each(['', '0', '-1', '1.5', 'x'])('takes account=%s as no account', async (account) => {
+    await open(`/transactions?period=2026-11-16&account=${account}`);
+
+    expect(listRequests()[0]?.params.has('account')).toBe(false);
+  });
+
+  it('reads the names again after a record is saved elsewhere, and the list once', async () => {
+    await open('/transactions?q=everyday');
+    const before = requests.length;
+
+    TestBed.inject(RecordsChanged).notify();
+    await settle();
+
+    const again = asked().slice(before);
+    expect(again).toContain('/api/names');
+    expect(again.filter((url) => url === '/api/records')).toHaveLength(1);
+  });
+
   it('starts the Add form with the category the list shows', async () => {
     await open('/transactions?category=ZZ-trip');
     root().querySelector<HTMLButtonElement>('app-page-header button.add')?.click();
@@ -273,6 +332,22 @@ describe('TransactionsPage', () => {
     expect(root().querySelectorAll('app-record-list tbody tr')).toHaveLength(2);
   });
 
+  it('keeps Show more focusable while the next page loads, and asks for it once', async () => {
+    await open('/transactions?period=2026-11-16');
+    records = { items: [aRecord({ id: 2 })], nextCursor: null };
+
+    button('Show more')?.click();
+    TestBed.tick();
+    harness.fixture.detectChanges();
+    const more = button('Show more')!;
+    expect(more.disabled).toBe(false);
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    more.click();
+    await settle();
+
+    expect(listRequests().filter((r) => r.params.get('cursor') === 'c1')).toHaveLength(1);
+  });
+
   it('says a record was deleted when the record page sent it here', async () => {
     harness = await RouterTestingHarness.create();
     await TestBed.inject(Router).navigateByUrl('/transactions', {
@@ -307,6 +382,167 @@ describe('TransactionsPage', () => {
     expect(search.value).toBe('');
   });
 
+  it('keeps a typed trailing space after the search has run, and takes an address from outside', async () => {
+    await open('/transactions?period=2026-11-16');
+    const input = root().querySelector<HTMLInputElement>('input[type="search"]')!;
+
+    input.value = 'coffee ';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(300);
+    await settle();
+
+    expect(TestBed.inject(Router).url).toContain('q=coffee');
+    expect(input.value).toBe('coffee ');
+
+    await harness.navigateByUrl('/transactions?q=tea');
+    await settle();
+    expect(input.value).toBe('tea');
+  });
+
+  it('offers to try again when the periods cannot be read, and loads after it', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/transactions', TransactionsPage);
+    for (let round = 0; round < 6; round++) {
+      TestBed.tick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const pending of http.match(() => true)) {
+        if (pending.request.url === '/api/periods') {
+          pending.flush(null, { status: 500, statusText: 'Server Error' });
+        } else {
+          pending.flush(bodyFor(pending.request.url) as object);
+        }
+      }
+    }
+    harness.fixture.detectChanges();
+
+    expect(root().querySelector('app-load-failed')).not.toBeNull();
+    expect(text()).not.toContain('Loading');
+
+    button('Try again')?.click();
+    await settle();
+
+    expect(root().querySelector('app-load-failed')).toBeNull();
+    expect(listRequests()[0]?.params.get('period')).toBe('2026-11-16');
+  });
+
+  it('keeps the rows and offers to load the filter lists again when the names fail', async () => {
+    failing.add('/api/names');
+    await open('/transactions');
+
+    expect(alerts()).toEqual(['The filter lists could not be loaded.']);
+    expect(root().querySelector('app-record-list')).not.toBeNull();
+    expect(await tryAgain()).toEqual(['/api/names']);
+    expect(alerts()).toEqual([]);
+  });
+
+  it('keeps the found rows and totals when the names fail on a later read', async () => {
+    await open('/transactions?q=everyday');
+    const rows = root().querySelectorAll('app-record-list tbody tr').length;
+    expect(rows).toBeGreaterThan(0);
+    expect(text()).toContain('19 transactions');
+
+    failing.add('/api/names');
+    TestBed.inject(RecordsChanged).notify();
+    await settle();
+
+    expect(alerts()).toEqual(['The filter lists could not be loaded.']);
+    expect(root().querySelectorAll('app-record-list tbody tr')).toHaveLength(rows);
+    expect(text()).toContain('19 transactions');
+  });
+
+  it('sends no half search and says no false empty text while the names fail', async () => {
+    failing.add('/api/names');
+    records = { items: [], nextCursor: null };
+    await open('/transactions?q=everyday');
+
+    expect(listRequests()).toHaveLength(0);
+    expect(alerts()).toEqual(['The transactions could not be loaded.']);
+    expect(text()).not.toContain('No transactions match');
+
+    await tryAgain();
+    expect(listRequests()[0]?.params.getAll('qc')).toEqual(['daily']);
+  });
+
+  it.each(['/api/records/summary', '/api/records/labels'])(
+    'keeps the rows and offers the totals again when %s fails',
+    async (url) => {
+      failing.add(url);
+      await open('/transactions?category=daily');
+
+      expect(alerts()).toEqual(['The totals could not be loaded.']);
+      expect(root().querySelector('app-record-list')).not.toBeNull();
+      expect(text().includes('19 transactions')).toBe(url === '/api/records/labels');
+      expect(await tryAgain()).toEqual([url]);
+      expect(alerts()).toEqual([]);
+    },
+  );
+
+  it('shows no row and no amount while the currencies fail', async () => {
+    failing.add('/api/currencies');
+    await open('/transactions?category=daily');
+
+    expect(alerts()).toEqual(['The transactions could not be loaded.']);
+    expect(root().querySelector('app-record-list')).toBeNull();
+    expect(text()).not.toContain('UAH');
+    expect(button('Clear filters')).toBeUndefined();
+    expect(await tryAgain()).toEqual(['/api/currencies']);
+    expect(text()).toContain('Money in 47 500.00 UAH');
+  });
+
+  it('gives one alert when several reads fail at once', async () => {
+    for (const url of ['/api/names', '/api/currencies', '/api/records']) failing.add(url);
+    await open('/transactions');
+
+    expect(root().querySelectorAll('app-load-failed')).toHaveLength(1);
+    expect((await tryAgain()).sort()).toEqual(['/api/currencies', '/api/names', '/api/records']);
+    expect(alerts()).toEqual([]);
+  });
+
+  it('keeps the found rows and offers the periods again during a search', async () => {
+    failing.add('/api/periods');
+    await open('/transactions?q=coffee');
+
+    expect(alerts()).toEqual(['The periods could not be loaded.']);
+    expect(root().querySelector('app-record-list')).not.toBeNull();
+    expect(await tryAgain()).toContain('/api/periods');
+    expect(alerts()).toEqual([]);
+  });
+
+  it('keeps loading, with no main alert, while a search waits for the names and the periods failed', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/transactions?q=coffee', TransactionsPage);
+    const names: TestRequest[] = [];
+    for (let round = 0; round < 6; round++) {
+      TestBed.tick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const pending of http.match(() => true)) {
+        if (pending.request.url === '/api/names') {
+          names.push(pending);
+        } else if (pending.request.url === '/api/periods') {
+          pending.flush(null, { status: 500, statusText: 'Server Error' });
+        } else {
+          pending.flush(bodyFor(pending.request.url) as object);
+        }
+      }
+    }
+    harness.fixture.detectChanges();
+
+    expect(alerts()).toEqual(['The periods could not be loaded.']);
+    expect(text()).toContain('Loading');
+
+    for (const pending of names) pending.flush(bodyFor('/api/names') as object);
+    await settle();
+  });
+
+  it('speaks only Ukrainian in the failed state', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    failing.add('/api/currencies');
+    await open('/transactions');
+
+    expect(alerts()).toEqual(['Не вдалося завантажити операції.']);
+    expectNoEnglish(root(), ['ZZ-food', 'ZZ-trip']);
+  });
+
   it('speaks only Ukrainian in uk mode', async () => {
     TestBed.inject(I18n).setLang('uk');
     await open('/transactions?category=daily&period=2026-11-16');
@@ -314,5 +550,47 @@ describe('TransactionsPage', () => {
     expect(root().querySelector('h1')?.textContent.trim()).toBe('Операції');
     expect(text()).toContain('19 операцій');
     expectNoEnglish(root(), ['ZZ-food', 'ZZ-trip']);
+  });
+
+  describe('a filter from the address whose list did not load', () => {
+    const select = (name: string): HTMLSelectElement =>
+      root().querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+    const shown = (name: string): string => select(name).selectedOptions[0]!.textContent.trim();
+    const titles = (name: string): string[] =>
+      [...select(name).options].map((option) => option.textContent.trim());
+
+    it('still names the category', async () => {
+      failing.add('/api/names');
+      await open('/transactions?category=daily&period=2026-11-16');
+      expect(shown('category')).toBe('Everyday');
+
+      await tryAgain();
+
+      expect(shown('category')).toBe('Everyday');
+      expect(titles('category').filter((title) => title === 'Everyday')).toHaveLength(1);
+    });
+
+    it('still names the label', async () => {
+      failing.add('/api/names');
+      await open('/transactions?label=ZZ-food&period=2026-11-16');
+      expect(shown('label')).toBe('ZZ-food');
+
+      await tryAgain();
+
+      expect(shown('label')).toBe('ZZ-food');
+      expect(titles('label')).toEqual(['All', 'ZZ-food']);
+    });
+
+    it('names the account by its number until the list has its name', async () => {
+      storages = [aStorage({ id: 7, name: 'ZZ-wallet' })];
+      failing.add('/api/storages');
+      await open('/transactions?account=7&period=2026-11-16');
+      expect(shown('account')).toBe('Account 7');
+
+      await tryAgain();
+
+      expect(shown('account')).toBe('ZZ-wallet');
+      expect(titles('account')).toEqual(['All', 'ZZ-wallet']);
+    });
   });
 });

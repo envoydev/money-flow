@@ -38,8 +38,15 @@ const sumOf = (condition: string, name: string, sign = ''): string =>
 export const SUM_COLUMNS = [
   sumOf("direction = 'income'", 'incomeMinor'),
   sumOf("direction = 'spend'", 'spendMinor'),
-  sumOf("direction = 'transfer' AND in_savings AND amount_minor > 0", 'savedMinor'),
-  sumOf("direction = 'transfer' AND in_savings AND amount_minor < 0", 'takenMinor', '-'),
+  sumOf(
+    "direction = 'transfer' AND in_savings AND move_id IS NULL AND amount_minor > 0",
+    'savedMinor',
+  ),
+  sumOf(
+    "direction = 'transfer' AND in_savings AND move_id IS NULL AND amount_minor < 0",
+    'takenMinor',
+    '-',
+  ),
   sumOf("direction = 'transfer' AND NOT in_savings AND move_id IS NULL", 'setAsideMinor'),
   sumOf("direction = 'carry_over'", 'carriedMinor'),
   sumOf("direction = 'planned'", 'plannedMinor'),

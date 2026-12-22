@@ -11,20 +11,25 @@ tls_dir="$secrets_dir/tls"
 mkdir -p "$tls_dir"
 chmod 700 "$secrets_dir" "$tls_dir"
 
-work_dir="$(mktemp -d)"
+# Inside the target folder, so the last step is a rename and a failed run leaves the old files alone.
+work_dir="$(mktemp -d "$tls_dir/.new.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
 
 # A new CA means every phone must trust it again, so an existing one is kept.
 if [[ -e "$tls_dir/ca.key" && -e "$tls_dir/ca.crt" ]]; then
   echo "kept $tls_dir/ca.crt"
+elif [[ -e "$tls_dir/ca.key" || -e "$tls_dir/ca.crt" ]]; then
+  echo "only one of ca.key and ca.crt is in $tls_dir: restore the other one, or remove both to make a new CA" >&2
+  exit 1
 else
-  openssl genrsa -out "$tls_dir/ca.key" 3072 2>/dev/null
+  openssl genrsa -out "$work_dir/ca.key" 3072
   printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n' >"$work_dir/ca.ext"
-  openssl req -new -key "$tls_dir/ca.key" -subj "/CN=MoneyFlow Home Root CA" -out "$work_dir/ca.csr"
-  openssl x509 -req -sha256 -days 3650 -in "$work_dir/ca.csr" -signkey "$tls_dir/ca.key" \
-    -extfile "$work_dir/ca.ext" -out "$tls_dir/ca.crt" 2>/dev/null
-  chmod 600 "$tls_dir/ca.key"
-  chmod 644 "$tls_dir/ca.crt"
+  openssl req -new -key "$work_dir/ca.key" -subj "/CN=MoneyFlow Home Root CA" -out "$work_dir/ca.csr"
+  openssl x509 -req -sha256 -days 3650 -in "$work_dir/ca.csr" -signkey "$work_dir/ca.key" \
+    -extfile "$work_dir/ca.ext" -out "$work_dir/ca.crt"
+  chmod 600 "$work_dir/ca.key"
+  chmod 644 "$work_dir/ca.crt"
+  mv "$work_dir/ca.key" "$work_dir/ca.crt" "$tls_dir/"
   echo "wrote $tls_dir/ca.crt"
 fi
 
@@ -55,13 +60,14 @@ san_list="$(IFS=,; echo "${sans[*]}")"
 printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' \
   "$san_list" >"$work_dir/server.ext"
 
-openssl genrsa -out "$tls_dir/server.key" 2048 2>/dev/null
-chmod 600 "$tls_dir/server.key"
-openssl req -new -key "$tls_dir/server.key" -subj "/CN=MoneyFlow server" -out "$work_dir/server.csr"
+openssl genrsa -out "$work_dir/server.key" 2048
+chmod 600 "$work_dir/server.key"
+openssl req -new -key "$work_dir/server.key" -subj "/CN=MoneyFlow server" -out "$work_dir/server.csr"
 openssl x509 -req -sha256 -days 825 -in "$work_dir/server.csr" \
   -CA "$tls_dir/ca.crt" -CAkey "$tls_dir/ca.key" -CAcreateserial -CAserial "$work_dir/ca.srl" \
-  -extfile "$work_dir/server.ext" -out "$tls_dir/server.crt" 2>/dev/null
-chmod 644 "$tls_dir/server.crt"
+  -extfile "$work_dir/server.ext" -out "$work_dir/server.crt"
+chmod 644 "$work_dir/server.crt"
+mv "$work_dir/server.key" "$work_dir/server.crt" "$tls_dir/"
 
 echo "wrote $tls_dir/server.crt"
 echo "SANs: $san_list"

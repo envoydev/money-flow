@@ -1,18 +1,27 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
 import { AuthService } from './auth';
+import { withoutSearch } from './auth-interceptor';
 import { Session } from './session';
 
-function guardSession(wantSignedIn: boolean, redirectTo: string): () => Promise<true | UrlTree> {
-  return async () => {
+function guardSession(
+  wantSignedIn: boolean,
+  redirect: (router: Router, url: string) => UrlTree,
+): CanActivateFn {
+  return async (_route, state) => {
     const session = inject(Session);
     const router = inject(Router);
     await inject(AuthService).restore();
     const isSignedIn = session.state().kind === 'signed-in';
-    return isSignedIn === wantSignedIn ? true : router.parseUrl(redirectTo);
+    return isSignedIn === wantSignedIn ? true : redirect(router, state.url);
   };
 }
 
-export const signedInGuard: CanActivateFn = guardSession(true, '/login');
+export const signedInGuard = guardSession(true, (router, url) => {
+  const returnUrl = withoutSearch(router, url);
+  return router.createUrlTree(['/login'], {
+    queryParams: returnUrl === '/' ? {} : { returnUrl },
+  });
+});
 
-export const signedOutGuard: CanActivateFn = guardSession(false, '/');
+export const signedOutGuard = guardSession(false, (router) => router.parseUrl('/'));

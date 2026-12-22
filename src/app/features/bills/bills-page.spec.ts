@@ -88,21 +88,32 @@ describe('BillsPage', () => {
     for (const request of requests) request.flush(body as object);
   }
 
+  const PERIODS = {
+    periods: [aPeriod(), aPeriod({ start: '2026-10-16', end: '2026-11-15' })],
+    current: { start: '2026-11-16', end: '2026-12-15' },
+  };
+
+  /** With `accounts` null the storages request is left for the test to answer. */
   async function open(
     bills: readonly Bill[] = FOUR,
-    accounts = [aStorage({ id: 5, name: 'ZZ-Card' })],
+    accounts: readonly object[] | null = [aStorage({ id: 5, name: 'ZZ-Card' })],
   ) {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/bills', BillsPage);
-    await answer('/api/periods?today=2026-12-07', {
-      periods: [aPeriod(), aPeriod({ start: '2026-10-16', end: '2026-11-15' })],
-      current: { start: '2026-11-16', end: '2026-12-15' },
-    });
+    await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer('/api/currencies', { items: CURRENCIES });
-    await answer('/api/storages', { items: accounts });
+    if (accounts !== null) await answer('/api/storages', { items: accounts });
     await answer(BILLS_URL, { items: bills });
-    await settle();
+    // A pending request keeps the app unstable, so settle() would never end.
+    if (accounts === null) await until(() => expect(root().querySelector('.tabs')).not.toBeNull());
+    else await settle();
   }
+
+  const failure = { status: 500, statusText: 'Error' };
+  const payButton = (name: string): HTMLButtonElement =>
+    billRow(name).querySelector<HTMLButtonElement>('button.pay')!;
+  const retryButton = (): HTMLButtonElement =>
+    root().querySelector<HTMLButtonElement>('app-load-failed button')!;
 
   async function pressPay(name: string): Promise<void> {
     billRow(name).querySelector<HTMLButtonElement>('button.pay')!.click();
@@ -114,7 +125,158 @@ describe('BillsPage', () => {
     expect(put.request.method).toBe('PUT');
     expect(put.request.body).toEqual(body);
     put.flush(answerBill);
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: FOUR.map((b) => (b.id === answerBill.id ? answerBill : b)) });
   }
+
+  const PAID_DUE: Bill = { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' };
+  const changes = (): number => TestBed.inject(RecordsChanged).count();
+
+  async function sendPayment() {
+    await pressPay('ZZ-Power');
+    return vi.waitFor(() => http.expectOne(PAID_URL));
+  }
+
+  it('keeps Cancel off while the payment runs', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    billRow('ZZ-Power').querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    const cancel = billRow('ZZ-Power').querySelector<HTMLButtonElement>(
+      '.pay-form button[type="button"]',
+    )!;
+    cancel.click();
+    TestBed.tick();
+    harness.fixture.detectChanges();
+
+    expect(cancel.getAttribute('aria-disabled')).toBe('true');
+    expect(billRow('ZZ-Power').querySelector('.pay-form')).not.toBeNull();
+
+    put.flush(PAID_DUE);
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: FOUR });
+  });
+
+  it('tells the other pages about a paid bill and reads the bills again', async () => {
+    await open(FOUR, []);
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+    http.expectOne(BILLS_URL); // left unanswered: the write below stops it
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    const before = changes();
+    // Not sendPayment: the app is not stable while a read is pending.
+    payButton('ZZ-Power').click();
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+
+    put.flush(PAID_DUE);
+    const added = bill({ id: 9, label: 'ZZ-New', occurredOn: '2026-12-22', amountMinor: 100 });
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: [PAID_DUE, added] });
+    await settle();
+
+    expect(changes()).toBe(before + 1);
+    expect(names()).toContain('ZZ-New');
+  });
+
+  it('tells the other pages about an undone payment', async () => {
+    await open();
+    const before = changes();
+    billRow('ZZ-Water').querySelector<HTMLButtonElement>('button.undo')!.click();
+    const undo = await vi.waitFor(() => http.expectOne('/api/bills/4/paid?today=2026-12-07'));
+
+    undo.flush({ ...DONE, direction: 'planned', status: 'to_pay', paidOn: null });
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: FOUR });
+
+    expect(changes()).toBe(before + 1);
+  });
+
+  const lost = () => new ProgressEvent('error');
+
+  it('reads the bills again when the answer to a payment is lost', async () => {
+    await open(FOUR, []);
+    const before = changes();
+    const put = await sendPayment();
+
+    put.error(lost());
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: [LATE, PAID_DUE] });
+    await until(() => expect(billRow('ZZ-Power').textContent).toContain('Paid'));
+
+    expect(changes()).toBe(before + 1);
+    expect(root().querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('closes the account question of a bill that a lost answer had paid', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    billRow('ZZ-Power').querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+
+    put.error(lost());
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: [LATE, PAID_DUE] });
+    await settle();
+
+    expect(billRow('ZZ-Power').querySelector('.pay-form')).toBeNull();
+  });
+
+  it('keeps the list and the account question when the read after a lost payment fails', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    billRow('ZZ-Power').querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+
+    put.error(lost());
+    for (const url of ['/api/periods?today=2026-12-07', BILLS_URL]) {
+      const read = await vi.waitFor(() => {
+        TestBed.tick();
+        return http.expectOne((req) => req.urlWithParams === url);
+      });
+      read.flush(null, failure);
+    }
+    await settle();
+
+    expect(billRow('ZZ-Power').querySelector('.pay-form')).not.toBeNull();
+    expect(root().querySelector('.problem')?.textContent).toContain('cannot be reached');
+    expect(root().querySelector('app-load-failed')).not.toBeNull();
+  });
+
+  it('does not ask for the account again on Undo of a payment a lost answer had made', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    billRow('ZZ-Power').querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    put.error(lost());
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: [LATE, PAID_DUE] });
+    await settle();
+
+    billRow('ZZ-Power').querySelector<HTMLButtonElement>('button.undo')!.click();
+    (await vi.waitFor(() => http.expectOne('/api/bills/2/paid?today=2026-12-07'))).flush(DUE);
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: [LATE, DUE] });
+    await settle();
+
+    expect(billRow('ZZ-Power').querySelector('.pay-form')).toBeNull();
+  });
+
+  it('reads the bills again when the answer to Undo is lost', async () => {
+    await open();
+    const before = changes();
+    billRow('ZZ-Water').querySelector<HTMLButtonElement>('button.undo')!.click();
+    const undo = await vi.waitFor(() => http.expectOne('/api/bills/4/paid?today=2026-12-07'));
+
+    undo.error(lost());
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: FOUR });
+    await settle();
+
+    expect(changes()).toBe(before + 1);
+  });
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -209,6 +371,91 @@ describe('BillsPage', () => {
     await until(() => expect(tab('Done').textContent).toContain('2'));
   });
 
+  it('holds Mark as paid back while the accounts load', async () => {
+    await open(FOUR, null);
+    const storages = http.expectOne('/api/storages');
+
+    expect(payButton('ZZ-Power').getAttribute('aria-disabled')).toBe('true');
+    payButton('ZZ-Power').click();
+    TestBed.tick();
+    http.expectNone(PAID_URL);
+
+    storages.flush({ items: [aStorage({ id: 5, name: 'ZZ-Card' })] });
+    await settle();
+    await pressPay('ZZ-Power');
+    expect(billRow('ZZ-Power').querySelector('select')).not.toBeNull();
+  });
+
+  it('pays nothing when the accounts did not load, and asks for them again', async () => {
+    await open(FOUR, null);
+    http.expectOne('/api/storages').flush(null, failure);
+    await settle();
+
+    expect(root().querySelector('app-load-failed')?.textContent).toContain(
+      'The accounts could not be loaded.',
+    );
+    await pressPay('ZZ-Power');
+    http.expectNone(PAID_URL);
+
+    retryButton().click();
+    await answer('/api/storages', { items: [aStorage({ id: 5, name: 'ZZ-Card' })] });
+    await settle();
+    expect(root().querySelector('app-load-failed')).toBeNull();
+    await pressPay('ZZ-Power');
+    expect(billRow('ZZ-Power').querySelector('select')).not.toBeNull();
+  });
+
+  it('clears the old error when the payment is tried again', async () => {
+    await open();
+    await pressPay('ZZ-Power');
+    const confirm = () =>
+      billRow('ZZ-Power')
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    confirm();
+    (await vi.waitFor(() => http.expectOne(PAID_URL))).flush(null, failure);
+    await until(() => expect(root().querySelector('.problem')).not.toBeNull());
+
+    confirm();
+    await paid(
+      { paidOn: '2026-12-07', storageId: 5 },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07', storageId: 5 },
+    );
+    await until(() => expect(root().querySelector('.notice')?.textContent).not.toBe(''));
+
+    expect(root().querySelector('.problem')).toBeNull();
+  });
+
+  it('offers a new read of the periods when it failed, not Loading for ever', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/bills', BillsPage);
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: [] });
+    http.expectOne('/api/periods?today=2026-12-07').flush(null, failure);
+    await settle();
+
+    expect(text()).not.toContain('Loading');
+    retryButton().click();
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: FOUR });
+    await settle();
+    expect(names()).toHaveLength(4);
+  });
+
+  it('has the empty status in the page before a payment, and puts the notice into it', async () => {
+    await open(FOUR, []);
+    const status = root().querySelector('[role="status"]');
+    expect(status?.textContent).toBe('');
+
+    await pressPay('ZZ-Power');
+    await paid(
+      { paidOn: '2026-12-07' },
+      { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' },
+    );
+
+    await until(() => expect(status?.textContent).toContain('ZZ-Power'));
+  });
+
   it('brings a paid bill back with Undo from the notice', async () => {
     await open(FOUR, []);
     await pressPay('ZZ-Power');
@@ -222,10 +469,12 @@ describe('BillsPage', () => {
     const undo = await vi.waitFor(() => http.expectOne('/api/bills/2/paid?today=2026-12-07'));
     expect(undo.request.method).toBe('DELETE');
     undo.flush(DUE);
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(BILLS_URL, { items: FOUR });
     await until(() => expect(tab('To pay').textContent).toContain('1'));
 
     expect(tab('Done').textContent).toContain('1');
-    expect(root().querySelector('.notice')).toBeNull();
+    expect(root().querySelector('.notice')?.textContent).toBe('');
   });
 
   it('leaves the row and shows the reason when the call is refused', async () => {
@@ -298,14 +547,44 @@ describe('BillsPage', () => {
     const late = http.expectOne('/api/bills?period=2026-10-16&today=2026-12-07');
 
     put.flush({ ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' });
+    await answer('/api/periods?today=2026-12-07', PERIODS);
     await new Promise((resolve) => setTimeout(resolve, 0));
     TestBed.tick();
     expect(late.cancelled).toBe(false);
     late.flush({ items: [LATE] });
+    // The payment changed records, so the period is read once more after the load ends.
+    await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: [LATE] });
     await settle();
 
     expect(names()).toHaveLength(1);
-    expect(root().querySelector('.notice')).toBeNull();
+    expect(root().querySelector('.notice')?.textContent).toBe('');
+  });
+
+  it('drops the error of a payment when the period changes', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    put.flush(null, { status: 500, statusText: 'Error' });
+    await until(() => expect(root().querySelector('[role="alert"]')).not.toBeNull());
+
+    await harness.navigateByUrl('/bills?period=2026-10-16');
+    await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: FOUR });
+    await settle();
+
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('keeps the error of a late answer off the period it does not belong to', async () => {
+    await open(FOUR, []);
+    await pressPay('ZZ-Power');
+    const put = await vi.waitFor(() => http.expectOne(PAID_URL));
+    await harness.navigateByUrl('/bills?period=2026-10-16');
+    await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: FOUR });
+
+    put.flush(null, { status: 500, statusText: 'Error' });
+    await settle();
+
+    expect(root().querySelector('[role="alert"]')).toBeNull();
   });
 
   it('drops the Paid notice and an open account question when the period changes', async () => {
@@ -315,13 +594,13 @@ describe('BillsPage', () => {
       { paidOn: '2026-12-07' },
       { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' },
     );
-    await until(() => expect(root().querySelector('.notice')).not.toBeNull());
+    await until(() => expect(root().querySelector('.notice')?.textContent).not.toBe(''));
 
     await harness.navigateByUrl('/bills?period=2026-10-16');
     await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: FOUR });
     await settle();
 
-    expect(root().querySelector('.notice')).toBeNull();
+    expect(root().querySelector('.notice')?.textContent).toBe('');
   });
 
   it('loads the numbers again after a record is saved elsewhere', async () => {
@@ -329,6 +608,7 @@ describe('BillsPage', () => {
     TestBed.inject(RecordsChanged).notify();
     TestBed.tick();
 
+    await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [LATE] });
     await until(() => expect(tab('All').textContent).toContain('1'));
     expect(names()).toEqual(['ZZ-Rent']);
@@ -341,5 +621,67 @@ describe('BillsPage', () => {
     expect(root().querySelector('h1')?.textContent).toContain('Платежі');
     expect(text()).toContain('Прострочено');
     expectNoEnglish(root(), ['ZZ-Rent', 'ZZ-Power', 'ZZ-Pot', 'ZZ-Water', 'UAH']);
+  });
+
+  it('says in Ukrainian that the accounts did not load', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open(FOUR, null);
+    http.expectOne('/api/storages').flush(null, failure);
+    await settle();
+
+    expect(root().querySelector('app-load-failed')?.textContent).toContain('рахунки');
+    expectNoEnglish(root(), ['ZZ-Rent', 'ZZ-Power', 'ZZ-Pot', 'ZZ-Water', 'UAH']);
+  });
+
+  async function openFailing(failing: '/api/currencies' | typeof BILLS_URL): Promise<void> {
+    const bodies = {
+      '/api/periods?today=2026-12-07': PERIODS,
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [aStorage({ id: 5, name: 'ZZ-Card' })] },
+      [BILLS_URL]: { items: FOUR },
+    };
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/bills', BillsPage);
+    for (const [url, body] of Object.entries(bodies)) {
+      if (url !== failing) {
+        await answer(url, body);
+        continue;
+      }
+      const request = await vi.waitFor(() => {
+        TestBed.tick();
+        return http.expectOne((req) => req.urlWithParams === url);
+      });
+      request.flush(null, failure);
+    }
+    await settle();
+  }
+
+  it('reads only the bills again after they failed, then shows the rows', async () => {
+    await openFailing(BILLS_URL);
+    expect(text()).toContain('The bills could not be loaded.');
+
+    retryButton().click();
+    TestBed.tick();
+    const requests = http.match(() => true);
+    expect(requests.map((req) => req.request.urlWithParams)).toEqual([BILLS_URL]);
+    requests[0]!.flush({ items: FOUR });
+    await settle();
+    expect(billRow('ZZ-Rent')).toBeDefined();
+  });
+
+  it('shows no row without the currencies and reads only them again', async () => {
+    await openFailing('/api/currencies');
+    expect(root().querySelector('li.bill')).toBeNull();
+
+    retryButton().click();
+    TestBed.tick();
+    expect(http.match(() => true).map((req) => req.request.url)).toEqual(['/api/currencies']);
+  });
+
+  it('says in Ukrainian that the bills could not be read', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await openFailing(BILLS_URL);
+    expect(root().querySelector('app-load-failed')).not.toBeNull();
+    expectNoEnglish(root(), []);
   });
 });

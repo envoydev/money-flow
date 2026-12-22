@@ -14,7 +14,7 @@
           [attr.aria-label]="m().searchLabel"
           [placeholder]="m().search"
           [value]="searchDraft()"
-          (input)="type(box.value)"
+          (input)="typeSearch(box.value)"
         />
       </label>
       <button
@@ -37,16 +37,29 @@
       </p>
     }
 
-    <p class="stats" [attr.aria-label]="m().summary">
-      <b>{{ count() }}</b>
-      @for (stat of stats(); track stat.key) {
-        <span
-          >{{ stat.name }} <b>{{ stat.amount }}</b></span
-        >
+    @if (!failed()) {
+      @if (filtersFailed()) {
+        <app-load-failed [text]="m().filtersFailed" (retry)="retryFilters()" />
       }
-    </p>
+      @if (periodsFailed()) {
+        <app-load-failed [text]="m().periodsFailed" (retry)="selection.list.reload()" />
+      }
+      @if (sumsFailed()) {
+        <app-load-failed [text]="m().sumsFailed" (retry)="retrySums()" />
+      }
+      @if (!summaryFailed()) {
+        <p class="stats" [attr.aria-label]="m().summary">
+          <b>{{ count() }}</b>
+          @for (stat of stats(); track stat.key) {
+            <span
+              >{{ stat.name }} <b>{{ stat.amount }}</b></span
+            >
+          }
+        </p>
+      }
+    }
 
-    @if (category() !== '' && labelRows().length > 0) {
+    @if (!failed() && category() !== '' && labelRows().length > 0) {
       <section class="label-sums" [attr.aria-label]="m().byLabel">
         <h2>{{ m().byLabel }}</h2>
         <ul>
@@ -73,9 +86,11 @@
       </section>
     }
 
-    @if (pages.failed()) {
-      <p role="alert">{{ m().loadFailed }}</p>
-    } @else if (!pages.loaded()) {
+    @if (periodFailed()) {
+      <app-load-failed (retry)="retry()" />
+    } @else if (listFailed()) {
+      <app-load-failed [text]="m().loadFailed" (retry)="retry()" />
+    } @else if (!loaded()) {
       <p>{{ m().loading }}</p>
     } @else if (pages.records().length === 0) {
       @if (isFiltered()) {
@@ -105,6 +120,7 @@
           class="show-more"
           matButton="outlined"
           type="button"
+          disabledInteractive
           [disabled]="pages.loadingMore()"
           (click)="pages.showMore()"
         >
@@ -113,7 +129,7 @@
       }
     }
 
-    @if (isFiltered() && pages.records().length > 0) {
+    @if (loaded() && isFiltered() && pages.records().length > 0) {
       <button class="clear" matButton type="button" (click)="clear()">
         {{ m().clearFilters }}
       </button>

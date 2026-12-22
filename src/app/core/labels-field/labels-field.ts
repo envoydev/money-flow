@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   Injector,
   afterNextRender,
   computed,
@@ -13,6 +14,7 @@ import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { focusAfterRender } from '../focus';
 import { I18n } from '../i18n/i18n';
 import { LABELS_FIELD_MESSAGES } from './labels-field.messages';
 
@@ -36,10 +38,13 @@ export class LabelsField {
   readonly suggestions = input<readonly string[]>([]);
   readonly fieldId = input('record-labels');
 
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #injector = inject(Injector);
   readonly #typed = signal({ text: '' });
   protected readonly typed = form(this.#typed);
   readonly #problem = signal<LabelProblem | undefined>(undefined);
+  /** The text in the box that is not a label yet. */
+  readonly pending = computed(() => this.#typed().text.trim());
   protected readonly m = inject(I18n).text(LABELS_FIELD_MESSAGES);
   protected readonly error = computed(() => {
     const problem = this.#problem();
@@ -62,14 +67,22 @@ export class LabelsField {
     this.add();
   }
 
+  /** Makes the typed text a label before a save; false when it cannot be one, and the box says why. */
+  takePending(): boolean {
+    const label = this.pending();
+    if (label === '' || this.#has(label)) this.#clear();
+    else this.add();
+    return this.#problem() === undefined;
+  }
+
   protected add(): void {
-    const label = this.#typed().text.trim();
+    const label = this.pending();
     if (label === '') return;
     if (label.length > MAX_LABEL) {
       this.#problem.set({ kind: 'tooLong' });
       return;
     }
-    if (this.labels().includes(label)) {
+    if (this.#has(label)) {
       this.#problem.set({ kind: 'duplicate', label });
       return;
     }
@@ -77,13 +90,25 @@ export class LabelsField {
       this.#problem.set({ kind: 'tooMany' });
       return;
     }
-    this.#problem.set(undefined);
     this.labels.set([...this.labels(), label]);
-    // The box clears after the typed text renders, so the field sees the change back to empty.
-    afterNextRender(() => this.#typed.set({ text: '' }), { injector: this.#injector });
+    this.#clear();
   }
 
   protected remove(label: string): void {
+    this.#problem.set(undefined);
     this.labels.set(this.labels().filter((name) => name !== label));
+    focusAfterRender(this.#host, this.#injector, 'input');
+  }
+
+  /** The server keeps one label per name in any case. */
+  #has(label: string): boolean {
+    const name = label.toLowerCase();
+    return this.labels().some((other) => other.toLowerCase() === name);
+  }
+
+  #clear(): void {
+    this.#problem.set(undefined);
+    // The box clears after the typed text renders, so the field sees the change back to empty.
+    afterNextRender(() => this.#typed.set({ text: '' }), { injector: this.#injector });
   }
 }

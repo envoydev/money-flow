@@ -1,8 +1,8 @@
 <div class="page">
   <app-page-header [title]="m().title" />
 
-  @if (notice(); as paid) {
-    <p class="notice" role="status">
+  <p class="notice" role="status">
+    @if (notice(); as paid) {
       {{ m().paidNotice(paid.name) }}
       <button
         matButton
@@ -13,8 +13,8 @@
       >
         {{ m().undo }}
       </button>
-    </p>
-  }
+    }
+  </p>
   @if (error(); as text) {
     <p class="problem" role="alert">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
@@ -22,9 +22,15 @@
   }
 
   @if (loadFailed()) {
-    <p role="alert">{{ m().loadFailed }}</p>
+    <app-load-failed [text]="m().loadFailed" (retry)="retry()" />
+  } @else if (periodFailed()) {
+    <app-load-failed (retry)="retry()" />
   } @else if (!loaded()) {
     <p>{{ m().loading }}</p>
+  }
+
+  <!-- Under the alert, not in place of it: a failed later read keeps what was read before. -->
+  @if (!loaded()) {
   } @else if (isEmpty()) {
     <section class="card">
       <app-empty-state [text]="m().empty">
@@ -32,6 +38,9 @@
       </app-empty-state>
     </section>
   } @else {
+    @if (accountsFailed()) {
+      <app-load-failed [text]="m().accountsFailed" (retry)="reloadAccounts()" />
+    }
     <div class="tabs" role="group" [attr.aria-label]="m().filters">
       @for (tab of tabs(); track tab.key) {
         <button
@@ -66,7 +75,7 @@
                     matButton="outlined"
                     type="button"
                     disabledInteractive
-                    [disabled]="busy()"
+                    [disabled]="busy() || !accountsKnown()"
                     (click)="startPay(row.bill)"
                   >
                     {{ m().markPaid }}
@@ -85,7 +94,7 @@
                   </button>
                 }
               </div>
-              @if (paying() === row.bill.id) {
+              @if (row.canPay && paying() === row.bill.id) {
                 <form class="pay-form" novalidate (submit)="confirmPay($event, row.bill)">
                   <mat-form-field>
                     <mat-label>{{ m().account }}</mat-label>
@@ -101,7 +110,13 @@
                   <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
                     {{ m().confirm }}
                   </button>
-                  <button matButton="text" type="button" (click)="cancelPay(row.bill)">
+                  <button
+                    matButton="text"
+                    type="button"
+                    disabledInteractive
+                    [disabled]="busy()"
+                    (click)="cancelPay(row.bill)"
+                  >
                     {{ m().cancel }}
                   </button>
                 </form>
@@ -112,8 +127,8 @@
         @if (sums().length > 0) {
           <p class="sums">
             {{ sumsTitle() }}
-            @for (sum of sums(); track sum) {
-              <b>{{ sum }}</b>
+            @for (sum of sums(); track sum.currency) {
+              <b>{{ sum.text }}</b>
             }
           </p>
         }

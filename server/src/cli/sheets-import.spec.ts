@@ -142,6 +142,14 @@ describe('sheets:import', () => {
     expect(await recordCount()).toBe(0);
   });
 
+  it('does not call a folder it cannot read a database error', async () => {
+    const run = io();
+    const file = join(await dirFor(), 'records.jsonl');
+
+    expect(await runSheetsImport(['alice', file], run.deps)).toBe(1);
+    expect(run.err).toEqual(['import failed: Error ENOTDIR - nothing loaded']);
+  });
+
   it('prints a database error by code and constraint, never the row', async () => {
     const fixture = anExtraction();
     fixture.records[0] = aRecord({ category: ' ' });

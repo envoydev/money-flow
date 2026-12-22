@@ -22,7 +22,7 @@ import { type AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { amountErrorText, parseAmount } from '../../core/money';
-import { categoryFromText, categoryText } from '../../core/period/period';
+import { categoryFromText, categoryText } from '../../core/category-name/category-text';
 import { BUDGET_MESSAGES } from './budget.messages';
 
 interface NewPlan {
@@ -48,6 +48,8 @@ export class PlanForm {
   readonly categories = input.required<readonly string[]>();
   readonly exponents = input.required<ReadonlyMap<string, number>>();
   readonly saved = output();
+  /** The answer was lost, so the page may be out of date. */
+  readonly reloadRequested = output();
   readonly cancelled = output();
 
   readonly #api = inject(BudgetApi);
@@ -128,7 +130,9 @@ export class PlanForm {
           });
           if (this.month() === month) this.saved.emit();
         } catch (error) {
-          if (this.month() === month) this.#problem.set(asApiProblem(error));
+          const problem = asApiProblem(error);
+          if (problem.code === 'network') this.reloadRequested.emit();
+          if (this.month() === month) this.#problem.set(problem);
         }
         return undefined;
       },

@@ -21,6 +21,7 @@ import { ApiProblem, asApiProblem, problemMessage, problemText } from '../../cor
 import { StoragesApi } from '../../core/api/storages-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { focusFirstInvalid } from '../../core/focus';
+import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
@@ -74,9 +75,9 @@ export class AccountCard {
   protected readonly busy = signal(false);
 
   readonly #model = signal({ name: '' });
-  readonly #problem = linkedSignal<unknown, ApiProblem | undefined>({
+  readonly #problem = linkedSignal<AlertSource<{ name: string }>, ApiProblem | undefined>({
     source: () => [this.#model(), this.listVersion()],
-    computation: () => undefined,
+    computation: alertAfterChange,
   });
   readonly #refusedDelete = signal(false);
 
@@ -104,12 +105,14 @@ export class AccountCard {
     return state.touched() ? state.errors()[0]?.message : undefined;
   });
 
-  protected readonly problemText = computed(() => {
+  protected readonly errorText = computed(() => {
     const problem = this.#problem();
     if (!problem) return undefined;
     if (problem.code === 'network') return this.m().lostOnChange;
-    if (problem.code !== 'conflict') return problemText(problem.code, this.#core());
-    return this.#refusedDelete() ? this.m().deleteRefused : problemMessage(problem, this.#core());
+    if (problem.code === 'conflict' && this.#refusedDelete()) return this.m().deleteRefused;
+    return problem.reason !== undefined || problem.code === 'conflict'
+      ? problemMessage(problem, this.#core())
+      : problemText(problem.code, this.#core());
   });
 
   protected startRename(): void {

@@ -13,7 +13,7 @@ chmod 700 "$secrets_dir" "$secrets_dir/tls"
 database_env="$secrets_dir/database.env"
 app_env="$secrets_dir/app.env"
 # The single-stack secret files. An initialised volume keeps the passwords it was created with,
-# so their values carry over into the new files.
+# so their values carry over into the new files. A present app.env holds the app password too.
 old_superuser="$secrets_dir/postgres-superuser-password"
 old_app_env="$secrets_dir/money-flow-db.env"
 
@@ -34,7 +34,15 @@ else
   superuser=""
   app_password=""
   [[ -r "$old_superuser" ]] && superuser="$(head -n 1 "$old_superuser")"
-  [[ -r "$old_app_env" ]] && app_password="$(value_of "$old_app_env" PGPASSWORD)"
+  if [[ -e "$app_env" ]]; then
+    app_password="$(value_of "$app_env" PGPASSWORD)"
+    if [[ -z "$app_password" ]]; then
+      echo "no PGPASSWORD in $app_env - database.env not written" >&2
+      exit 1
+    fi
+  elif [[ -r "$old_app_env" ]]; then
+    app_password="$(value_of "$old_app_env" PGPASSWORD)"
+  fi
   [[ -n "$superuser" ]] || superuser="$(openssl rand -hex 32)"
   [[ -n "$app_password" ]] || app_password="$(openssl rand -hex 32)"
   write_new "$database_env" "POSTGRES_PASSWORD=$superuser

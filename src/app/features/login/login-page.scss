@@ -1,3 +1,5 @@
+@use '@angular/material' as mat;
+
 :host {
   display: block;
 }
@@ -63,23 +65,32 @@ h1 {
   gap: var(--space-4);
 }
 
+// The fields stay light in the dark theme too, and no token holds these values in both.
 mat-form-field {
   border-radius: var(--radius);
   background: #fff;
-  --mat-form-field-outlined-input-text-color: #1e4841;
-  --mat-form-field-outlined-label-text-color: #4a5352;
-  --mat-form-field-outlined-focus-label-text-color: #1e4841;
-  --mat-form-field-outlined-hover-label-text-color: #1e4841;
-  --mat-form-field-outlined-outline-color: #6f7977;
-  --mat-form-field-outlined-hover-outline-color: #1e4841;
-  --mat-form-field-outlined-focus-outline-color: #1e4841;
-  --mat-form-field-outlined-caret-color: #1e4841;
+  @include mat.form-field-overrides(
+    (
+      outlined-input-text-color: var(--color-panel),
+      outlined-label-text-color: #4a5352,
+      outlined-focus-label-text-color: var(--color-panel),
+      outlined-hover-label-text-color: var(--color-panel),
+      outlined-outline-color: #6f7977,
+      outlined-hover-outline-color: var(--color-panel),
+      outlined-focus-outline-color: var(--color-panel),
+      outlined-caret-color: var(--color-panel),
+    )
+  );
 }
 
 button[matButton] {
-  --mat-button-filled-container-color: var(--color-lime);
-  --mat-button-filled-label-text-color: var(--color-on-lime);
-  --mat-button-filled-state-layer-color: var(--color-on-lime);
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--color-lime),
+      filled-label-text-color: var(--color-on-lime),
+      filled-state-layer-color: var(--color-on-lime),
+    )
+  );
   min-block-size: 2.75rem;
 }
 
@@ -105,6 +116,14 @@ button[matButton] {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  --mat-button-text-label-text-color: var(--color-on-panel);
-  --mat-icon-button-icon-color: var(--color-on-panel);
+  @include mat.button-overrides(
+    (
+      text-label-text-color: var(--color-on-panel),
+    )
+  );
+  @include mat.icon-button-overrides(
+    (
+      icon-color: var(--color-on-panel),
+    )
+  );
 }

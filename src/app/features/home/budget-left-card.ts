@@ -12,6 +12,7 @@ import { spentPercent } from '../../core/budget';
 import { CategoryName } from '../../core/category-name/category-name';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { ProgressRow } from '../../core/progress/progress-row';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { money } from './home-sums';
@@ -21,7 +22,7 @@ const ROWS = 4;
 
 @Component({
   selector: 'app-budget-left-card',
-  imports: [CategoryName, EmptyState, ProgressRow, RouterLink],
+  imports: [CategoryName, EmptyState, ProgressRow, LoadFailed, RouterLink],
   templateUrl: './budget-left-card.html',
   styleUrl: './home-card.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -29,6 +30,8 @@ const ROWS = 4;
 export class BudgetLeftCard {
   readonly start = input.required<string>();
   readonly currency = input<string>();
+  /** False while the summary, which names the currency, is on its way. */
+  readonly currencyKnown = input.required<boolean>();
   readonly exponents = input.required<ReadonlyMap<string, number>>();
 
   readonly #api = inject(BudgetApi);
@@ -39,19 +42,24 @@ export class BudgetLeftCard {
     loader: ({ params }) => this.#api.forDay(params),
   });
 
+  readonly #planned = computed(() =>
+    (this.budget.hasValue() ? this.budget.value().lines : []).flatMap((line) =>
+      line.plannedMinor !== null && line.plannedMinor > 0
+        ? [{ ...line, plannedMinor: line.plannedMinor }]
+        : [],
+    ),
+  );
+
   /** The plans that are the fullest, an over-budget one first. */
   protected readonly rows = computed(() => {
-    const currency = this.currency();
-    if (!this.budget.hasValue() || currency === undefined) return [];
+    const planned = this.#planned();
+    const main = this.currency();
+    const currency = planned.some((line) => line.currency === main) ? main : planned[0]?.currency;
+    if (currency === undefined) return [];
     const exponents = this.exponents();
     const fullness = (spent: number, planned: number): number => spent / planned;
-    return this.budget
-      .value()
-      .lines.flatMap((line) =>
-        line.currency === currency && line.plannedMinor !== null && line.plannedMinor > 0
-          ? [{ ...line, plannedMinor: line.plannedMinor }]
-          : [],
-      )
+    return planned
+      .filter((line) => line.currency === currency)
       .sort(
         (a, b) => fullness(b.spentMinor, b.plannedMinor) - fullness(a.spentMinor, a.plannedMinor),
       )

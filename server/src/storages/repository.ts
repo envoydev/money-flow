@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
 
 export const STORAGE_KINDS = [
   'wallet',
@@ -95,6 +96,7 @@ export async function createStorage(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
     const counted = await client.query<{ n: number }>(
       'SELECT count(*)::bigint AS n FROM storages WHERE user_id = $1',
       [userId],
@@ -129,7 +131,7 @@ export async function createStorage(
       storage: { id, name: input.name, kind: input.kind, archived: false, balances },
     };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

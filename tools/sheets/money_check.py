@@ -3,7 +3,7 @@ import sys
 from dataclasses import dataclass
 from decimal import Decimal
 
-from tools.sheets import layouts
+from tools.sheets import inventory
 
 # ISO 4217 minor units for the codes the user confirmed in formats.md (UAH, USD, EUR); any other code is asked, never derived
 EXPONENTS = {"UAH": 2, "USD": 2, "EUR": 2}
@@ -23,10 +23,7 @@ class CurrencyReport:
 
 def to_minor_units(amount: str, exponent: int) -> int | None:
     scaled = Decimal(amount).scaleb(exponent)
-    if scaled != scaled.to_integral_value():
-        return None
-    units = int(scaled)
-    return units if Decimal(units).scaleb(-exponent) == Decimal(amount) else None
+    return int(scaled) if scaled == scaled.to_integral_value() else None
 
 
 def check(records: list, exponents: dict[str, int]) -> dict[str, CurrencyReport]:
@@ -45,7 +42,7 @@ def check(records: list, exponents: dict[str, int]) -> dict[str, CurrencyReport]
 def main() -> int:
     items = []
     for name in ("records.jsonl", "balances.jsonl"):
-        items += [json.loads(line) for line in (layouts.ANALYSIS_DIR / name).read_text(encoding="utf-8").splitlines() if line.strip()]
+        items += [json.loads(line) for line in (inventory.ANALYSIS_DIR / name).read_text(encoding="utf-8").splitlines() if line.strip()]
     try:
         report = check(items, EXPONENTS)
     except UnknownCurrencyError as error:

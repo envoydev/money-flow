@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
 import { COLUMNS, type MoneyRecord, type RecordRow, toRecord } from '../records/repository.ts';
 
 export interface MoveSide {
@@ -53,7 +54,7 @@ export async function createMove(pool: pg.Pool, userId: number, input: NewMove):
     if (!out || !into) throw new Error('move insert returned fewer than two legs');
     return { id: moveId, records: [toRecord(out), toRecord(into)] };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

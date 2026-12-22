@@ -93,5 +93,9 @@
         }
       </a>
     </nav>
+    <!-- The start day's alert asks for a page reload, which reads this count again too. -->
+    @if (openCellsFailed() && !loadFailed()) {
+      <app-load-failed [text]="m().openCellsFailed" (retry)="retryOpenCells()" />
+    }
   </div>
 </div>

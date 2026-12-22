@@ -2,7 +2,7 @@
   <button
     class="row-button"
     type="button"
-    [disabled]="!canPlan()"
+    [disabled]="!canPlan() || locked()"
     [attr.aria-expanded]="canPlan() ? editing() : null"
     (click)="toggled.emit()"
   >
@@ -32,7 +32,9 @@
       <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
         {{ m().save }}
       </button>
-      <button matButton="text" type="button" (click)="toggled.emit()">{{ m().cancel }}</button>
+      <button matButton="text" type="button" [disabled]="saving()" (click)="toggled.emit()">
+        {{ m().cancel }}
+      </button>
     </form>
     @if (error(); as text) {
       <p class="form-error" role="alert">

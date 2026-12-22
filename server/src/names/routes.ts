@@ -3,8 +3,8 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { parseName } from '../http/validation.ts';
 import { addCategory, addLabel, setCategoryIcon, type AddedName } from './names.ts';
+import { parseName } from './parse-name.ts';
 
 export interface NamesPluginOptions {
   readonly pool: pg.Pool;

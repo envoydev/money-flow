@@ -2,11 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  ErrorHandler,
+  InjectionToken,
   Injector,
   afterNextRender,
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -16,6 +19,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import {
   NavigationEnd,
+  NavigationError,
   NavigationSkipped,
   Router,
   RouterLink,
@@ -31,6 +35,7 @@ import { Session } from './core/auth/session';
 import { I18n } from './core/i18n/i18n';
 import { Icon } from './core/icon/icon';
 import { NAV_ICONS, brandIcon, logOutIcon } from './core/icon/icons';
+import { LoadFailed } from './core/load-failed/load-failed';
 import { ThemeToggle } from './core/theme/theme-toggle';
 import { EXACT_PATH, PhoneBar } from './phone-bar';
 
@@ -51,6 +56,12 @@ const TABLET_WIDTH = 600;
 const BAR_BEFORE_ADD: readonly NavKey[] = ['home', 'transactions'];
 const BAR_AFTER_ADD: readonly NavKey[] = ['budget'];
 
+/** The Add form is its own chunk, as each page is: its load can fail with the connection or after a new version. */
+export const ADD_DIALOG = new InjectionToken('add-dialog', {
+  providedIn: 'root',
+  factory: () => () => import('./features/add/add-dialog'),
+});
+
 function pathOf(url: string): string {
   return url.split(/[?#]/, 1)[0] ?? url;
 }
@@ -64,6 +75,7 @@ function pathOf(url: string): string {
     MatButtonModule,
     MatProgressBarModule,
     Icon,
+    LoadFailed,
     ThemeToggle,
     PhoneBar,
   ],
@@ -74,13 +86,14 @@ function pathOf(url: string): string {
 })
 export class App {
   readonly #auth = inject(AuthService);
+  readonly #errorHandler = inject(ErrorHandler);
   readonly #router = inject(Router);
   readonly #session = inject(Session);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #injector = inject(Injector);
   readonly #opener = inject(AddOpener);
+  readonly #loadAddDialog = inject(ADD_DIALOG);
   #addShown = false;
-  #lastPath: string | undefined;
 
   protected readonly m = inject(I18n).text(APP_MESSAGES);
   protected readonly brandIcon = brandIcon;
@@ -107,7 +120,21 @@ export class App {
   );
   protected readonly checkingSession = computed(() => this.#session.state().kind === 'unknown');
 
-  protected readonly logOutFailed = signal(false);
+  protected readonly unreachable = computed(() => this.#session.state().kind === 'unreachable');
+
+  /** Reset by a change of the user here, and by a change of the address in the constructor. */
+  protected readonly logOutFailed = linkedSignal({
+    source: this.#session.user,
+    computation: () => false,
+  });
+  /** A page or the Add form: the chunk did not arrive. */
+  protected readonly notLoaded = signal(false);
+  /** The address of the page on the screen; '' once 'Try again' has run before any page opened. */
+  readonly #path = signal<string | undefined>(undefined);
+  /** A signed-out user sees no page but the login one, even while its chunk does not arrive. */
+  protected readonly pageHidden = computed(
+    () => this.#session.state().kind === 'signed-out' && this.#path() !== '/login',
+  );
   private readonly sideMenu = viewChild<ElementRef<HTMLElement>>('sideMenu');
   private readonly phoneBar = viewChild(PhoneBar);
 
@@ -118,18 +145,37 @@ export class App {
     });
     this.#router.events
       .pipe(
-        filter((event) => event instanceof NavigationEnd || event instanceof NavigationSkipped),
+        filter(
+          (event) =>
+            event instanceof NavigationEnd ||
+            event instanceof NavigationSkipped ||
+            event instanceof NavigationError,
+        ),
         takeUntilDestroyed(),
       )
       .subscribe((event) => {
         this.closeMenu();
         if (event instanceof NavigationSkipped) return;
+        // A guard's refusal and a cancel are other events, so this is a page that did not load.
+        if (event instanceof NavigationError) {
+          // The navigation resolves instead of rejecting, so nothing else would log it.
+          this.#errorHandler.handleError(event.error);
+          this.notLoaded.set(true);
+          // The hidden page had the focus or the log out button did: the shell's title takes it.
+          if (this.pageHidden()) {
+            afterNextRender(() => this.#focusPageHeading(), { injector: this.#injector });
+          }
+          return;
+        }
+        this.logOutFailed.set(false);
+        this.notLoaded.set(false);
         const path = pathOf(event.urlAfterRedirects);
+        const lastPath = this.#path();
         // A query-only change (the month links) keeps focus on the link the user pressed.
-        if (this.#lastPath !== undefined && path !== this.#lastPath) {
+        if (lastPath !== undefined && path !== lastPath) {
           afterNextRender(() => this.#focusPageHeading(), { injector: this.#injector });
         }
-        this.#lastPath = path;
+        this.#path.set(path);
       });
   }
 
@@ -158,7 +204,18 @@ export class App {
   protected async logOut(): Promise<void> {
     const signedOut = await this.#auth.logout();
     this.logOutFailed.set(!signedOut);
-    if (signedOut) await this.#router.navigateByUrl('/login');
+    if (signedOut) {
+      await this.#router.navigateByUrl('/login');
+    } else {
+      // On a phone the open menu covers the alert.
+      this.closeMenu();
+    }
+  }
+
+  protected retrySession(): void {
+    // No page has opened yet, so the one the retry opens counts as new and its heading takes the focus.
+    this.#path.set('');
+    void this.#auth.retry();
   }
 
   protected openAdd(): void {
@@ -169,8 +226,18 @@ export class App {
     if (this.#addShown) return;
     this.#addShown = true;
     try {
-      const { openAddDialog } = await import('./features/add/add-dialog');
-      await openAddDialog(this.#injector, request);
+      this.notLoaded.set(false);
+      const chunk = await this.#loadAddDialog().catch((error: unknown) => {
+        this.#errorHandler.handleError(error);
+        return undefined;
+      });
+      if (chunk === undefined) {
+        this.notLoaded.set(true);
+        // On a phone the open menu covers the alert.
+        this.closeMenu();
+        return;
+      }
+      await chunk.openAddDialog(this.#injector, request);
     } finally {
       this.#addShown = false;
       this.#opener.close();

@@ -5,7 +5,8 @@ import { aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts
 import { createTestUser } from '../../test/users.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { migrate } from '../db/migrate.ts';
-import { seedFirstUser } from './seed.ts';
+import type { CheckReport } from '../sheets-import/check.ts';
+import { seedFirstUser, SeedCheckError } from './seed.ts';
 
 const pool = createTestPool();
 const PASSWORD = 'zz-seed-password-long-enough';
@@ -81,6 +82,22 @@ describe('seedFirstUser', () => {
     expect(result.kind).toBe('skipped');
     expect(await count('users')).toBe(1);
     expect(await count('records')).toBe(0);
+  });
+
+  it('says which parts differ when the check does not pass, with counts only', () => {
+    const report = {
+      differences: [
+        { kind: 'record', extractId: 'ZZ-1', field: 'amount' },
+        { kind: 'record', extractId: 'ZZ-2', field: 'amount' },
+        { kind: 'flag', extractId: 'ZZ-3', field: 'missing in database' },
+      ],
+      categoryTotals: { groups: 4, differing: [] },
+      tagTotals: { groups: 4, differing: [{ name: 'ZZ-label' }] },
+    } as unknown as CheckReport;
+
+    expect(new SeedCheckError(report).message).toBe(
+      'seed check did not pass (2 records, 0 balances, 1 flags, 0 category totals and 1 label totals differ) - nothing was kept',
+    );
   });
 
   it('fails on a folder with no records.jsonl and leaves no user', async () => {

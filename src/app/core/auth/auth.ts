@@ -12,10 +12,20 @@ export class AuthService {
   readonly #session = inject(Session);
   readonly #lastUsed = inject(LastUsed);
   #restoring: Promise<void> | undefined;
+  #answered: (() => void) | undefined;
 
+  /** Pending until it is known who is signed in: a server that does not answer says nothing. */
   restore(): Promise<void> {
-    this.#restoring ??= this.#loadCurrentUser();
+    this.#restoring ??= new Promise((resolve) => {
+      this.#answered = resolve;
+      void this.#loadCurrentUser();
+    });
     return this.#restoring;
+  }
+
+  async retry(): Promise<void> {
+    this.#session.startCheck();
+    await this.#loadCurrentUser();
   }
 
   async login(username: string, password: string): Promise<void> {
@@ -26,6 +36,7 @@ export class AuthService {
     );
     this.#restoring = Promise.resolve();
     this.#session.signIn(user);
+    this.#answered?.();
   }
 
   async logout(): Promise<boolean> {
@@ -47,8 +58,13 @@ export class AuthService {
     try {
       const { user } = await firstValueFrom(this.#http.get<{ user: User }>('/api/auth/me'));
       this.#session.signIn(user);
-    } catch {
+    } catch (error) {
+      if (asApiProblem(error).code !== 'unauthenticated') {
+        this.#session.markUnreachable();
+        return;
+      }
       this.#session.signOut();
     }
+    this.#answered?.();
   }
 }

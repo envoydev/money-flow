@@ -2,8 +2,10 @@
   @if (back(); as target) {
     <app-back-link class="back" [to]="target.to" [text]="target.text" />
   }
-  <h1>{{ title() }}</h1>
-  @if (withPeriod()) {
+  <h1 tabindex="-1">{{ title() }}</h1>
+  @if (withPeriod() && periodsFailed()) {
+    <app-load-failed [text]="m().periodsFailed" (retry)="retryPeriods()" />
+  } @else if (withPeriod()) {
     <nav class="switcher" [attr.aria-label]="m().periods">
       @if (previous(); as older) {
         <a

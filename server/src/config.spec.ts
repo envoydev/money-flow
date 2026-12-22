@@ -85,6 +85,11 @@ describe('parseConfig seed', () => {
     expect(() => parseConfig(env)).not.toThrow(/zz-short-pw/);
   });
 
+  it('throws for a SEED_PASSWORD that the login would not take', () => {
+    const env = { ...BASE, SEED_USERNAME: 'zz-owner', SEED_PASSWORD: 'x'.repeat(257) };
+    expect(() => parseConfig(env)).toThrow(/SEED_PASSWORD must be at most 256/);
+  });
+
   it('throws for a SEED_USERNAME outside the username rule', () => {
     expect(() =>
       parseConfig({ ...BASE, SEED_USERNAME: 'Bad Name!', SEED_PASSWORD: PASSWORD }),

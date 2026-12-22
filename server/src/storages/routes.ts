@@ -95,8 +95,13 @@ function notFound(): AppError {
   return new AppError(404, 'not_found', 'No such storage.', 'storage_missing');
 }
 
-function invalid(reason: Reason, message: string, params?: ReasonParams): AppError {
-  return new AppError(400, 'validation_failed', message, reason, params);
+function invalid(
+  reason: Reason,
+  message: string,
+  params?: ReasonParams,
+  cause?: unknown,
+): AppError {
+  return new AppError(400, 'validation_failed', message, reason, params, cause);
 }
 
 export const storagesPlugin = fp<StoragesPluginOptions>(
@@ -122,10 +127,10 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
         } catch (error) {
           const pgError = pgErrorOf(error);
           if (pgError?.code === UNIQUE_VIOLATION) {
-            throw new AppError(409, 'conflict', NAME_TAKEN, 'storage_name_taken');
+            throw new AppError(409, 'conflict', NAME_TAKEN, 'storage_name_taken', undefined, error);
           }
           if (pgError?.code === FOREIGN_KEY_VIOLATION)
-            throw invalid('currency_unknown', 'Unknown currency.');
+            throw invalid('currency_unknown', 'Unknown currency.', undefined, error);
           throw error;
         }
         if (!result.ok)
@@ -153,7 +158,7 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
           updated = await updateStorage(pool, user.id, id, change);
         } catch (error) {
           if (pgErrorOf(error)?.code === UNIQUE_VIOLATION) {
-            throw new AppError(409, 'conflict', NAME_TAKEN, 'storage_name_taken');
+            throw new AppError(409, 'conflict', NAME_TAKEN, 'storage_name_taken', undefined, error);
           }
           throw error;
         }
@@ -188,6 +193,8 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
               'conflict',
               'Records still use this storage. Delete them first.',
               'storage_in_use',
+              undefined,
+              error,
             );
           }
           throw error;

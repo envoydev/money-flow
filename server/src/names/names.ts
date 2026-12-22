@@ -10,6 +10,17 @@ const SHEET_SPELLING: ReadonlyMap<string, string> = new Map(
   SHEET_BLOCKS.map((name) => [foldName(name), name]),
 );
 
+const TYPE_PREFIXES = ['savings:', 'pot:'] as const;
+
+/** A name that says its kind keeps the spelling that `blockKind` reads; any other name stays as it is. */
+function storedCategoryName(name: string): string {
+  const folded = foldName(name);
+  if (folded === 'pot') return folded;
+  const prefix = TYPE_PREFIXES.find((known) => folded.startsWith(known));
+  if (prefix !== undefined) return `${prefix}${name.slice(prefix.length)}`;
+  return SHEET_SPELLING.get(folded) ?? name;
+}
+
 /** Ids by folded name; the first spelling given is the one stored for a new name. */
 async function ensureNames(
   client: pg.ClientBase,
@@ -35,14 +46,24 @@ async function ensureNames(
   return new Map(rows.map((row) => [foldName(row.name), row.id]));
 }
 
-/** A category named like a sheet block is stored in the sheet's spelling. */
 export function ensureCategories(
   client: pg.ClientBase,
   userId: number,
   names: readonly string[],
 ): Promise<Map<string, number>> {
-  const spelled = names.map((name) => SHEET_SPELLING.get(foldName(name)) ?? name);
-  return ensureNames(client, 'categories', userId, spelled);
+  return ensureNames(client, 'categories', userId, names.map(storedCategoryName));
+}
+
+export async function findCategory(
+  client: pg.ClientBase,
+  userId: number,
+  name: string,
+): Promise<number | undefined> {
+  const { rows } = await client.query<{ id: number }>(
+    'SELECT id FROM categories WHERE user_id = $1 AND lower(name) = lower($2)',
+    [userId, name],
+  );
+  return rows[0]?.id;
 }
 
 export function ensureTags(
@@ -83,7 +104,7 @@ async function addName(
 }
 
 export function addCategory(pool: pg.Pool, userId: number, name: string): Promise<AddedName> {
-  return addName(pool, 'categories', userId, SHEET_SPELLING.get(foldName(name)) ?? name);
+  return addName(pool, 'categories', userId, storedCategoryName(name));
 }
 
 /** The stored spelling; undefined when the user has no such category. */

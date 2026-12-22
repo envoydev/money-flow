@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { differingParts, fingerprint, type Fingerprint } from '../data-fingerprint/fingerprint.ts';
-import { pgErrorOf } from '../http/validation.ts';
+import { errorLabel } from '../http/logged-error.ts';
 
 export interface DataFingerprintDeps {
   readonly pool: pg.Pool;
@@ -38,14 +38,14 @@ function isFileThere(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'EEXIST';
 }
 
-// A PostgreSQL error's detail can carry a row, so only its code is printed.
+// A PostgreSQL error's detail can carry a row, so only its code and constraint name are printed.
 function failureLine(error: unknown): string {
   if (isFileThere(error)) return 'the file exists already - nothing saved';
-  if (error instanceof SavedFileError) return `${error.message} - nothing compared`;
-  const pgError = pgErrorOf(error);
-  return pgError
-    ? `fingerprint failed: ${pgError.code} - nothing compared`
-    : 'fingerprint failed - nothing compared';
+  if (error instanceof SavedFileError) {
+    const cause = error.cause === undefined ? '' : ` (${errorLabel(error.cause)})`;
+    return `${error.message}${cause} - nothing compared`;
+  }
+  return `fingerprint failed: ${errorLabel(error)} - nothing compared`;
 }
 
 export async function runDataFingerprint(
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
     return;
   }
   const pool = createPool(config, {
-    error: (_obj, msg) => process.stderr.write(`${msg}\n`),
+    error: ({ err }, msg) => process.stderr.write(`${msg}: ${errorLabel(err)}\n`),
   });
   try {
     process.exitCode = await runDataFingerprint(process.argv.slice(2), {

@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { rollback } from '../db/transaction.ts';
 import { foldName } from '../names/names.ts';
 import { type BlockKind, blockKind, compareBlocks, FLAG_TAGS, SHEET_BLOCKS } from './blocks.ts';
 
@@ -211,7 +212,7 @@ export async function changeStartDay(
     await client.query('COMMIT');
     return { periodStartDay: day, recordsMoved };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   } finally {
     client.release();

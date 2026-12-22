@@ -64,27 +64,6 @@ describe('I18n', () => {
 
     expect(i18n.lang()).toBe('uk');
   });
-
-  it.each([
-    [1, 'one'],
-    [2, 'few'],
-    [5, 'many'],
-    [11, 'many'],
-    [21, 'one'],
-    [22, 'few'],
-  ] as const)('picks the Ukrainian plural form for %i', (n, form) => {
-    const i18n = freshI18n();
-    i18n.setLang('uk');
-
-    expect(i18n.plural(n, { one: 'one', few: 'few', many: 'many', other: 'other' })).toBe(form);
-  });
-
-  it('picks the English plural forms', () => {
-    const i18n = freshI18n();
-    const forms = { one: 'record', few: 'records', many: 'records', other: 'records' };
-
-    expect([i18n.plural(1, forms), i18n.plural(2, forms)]).toEqual(['record', 'records']);
-  });
 });
 
 describe('translations', () => {

@@ -82,7 +82,7 @@ h2 {
 
 .note,
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-muted-text);
 }
 
 .note {
@@ -103,7 +103,7 @@ table {
   min-inline-size: 22rem;
 }
 
-@media (max-width: 599px) {
+@media (max-width: 599.98px) {
   .months {
     display: block;
     min-inline-size: 0;
@@ -171,7 +171,7 @@ table {
 
     .num::before {
       content: attr(data-label);
-      color: var(--color-text-muted);
+      color: var(--color-muted-text);
       font-size: 0.875rem;
       font-weight: 400;
     }
@@ -182,7 +182,8 @@ th[scope='row'] {
   text-align: start;
 }
 
-.month-link {
+.month-link,
+.month-name {
   display: inline-block;
   min-block-size: 44px;
   line-height: 44px;
@@ -208,25 +209,6 @@ th[scope='row'] {
     color: var(--color-heading);
     font: inherit;
   }
-}
-
-.failed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--color-danger-text);
-}
-
-.retry {
-  min-block-size: 44px;
-  padding-inline: var(--space-4);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-heading);
-  font: inherit;
-  cursor: pointer;
 }
 
 @media (min-width: 600px) {

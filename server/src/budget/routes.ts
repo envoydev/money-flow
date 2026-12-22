@@ -2,14 +2,15 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { isRealDay, MAX_AMOUNT, parseName } from '../http/validation.ts';
+import { isRealDay, MAX_AMOUNT } from '../http/validation.ts';
+import { parseName } from '../names/parse-name.ts';
 import { budgetForDay, budgetForMonth, copyPlans, setPlan, type PlanChange } from './repository.ts';
 
 export interface BudgetPluginOptions {
   readonly pool: pg.Pool;
 }
 
-const MONTH_PATTERN = '^[0-9]{4}-(0[1-9]|1[0-2])$';
+const MONTH_PATTERN = '^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$';
 const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 
 interface BudgetQuery {

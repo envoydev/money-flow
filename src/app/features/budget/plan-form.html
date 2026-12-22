@@ -51,6 +51,13 @@
     <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
       {{ m().save }}
     </button>
-    <button matButton="text" type="button" (click)="cancelled.emit()">{{ m().cancel }}</button>
+    <button
+      matButton="text"
+      type="button"
+      [disabled]="form().submitting()"
+      (click)="cancelled.emit()"
+    >
+      {{ m().cancel }}
+    </button>
   </div>
 </form>

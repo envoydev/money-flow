@@ -11,21 +11,33 @@ class PrivacyCheckTests(unittest.TestCase):
         base = fixtures.temp_dir(self)
         self.root = base / "tree"
         (self.root / "versions").mkdir(parents=True)
-        (self.root / ".venv").mkdir()
         (self.root / "versions" / "v1.py").write_text("x = 'ZZ-planted here'\n", encoding="utf-8")
-        (self.root / ".venv" / "x.py").write_text("ZZ-planted\n", encoding="utf-8")
         self.records = base / "records.jsonl"
         self.records.write_text(json.dumps({"label": "  ZZ-planted "}) + "\n" + json.dumps({"label": "ab"}) + "\n", encoding="utf-8")
 
-    def test_reports_a_planted_label_and_skips_venv(self):
-        hits = privacy_check.find_hits(privacy_check.private_labels([self.records]), [self.root], allowlist=set())
+    def scan(self, root, labels, allowlist=frozenset()):
+        return privacy_check.scan(labels, root, sorted(path for path in root.rglob("*") if path.is_file()), allowlist)
 
-        self.assertEqual(hits, [("versions/v1.py", 1)])
+    def test_reports_a_planted_label(self):
+        found = self.scan(self.root, privacy_check.private_labels([self.records]))
+
+        self.assertEqual(found.hits, [("versions/v1.py", 1)])
+
+    def test_counts_a_picture_and_names_any_other_file_it_cannot_read(self):
+        (self.root / "logo.PNG").write_bytes(b"\x89PNG\xff")
+        (self.root / "old.csv").write_bytes("ZZ-\u043c\u0456\u0442\u043a\u0430".encode("cp1251"))
+
+        found = self.scan(self.root, set())
+
+        self.assertEqual((found.pictures, found.unread), (1, ["old.csv"]))
+
+    def test_counts_the_texts_too_short_to_watch(self):
+        self.assertEqual(privacy_check.short_texts([self.records]), {"ab"})
 
     def test_an_allowlisted_label_is_not_reported(self):
-        hits = privacy_check.find_hits(privacy_check.private_labels([self.records]), [self.root], allowlist={"ZZ-planted"})
+        found = self.scan(self.root, privacy_check.private_labels([self.records]), allowlist={"ZZ-planted"})
 
-        self.assertEqual(hits, [])
+        self.assertEqual(found.hits, [])
 
     def test_watches_non_ascii_categories_tags_sheets_files_and_block_texts(self):
         base = fixtures.temp_dir(self)
@@ -40,9 +52,8 @@ class PrivacyCheckTests(unittest.TestCase):
             (tree / f"f{number}.md").write_text(f"x {text} y\n", encoding="utf-8")
 
         labels = privacy_check.private_labels([records], block_labels=blocks)
-        hits = privacy_check.find_hits(labels, [tree], allowlist=set())
 
-        self.assertEqual(len(hits), 5)
+        self.assertEqual(len(self.scan(tree, labels).hits), 5)
 
     def test_ascii_tool_vocabulary_outside_labels_is_not_watched(self):
         base = fixtures.temp_dir(self)

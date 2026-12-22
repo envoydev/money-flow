@@ -99,6 +99,11 @@ describe('SettingsPage', () => {
     expect(localStorage.getItem('money-flow.theme')).toBe('system');
   });
 
+  it('keeps the empty saved message readable to a screen reader', () => {
+    const status = root().querySelector('.saved') as HTMLElement;
+    expect(getComputedStyle(status).display).not.toBe('none');
+  });
+
   it('shows the user card, the language switch and the theme choice', () => {
     const card = root().querySelector('.profile');
     expect(card?.textContent).toContain('ZZ Sam');
@@ -145,6 +150,60 @@ describe('SettingsPage', () => {
       fixture.detectChanges();
       expect(root().querySelector('[role="alert"]')?.textContent).toContain('ZZ-bad day');
     });
+  });
+
+  it('says the open cells could not be counted and asks for that read only again', async () => {
+    fixture.destroy();
+    fixture = TestBed.createComponent(SettingsPage);
+    fixture.detectChanges();
+    await answer('/api/settings', { periodStartDay: 16 });
+    const failed = await vi.waitFor(() => {
+      TestBed.tick();
+      const [found] = http.match('/api/unsettled?status=open');
+      expect(found).toBeDefined();
+      return found!;
+    });
+    failed.flush(
+      { error: { code: 'internal', message: 'x' } },
+      { status: 500, statusText: 'Server Error' },
+    );
+    await settle();
+
+    const alert = (): HTMLElement | null => root().querySelector('[role="alert"]');
+    expect(alert()?.textContent).toContain('The number of cells to settle could not be loaded.');
+    expect(root().querySelectorAll('.links a')).toHaveLength(3);
+    TestBed.inject(I18n).setLang('uk');
+    await settle();
+    expect(alert()?.textContent).toContain('Не вдалося завантажити кількість клітинок.');
+    expectNoEnglish(alert()!);
+
+    alert()!.querySelector('button')!.click();
+    await answer('/api/unsettled?status=open', {
+      items: [aCell({ id: 1 }), aCell({ id: 2 }), aCell({ id: 3 })],
+      nextCursor: null,
+    });
+    await settle();
+    expect(alert()).toBeNull();
+    expect(root().querySelector('a[href="/settings/cells"]')?.textContent).toContain('Відкрито: 3');
+  });
+
+  it('shows one alert while both reads fail, the one that asks for a page reload', async () => {
+    fixture.destroy();
+    fixture = TestBed.createComponent(SettingsPage);
+    fixture.detectChanges();
+    for (const url of ['/api/settings', '/api/unsettled?status=open']) {
+      const request = await vi.waitFor(() => {
+        TestBed.tick();
+        const [found] = http.match(url);
+        expect(found).toBeDefined();
+        return found!;
+      });
+      request.flush({}, { status: 500, statusText: 'Server Error' });
+    }
+    await settle();
+
+    const alerts = [...root().querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim());
+    expect(alerts).toEqual(['The settings could not be loaded. Reload the page to try again.']);
   });
 
   it('speaks only Ukrainian in uk mode, the saved line included', async () => {

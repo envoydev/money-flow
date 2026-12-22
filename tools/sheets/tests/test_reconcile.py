@@ -18,6 +18,7 @@ class ReconcileTests(unittest.TestCase):
         inventory.build_inventory(self.sheets, self.inventory_dir)
         groups = {relative: "L05" for relative, *_ in builds}
         extraction = extract.extract(self.inventory_dir, groups, fixtures.TEST_LABELS)
+        self.kinds = {cell: kind for classes in extraction.coverage.values() for cell, kind in classes.items()}
         return reconcile.reconcile(self.inventory_dir, self.sheets, extraction)
 
     def one(self, amounts, cached, **options):
@@ -32,7 +33,7 @@ class ReconcileTests(unittest.TestCase):
         result = self.one([100, 50], "150.01")
 
         self.assertEqual(result.status, "fail")
-        self.assertEqual(result.difference, Decimal("0.01"))
+        self.assertEqual([total.difference for total in result.totals], [Decimal("0.01")])
 
     def test_reports_no_total_for_a_file_without_one(self):
         result = self.one([100, 50], False)
@@ -103,6 +104,13 @@ class ReconcileTests(unittest.TestCase):
 
         self.assertEqual(result.unmapped, [("2020/01.xlsx", "Sheet1", "F9", "n")])
 
+    def test_counts_texts_and_formulas_apart_from_the_cells_with_a_kind(self):
+        result = self.run_reconcile(("2020/01.xlsx", [100, 50], "150", {"stray": True}))
+
+        self.assertGreater(result.without_kind, 0)
+        self.assertEqual(result.classified + result.without_kind + len(result.unmapped), result.raw_cells)
+        self.assertEqual(result.classified, sum(kind != "unknown" for kind in self.kinds.values()))
+
     def test_counts_a_left_out_value_inside_a_nested_formula_for_every_total(self):
         cells = {"B3": {"type": "n", "raw": "5"}, "B4": {"type": "f", "formula": "=B3", "cached": "5"},
                  "B5": {"type": "f", "formula": "=SUM(B4)", "cached": "5"}, "B6": {"type": "f", "formula": "=SUM(B4)", "cached": "5"}}
@@ -112,6 +120,17 @@ class ReconcileTests(unittest.TestCase):
         second = reconcile.check_total(values, "Sheet1", "B6", cells["B6"])
 
         self.assertEqual((first.excluded, second.excluded), (1, 1))
+
+    def test_cannot_verify_a_total_that_rests_on_a_stored_number(self):
+        cells = {"B4": {"type": "f", "formula": "=ZZUNKNOWN(1)", "cached": "5"},
+                 "B5": {"type": "f", "formula": "=SUM(B4)", "cached": "5"}, "B6": {"type": "f", "formula": "=SUM(B4)", "cached": "5"},
+                 "B7": {"type": "f", "formula": "=SUM(B4)", "cached": "6"}}
+        values = reconcile.FileValues("2020/01.xlsx", {"sheets": {"Sheet1": {"cells": cells}}}, extract.Extraction())
+
+        totals = [reconcile.check_total(values, "Sheet1", cell, cells[cell]) for cell in ("B5", "B6", "B7")]
+
+        self.assertEqual([total.status for total in totals], ["unverifiable", "unverifiable", "fail"])
+        self.assertIn("1 formula", totals[0].reason)
 
     def test_fails_on_a_duplicated_record_id(self):
         records = [{"id": "a"}, {"id": "a"}]

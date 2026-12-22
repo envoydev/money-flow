@@ -1,5 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import type pg from 'pg';
+import { rollback } from './transaction.ts';
 
 export interface MigrateLogger {
   info(obj: object, msg: string): void;
@@ -76,7 +77,7 @@ async function inTransaction(client: pg.PoolClient, work: () => Promise<void>): 
     await work();
     await client.query('COMMIT');
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollback(client);
     throw error;
   }
 }

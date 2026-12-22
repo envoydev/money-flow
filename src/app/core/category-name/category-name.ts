@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { CORE_MESSAGES } from '../core.messages';
 import { I18n } from '../i18n/i18n';
-import { blockTitle } from '../period/period';
+import { blockTitle } from './category-text';
 
 /** A category's shown name, without its stored `pot:` or `savings:` prefix. */
 @Component({

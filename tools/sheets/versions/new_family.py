@@ -121,7 +121,11 @@ def _savings(context: FileContext, sheet: Sheet) -> None:
             tags = ["savings"] + (["not_counted"] if counted is not None and counted["type"] == "b" and counted["value"] is False else [])
             record = context.add_record(sheet, row, date_col, amount_col, amount_col, "transfer", category, tags, label_col,
                                         currency, date=date, extra_cells=(date_col,))
-            if record is not None and labels.is_("exchange_row", label):
+            if record is None:
+                continue
+            if date is None:
+                context.unknown(sheet, record["source"]["range"], "a savings row with no date", "the day; the record keeps only the period", record)
+            if labels.is_("exchange_row", label):
                 context.unknown(sheet, record["source"]["range"], "a currency-exchange row in savings", "the matching amount in the other currency", record)
 
 

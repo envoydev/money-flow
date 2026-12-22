@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream';
 import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
+import pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createBaseApp } from './base.ts';
 import { AppError } from './errors.ts';
@@ -242,8 +243,49 @@ describe('createBaseApp', () => {
   });
 });
 
+describe('a NUL character, which PostgreSQL cannot store', () => {
+  function withTextRoutes(instance: FastifyInstance): void {
+    instance.post('/api/echo', async (request) => ({ got: request.body }));
+    instance.get('/api/find', async (request) => ({ got: request.query }));
+  }
+
+  it.each([
+    ['a text of the body', { name: 'a\0b' }],
+    ['a text inside a list of the body', { labels: ['ok', 'a\0b'] }],
+  ])('refuses %s with 400', async (_where, payload) => {
+    const instance = await build(withTextRoutes);
+
+    const res = await instance.inject({ method: 'POST', url: '/api/echo', payload });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      error: { code: 'validation_failed', reason: 'request_invalid' },
+    });
+  });
+
+  it('refuses it in the query with 400', async () => {
+    const instance = await build(withTextRoutes);
+
+    expect((await instance.inject({ url: '/api/find?q=a%00b' })).statusCode).toBe(400);
+  });
+
+  it('refuses a body nested as deep as its size allows without an error of its own', async () => {
+    const instance = await build(withTextRoutes);
+    const depth = 7_000;
+
+    const res = await instance.inject({
+      method: 'POST',
+      url: '/api/echo',
+      headers: { 'content-type': 'application/json' },
+      payload: `${'['.repeat(depth)}"a\\u0000b"${']'.repeat(depth)}`,
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+});
+
 describe('the request log', () => {
-  it('holds the path of a request and never its query', async () => {
+  function loggedApp(): { instance: FastifyInstance; log: () => string } {
     const lines: string[] = [];
     const stream = new Writable({
       write(chunk: Buffer, _encoding, done) {
@@ -253,10 +295,76 @@ describe('the request log', () => {
     });
     const instance = createBaseApp({ logger: { level: 'info', stream } });
     app = instance;
+    return { instance, log: () => lines.join('') };
+  }
+
+  it('names a database error by code and constraint, never by the row it refused', async () => {
+    const { instance, log } = loggedApp();
+    instance.get('/api/refused', async () => {
+      throw Object.assign(new pg.DatabaseError('violates check constraint', 7, 'error'), {
+        code: '23514',
+        constraint: 'records_amount_check',
+        detail: 'Failing row contains (secret coffee, 4200).',
+        where: 'secret coffee',
+      });
+    });
+    await instance.inject({ url: '/api/refused' });
+
+    expect(log()).toContain('"code":"23514"');
+    expect(log()).toContain('"constraint":"records_amount_check"');
+    expect(log()).toContain('violates check constraint');
+    expect(log()).toContain('base.spec.ts');
+    expect(log()).not.toContain('secret');
+  });
+
+  it('names the reason of a refusal and the constraint behind it, never the text sent', async () => {
+    const { instance, log } = loggedApp();
+    instance.get('/api/unknown', async () => {
+      const cause = Object.assign(new pg.DatabaseError('violates foreign key', 7, 'error'), {
+        code: '23503',
+        constraint: 'records_storage_fkey',
+        detail: 'Key (storage_id)=(secret) is not present.',
+      });
+      throw new AppError(400, 'validation_failed', 'Not secret.', 'storage_unknown', {}, cause);
+    });
+    await instance.inject({ url: '/api/unknown' });
+
+    expect(log()).toContain('request refused');
+    expect(log()).toContain('"reason":"storage_unknown"');
+    expect(log()).toContain('"constraint":"records_storage_fkey"');
+    expect(log()).not.toContain('secret');
+  });
+
+  it('names the reason of a body that the schema refuses', async () => {
+    const { instance, log } = loggedApp();
+    instance.post(
+      '/api/typed',
+      { schema: { body: { type: 'object', properties: { n: { type: 'integer' } } } } },
+      async () => ({ ok: true }),
+    );
+    await instance.inject({ method: 'POST', url: '/api/typed', payload: { n: 'secret' } });
+
+    expect(log()).toContain('"reason":"request_invalid"');
+    expect(log()).not.toContain('secret');
+  });
+
+  it('keeps the cause of an error', async () => {
+    const { instance, log } = loggedApp();
+    instance.get('/api/wrapped', async () => {
+      throw new Error('could not read', { cause: new Error('the disk is full') });
+    });
+    await instance.inject({ url: '/api/wrapped' });
+
+    expect(log()).toContain('could not read');
+    expect(log()).toContain('the disk is full');
+  });
+
+  it('holds the path of a request and never its query', async () => {
+    const { instance, log: read } = loggedApp();
     instance.get('/api/list', async () => ({ ok: true }));
     await instance.inject({ url: '/api/list?q=secret%20coffee' });
 
-    const log = lines.join('');
+    const log = read();
     expect(log).toContain('"url":"/api/list"');
     expect(log).toContain('"method":"GET"');
     expect(log).toContain('"remoteAddress"');

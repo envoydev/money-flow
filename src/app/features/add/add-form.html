@@ -1,7 +1,13 @@
 <div class="add-form">
   <header class="head">
-    <h2 id="add-title">{{ m().title }}</h2>
-    <button type="button" class="close" [attr.aria-label]="m().close" (click)="left.emit()">
+    <h2 id="add-title" tabindex="-1">{{ m().title }}</h2>
+    <button
+      type="button"
+      class="close"
+      [attr.aria-label]="m().close"
+      [disabled]="busy()"
+      (click)="left.emit()"
+    >
       <app-icon [icon]="closeIcon" />
     </button>
   </header>
@@ -17,6 +23,7 @@
           type="button"
           class="kind"
           [attr.aria-pressed]="activeTab() === tab.value"
+          [disabled]="busy()"
           (click)="selectTab(tab.value)"
         >
           <app-icon [icon]="tab.icon" />{{ tab.label }}
@@ -24,16 +31,8 @@
       }
     </div>
 
-    @if (moveOpen()) {
-      <app-move-tab
-        [request]="request()"
-        [accounts]="accounts()"
-        [currencies]="currencies()"
-        [categories]="categoryNames()"
-        (saved)="saved.emit($event)"
-      />
-    } @else {
-      <form class="fields" novalidate (submit)="onSubmit($event)">
+    @if (spendKept()) {
+      <form class="fields" novalidate [hidden]="moveOpen()" (submit)="onSubmit($event)">
         <div class="section">
           <label class="section-title" for="add-amount">{{ m().howMuch }}</label>
           <div class="amount" [class.invalid]="amountError()">
@@ -123,6 +122,9 @@
                 >
               }
             </div>
+            @if (budgetFailed()) {
+              <app-load-failed [text]="m().budgetFailed" (retry)="retryBudget()" />
+            }
           </div>
         }
 
@@ -241,6 +243,17 @@
           {{ saveLabel() }}
         </button>
       </form>
+    }
+    <!-- Both forms stay once opened; the hidden one keeps what was typed in it. -->
+    @if (moveKept()) {
+      <app-move-tab
+        [shown]="moveOpen()"
+        [request]="request()"
+        [accounts]="accounts()"
+        [currencies]="currencies()"
+        [categories]="categoryNames()"
+        (saved)="saved.emit($event)"
+      />
     }
   }
 </div>

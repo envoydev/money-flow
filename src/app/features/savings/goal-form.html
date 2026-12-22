@@ -2,7 +2,12 @@
   @if (fixedCurrency() === null) {
     <mat-form-field>
       <mat-label>{{ m().currency }}</mat-label>
-      <select matNativeControl id="goal-currency" [formField]="form.currency">
+      <select
+        matNativeControl
+        id="goal-currency"
+        [formField]="form.currency"
+        (change)="pickCurrency()"
+      >
         @for (currency of currencies(); track currency.code) {
           <option [value]="currency.code">{{ currency.code }}</option>
         }
@@ -48,7 +53,7 @@
       </p>
     }
   </div>
-  @if (problem(); as text) {
+  @if (error(); as text) {
     <p class="form-error" role="alert">
       <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
     </p>
@@ -57,6 +62,14 @@
     <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
       {{ m().save }}
     </button>
-    <button matButton type="button" (click)="cancelled.emit()">{{ m().cancel }}</button>
+    <button
+      matButton
+      type="button"
+      disabledInteractive
+      [disabled]="submitting()"
+      (click)="cancel()"
+    >
+      {{ m().cancel }}
+    </button>
   </div>
 </form>

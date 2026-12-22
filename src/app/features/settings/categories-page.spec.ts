@@ -1,11 +1,16 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { expectNoEnglish } from '../../../testing/no-english';
 import type { Names } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { CATEGORY_ICONS } from '../../core/icon/icons';
+import { RecordsChanged } from '../../core/records-changed';
 import { CategoriesPage } from './categories-page';
 import { CATEGORIES_MESSAGES } from './settings.messages';
 
@@ -83,6 +88,14 @@ describe('CategoriesPage', () => {
     const back = root().querySelector<HTMLAnchorElement>('app-back-link a');
     expect(back?.getAttribute('href')).toBe('/settings');
     expect(back?.textContent.trim()).toBe('Back to Settings');
+  });
+
+  it('keeps the empty status messages readable to a screen reader', async () => {
+    await create();
+
+    const regions = [...root().querySelectorAll<HTMLElement>('.icon-status, .status')];
+    expect(regions).toHaveLength(3);
+    expect(regions.map((region) => getComputedStyle(region).display)).not.toContain('none');
   });
 
   it('lists the categories as links to their records and the labels as chips', async () => {
@@ -244,7 +257,7 @@ describe('CategoriesPage', () => {
 
   it('names every icon in both languages', () => {
     for (const lang of ['en', 'uk'] as const) {
-      const names = CATEGORIES_MESSAGES[lang].iconNames;
+      const names: Readonly<Record<string, string>> = CATEGORIES_MESSAGES[lang].iconNames;
       for (const key of Object.keys(CATEGORY_ICONS)) expect(names[key]).toBeTruthy();
     }
   });
@@ -260,5 +273,182 @@ describe('CategoriesPage', () => {
     );
     expect(options()).toHaveLength(Object.keys(CATEGORY_ICONS).length);
     expectNoEnglish(root(), ['ZZ-Car', 'ZZ-fuel']);
+  });
+
+  const twoOwn: Names = { ...NAMES, blocks: ['ZZ-Car', 'ZZ-Trip'] };
+
+  async function saveThenOpenAnother(): Promise<TestRequest> {
+    await create('en', twoOwn);
+    pickButton('ZZ-Car')!.click();
+    await settle();
+    option('Paw').click();
+    await settle();
+    const save = http.expectOne((req) => req.method === 'PATCH');
+    pickButton('ZZ-Trip')!.click();
+    await settle();
+    return save;
+  }
+
+  const openBox = (): string => root().querySelector('.picker h3')?.textContent.trim() ?? '';
+
+  it('leaves the box of another category open when a save ends', async () => {
+    const save = await saveThenOpenAnother();
+    save.flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    await flushNames(twoOwn);
+
+    expect(openBox()).toBe('Icons for ZZ-Trip');
+    expect(root().querySelector('.icon-status')?.textContent.trim()).toBe(
+      'The icon of ZZ-Car is saved.',
+    );
+  });
+
+  it('puts no error of one category in the box of another', async () => {
+    const save = await saveThenOpenAnother();
+    save.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(openBox()).toBe('Icons for ZZ-Trip');
+    expect(root().querySelector('.icon-error')).toBeNull();
+    await flushNames(twoOwn);
+  });
+
+  const missed = (): string =>
+    root().querySelector('.missed-error[role="alert"]')?.textContent.trim() ?? '';
+  const refuse = (request: TestRequest): void =>
+    request.flush(
+      { error: { code: 'validation_failed', message: 'ZZ-bad icon' } },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+  it('names the category of a save that failed while another picker is open', async () => {
+    refuse(await saveThenOpenAnother());
+    await pump();
+
+    expect(missed()).toContain('Icons for ZZ-Car');
+    expect(missed()).toContain('ZZ-bad icon');
+    expect(root().querySelector('.picker [role="alert"]')).toBeNull();
+  });
+
+  it('names the category of a save that failed after its picker was closed', async () => {
+    await create('en', twoOwn);
+    const save = await pick('ZZ-Car', 'Paw');
+    pickButton('ZZ-Car')!.click();
+    await settle();
+
+    refuse(save);
+    await pump();
+
+    expect(root().querySelector('.picker')).toBeNull();
+    expect(missed()).toContain('Icons for ZZ-Car');
+  });
+
+  it('says in Ukrainian whose icon was not saved', async () => {
+    await create('uk', twoOwn);
+    const choose = (name: string): HTMLButtonElement =>
+      root().querySelector<HTMLButtonElement>(`button.pick[data-name="${name}"]`)!;
+    choose('ZZ-Car').click();
+    await settle();
+    option(CATEGORIES_MESSAGES.uk.iconNames.paw).click();
+    await settle();
+    const save = http.expectOne((req) => req.method === 'PATCH');
+    choose('ZZ-Car').click();
+    await settle();
+
+    save.flush(null, { status: 500, statusText: 'Server Error' });
+    await pump();
+
+    expect(missed()).toContain('Значки для ZZ-Car');
+    expectNoEnglish(root(), ['ZZ-Car', 'ZZ-Trip', 'ZZ-fuel']);
+  });
+
+  it('reads the list again when the answer to an icon save is lost', async () => {
+    await create('en', twoOwn);
+    (await pick('ZZ-Car', 'Paw')).error(new ProgressEvent('error'));
+    await settle();
+
+    await flushNames({ ...twoOwn, icons: [{ name: 'ZZ-Car', icon: 'paw' }] });
+
+    expect(option('Paw').getAttribute('aria-selected')).toBe('true');
+    expect(root().querySelector('.picker .icon-error')).not.toBeNull();
+  });
+
+  async function pump(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    fixture.detectChanges();
+  }
+
+  async function pick(name: string, icon: string): Promise<TestRequest> {
+    pickButton(name)!.click();
+    await pump();
+    option(icon).click();
+    await pump();
+    return http.expectOne((req) => req.method === 'PATCH');
+  }
+
+  it('reads the names again for an icon saved while they load', async () => {
+    await create('en', twoOwn);
+    (await pick('ZZ-Car', 'Paw')).flush(null, { status: 204, statusText: 'No Content' });
+    await pump();
+    const first = http.expectOne('/api/names');
+
+    (await pick('ZZ-Trip', 'Car')).flush(null, { status: 204, statusText: 'No Content' });
+    await pump();
+    first.flush(twoOwn);
+
+    await flushNames(twoOwn);
+  });
+
+  it('takes no second pick while a save runs, and takes it afterwards', async () => {
+    const save = await saveThenOpenAnother();
+    const list = (): HTMLElement => root().querySelector<HTMLElement>('[role="listbox"]')!;
+    const standard = (): HTMLButtonElement =>
+      root().querySelector<HTMLButtonElement>('button.default-icon')!;
+
+    option('Car').click();
+    await settle();
+
+    expect(list().getAttribute('aria-disabled')).toBe('true');
+    expect(standard().getAttribute('aria-disabled')).toBe('true');
+    expect(option('Car').getAttribute('aria-selected')).toBe('false');
+
+    save.flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    await flushNames(twoOwn);
+
+    expect(list().getAttribute('aria-disabled')).toBe('false');
+    expect(standard().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('keeps the grid, the open picker, its mark and the focus when a later read fails', async () => {
+    await create('en', { ...NAMES, icons: [{ name: 'ZZ-Car', icon: 'bus' }] });
+    pickButton('ZZ-Car')!.click();
+    await settle();
+    const list = root().querySelector<HTMLElement>('[role="listbox"]')!;
+    list.focus();
+    const focused = document.activeElement;
+
+    TestBed.inject(RecordsChanged).notify();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      http.expectOne('/api/names').flush(null, { status: 500, statusText: 'Server Error' });
+    });
+    await settle();
+
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain('could not be loaded');
+    expect(pickButton('ZZ-Car')).not.toBeNull();
+    expect(option('Bus').getAttribute('aria-selected')).toBe('true');
+    expect(list.contains(focused)).toBe(true);
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it('reads the names again after a record is saved elsewhere', async () => {
+    await create();
+    TestBed.inject(RecordsChanged).notify();
+
+    await flushNames({ ...NAMES, labels: ['ZZ-new'] });
+
+    expect(root().querySelector('.chip')?.textContent.trim()).toBe('ZZ-new');
   });
 });

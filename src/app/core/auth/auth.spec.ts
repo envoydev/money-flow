@@ -47,10 +47,47 @@ describe('AuthService', () => {
       expect(session.state()).toEqual({ kind: 'signed-out' });
     });
 
-    it('signs out on a network failure', async () => {
-      const done = auth.restore();
+    it.each([
+      ['no answer', (req: TestRequest) => req.error(new ProgressEvent('error'))],
+      [
+        'a server fault',
+        (req: TestRequest) =>
+          req.flush(
+            { error: { code: 'internal', message: 'x' } },
+            { status: 500, statusText: 'Server Error' },
+          ),
+      ],
+    ])('keeps waiting, without a sign-out, on %s', async (_name, respond) => {
+      const settled = vi.fn();
+      void auth.restore().then(settled);
+      respond(http.expectOne('/api/auth/me'));
+      await Promise.resolve();
+      expect(session.state()).toEqual({ kind: 'unreachable' });
+      expect(settled).not.toHaveBeenCalled();
+    });
+
+    it('lets the waiting callers go on once a retry signs in', async () => {
+      const waiting = auth.restore();
       http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
-      await done;
+      const retried = auth.retry();
+      expect(session.state()).toEqual({ kind: 'unknown' });
+      const user = aUser();
+      http.expectOne('/api/auth/me').flush({ user });
+      await Promise.all([waiting, retried]);
+      expect(session.state()).toEqual({ kind: 'signed-in', user });
+    });
+
+    it('lets the waiting callers go on once a retry answers 401', async () => {
+      const waiting = auth.restore();
+      http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
+      const retried = auth.retry();
+      http
+        .expectOne('/api/auth/me')
+        .flush(
+          { error: { code: 'unauthenticated', message: 'x' } },
+          { status: 401, statusText: 'Unauthorized' },
+        );
+      await Promise.all([waiting, retried]);
       expect(session.state()).toEqual({ kind: 'signed-out' });
     });
 
@@ -87,13 +124,13 @@ describe('AuthService', () => {
       expect(session.state()).toEqual({ kind: 'unknown' });
     });
 
-    it('does not let a failed restore block a later restore result after login', async () => {
+    it('lets a restore that got no answer go on after a login', async () => {
       const restoring = auth.restore();
       http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
-      await restoring;
       const done = auth.login('sam', 'pw');
       http.expectOne('/api/auth/login').flush({ user: aUser() });
       await done;
+      await restoring;
       await auth.restore();
       expect(session.state().kind).toBe('signed-in');
     });

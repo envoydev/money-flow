@@ -287,6 +287,35 @@ describe('AddForm', () => {
     sent.flush(...created());
   });
 
+  it.each([
+    ['a reserved word', '-'],
+    ['too long a name', 'Z'.repeat(61)],
+  ])("saves 'Left from last period' whatever the hidden category holds: %s", async (_, typed) => {
+    await create();
+    await press('Income');
+    await press('Other');
+    await type('add-category', typed);
+    await check('add-left-over');
+    const { body } = await saveWith('100');
+
+    expect(body['category']).toBe('carry_over');
+    sent.flush(...created());
+  });
+
+  it('tells the pages to reload when the answer to Save is lost, and keeps the typed text', async () => {
+    await create();
+    const before = TestBed.inject(RecordsChanged).count();
+    await saveWith('5');
+    sent.error(new ProgressEvent('error'));
+
+    await vi.waitFor(async () => {
+      await tick();
+      expect(alertText()).toContain('Connection lost');
+    });
+    expect(TestBed.inject(RecordsChanged).count()).toBe(before + 1);
+    expect(field('add-amount').value).toBe('5');
+  });
+
   it('sends an income into the income category with the chosen account', async () => {
     await create({ request: { tab: 'income', account: 3 } });
 
@@ -465,6 +494,54 @@ describe('AddForm', () => {
       await saveWith('5');
       sent.flush(...created());
     });
+
+    const planAlert = () => host.querySelector<HTMLElement>('app-load-failed [role="alert"]');
+
+    it('says the plan could not be loaded and still saves the record', async () => {
+      await create({ budget: 'fail' });
+
+      expect(planAlert()?.textContent).toContain('The plan could not be loaded.');
+      expect(planAlert()?.closest('[aria-live]')).toBeNull();
+      await press('Income');
+      expect(planAlert()).toBeNull();
+      await press('Spend');
+      await saveWith('5');
+      sent.flush(...created());
+    });
+
+    it('asks for the plan only again and then shows the hint', async () => {
+      await create({ budget: 'fail' });
+
+      button('Try again').click();
+      await answer('/api/budget', BUDGET);
+      await tick();
+
+      expect(planAlert()).toBeNull();
+      expect(hint()).toBe('Planned 500.00 UAH · spent 150.00 · left 350.00');
+    });
+
+    it('keeps the focus on Try again while the plan still fails, then gives it to the form title', async () => {
+      await create({ budget: 'fail' });
+      button('Try again').focus();
+
+      button('Try again').click();
+      await answer('/api/budget', 'fail');
+      await tick();
+      expect(document.activeElement).toBe(button('Try again'));
+
+      button('Try again').click();
+      await answer('/api/budget', BUDGET);
+      await tick();
+      expect(document.activeElement).toBe(host.querySelector('#add-title'));
+    });
+
+    it('says in Ukrainian that the plan could not be loaded', async () => {
+      TestBed.inject(I18n).setLang('uk');
+      await create({ budget: 'fail' });
+
+      expect(planAlert()?.textContent).toContain('Не вдалося завантажити план.');
+      expectNoEnglish(planAlert()!);
+    });
   });
 
   describe('the Move tab', () => {
@@ -516,6 +593,178 @@ describe('AddForm', () => {
       await type('move-from-amount', '5');
       expect(fixture.componentInstance.dirty()).toBe(true);
     });
+
+    it('stays dirty on the Move tab while the spend form holds a typed amount', async () => {
+      await create({ names: SAVING_NAMES });
+      await type('add-amount', '12');
+      await press('Move');
+
+      expect(fixture.componentInstance.dirty()).toBe(true);
+    });
+
+    const moveTab = () => host.querySelector<HTMLElement>('app-move-tab');
+
+    it('keeps what was typed on Move while Spend is open, and stays dirty', async () => {
+      await create({ names: SAVING_NAMES, request: { tab: 'move' } });
+      await type('move-from-amount', '5');
+      await type('move-date', '2026-12-01');
+      await type('move-from-account', '4');
+      await press('Spend');
+
+      expect(fixture.componentInstance.dirty()).toBe(true);
+      expect(getComputedStyle(moveTab()!).display).toBe('none');
+
+      await press('Move');
+      expect(getComputedStyle(moveTab()!).display).toBe('block');
+      expect(field('move-from-amount').value).toBe('5');
+      expect(field('move-date').value).toBe('2026-12-01');
+      expect(field('move-from-account').value).toBe('4');
+      // The Spend form was opened, so it stays in the page, hidden.
+      expect(host.querySelector('#add-amount')?.closest('[hidden]')).not.toBeNull();
+    });
+
+    it('builds the Move tab only when it is first opened', async () => {
+      await create({ names: SAVING_NAMES });
+
+      expect(moveTab()).toBeNull();
+    });
+
+    it('focuses the move amount each time Move is opened', async () => {
+      await create({ names: SAVING_NAMES });
+      await press('Move');
+      expect(document.activeElement).toBe(field('move-from-amount'));
+      await press('Spend');
+      expect(document.activeElement).toBe(field('add-amount'));
+
+      await press('Move');
+
+      expect(document.activeElement).toBe(field('move-from-amount'));
+    });
+
+    it('starts Move afresh for a new request', async () => {
+      await create({ names: SAVING_NAMES, request: { tab: 'move' } });
+      await type('move-from-amount', '5');
+      await press('Spend');
+
+      fixture.componentRef.setInput('request', { tab: 'spend', account: 4 });
+      await tick();
+
+      expect(moveTab()).toBeNull();
+      expect(fixture.componentInstance.dirty()).toBe(false);
+      await press('Move');
+      expect(field('move-from-amount').value).toBe('');
+    });
+
+    it('holds its tabs and the close button while a move is saved', async () => {
+      await create({ names: SAVING_NAMES, request: { tab: 'move' } });
+      await type('move-from-amount', '5');
+      await submit();
+      const request = httpMock.expectOne('/api/moves');
+      const held = () =>
+        Array.from(host.querySelectorAll<HTMLButtonElement>('.kind, .close')).map(
+          (b) => b.disabled,
+        );
+
+      expect(held()).toEqual(held().map(() => true));
+      expect(held()).toHaveLength(7);
+
+      request.flush(
+        { error: { code: 'internal', message: 'x' } },
+        { status: 500, statusText: 'Server Error' },
+      );
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(held()).toEqual(held().map(() => false));
+      });
+    });
+  });
+
+  it('holds its tabs and the close button while a record is saved', async () => {
+    await create();
+    await saveWith('5');
+    const held = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>('.kind, .close')).map((b) => b.disabled);
+
+    expect(held()).toEqual([true, true, true, true]);
+
+    sent.flush(
+      { error: { code: 'internal', message: 'x' } },
+      { status: 500, statusText: 'Server Error' },
+    );
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(held()).toEqual([false, false, false, false]);
+    });
+  });
+
+  it('makes text left in the label box a label before the save', async () => {
+    await create();
+    await type('add-labels', ' ZZ-trip ');
+
+    const { body } = await saveWith('5');
+
+    expect(body['labels']).toEqual(['ZZ-trip']);
+    sent.flush(...created());
+  });
+
+  it('does not save a label that cannot be one, and opens the fold to say why', async () => {
+    await create();
+    await type('add-amount', '5');
+    await type('add-labels', 'z'.repeat(61));
+    await submit();
+
+    httpMock.expectNone(RECORDS_URL);
+    expect(host.querySelector<HTMLDetailsElement>('details')?.open).toBe(true);
+    expect(alertText()).toContain('60');
+    await vi.waitFor(() => expect(document.activeElement).toBe(field('add-labels')));
+  });
+
+  it('does not count the amount the sheet cell filled in, only another one', async () => {
+    await create({ request: { cellId: 4 }, cell: aCell({ id: 4, seen: '120' }) });
+    expect(field('add-amount').value).toBe('120');
+    expect(fixture.componentInstance.dirty()).toBe(false);
+
+    await type('add-amount', '125');
+    expect(fixture.componentInstance.dirty()).toBe(true);
+  });
+
+  it('counts a label still in the box as typed text', async () => {
+    await create();
+    await type('add-labels', 'ZZ-trip');
+
+    expect(fixture.componentInstance.dirty()).toBe(true);
+  });
+
+  it('counts a picked or typed category that is not the start one', async () => {
+    await create();
+    await press('ZZ-rent');
+    expect(fixture.componentInstance.dirty()).toBe(true);
+
+    await press('Everyday');
+    expect(fixture.componentInstance.dirty()).toBe(false);
+
+    await press('Other');
+    expect(fixture.componentInstance.dirty()).toBe(false);
+    await type('add-category', 'ZZ-new');
+    expect(fixture.componentInstance.dirty()).toBe(true);
+  });
+
+  it('does not count the category the request or the tab filled in', async () => {
+    await create({ request: { category: 'ZZ-rent' } });
+    expect(fixture.componentInstance.dirty()).toBe(false);
+
+    await press('Income');
+    expect(fixture.componentInstance.dirty()).toBe(false);
+    await press('Spend');
+    expect(fixture.componentInstance.dirty()).toBe(false);
+  });
+
+  it('keeps the empty budget hint where a screen reader can hear its first words', async () => {
+    await create();
+
+    expect(hint()).toBe('');
+    const region = host.querySelector('#add-budget-hint')!;
+    expect(getComputedStyle(region).display).not.toBe('none');
   });
 
   describe('the draft kept when the session ends', () => {

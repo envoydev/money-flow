@@ -236,6 +236,20 @@ describe('PUT /api/budget/plans', () => {
     expect(plans.rowCount).toBe(0);
   });
 
+  it('makes no category when it removes a plan that is not there', async () => {
+    const res = await setPlan({ ...CAR_PLAN, category: 'ZZ-Typo', amountMinor: 0 });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      category: 'ZZ-Typo',
+      currency: 'UAH',
+      plannedMinor: null,
+      spentMinor: 0,
+    });
+    const categories = await pool.query("SELECT 1 FROM categories WHERE name = 'ZZ-Typo'");
+    expect(categories.rowCount).toBe(0);
+  });
+
   it('updates the same plan for another spelling of the category', async () => {
     await setPlan(CAR_PLAN);
 
@@ -319,7 +333,7 @@ describe('POST /api/budget/plans/copy', () => {
     expect((await copy('2026-12')).json()).toMatchObject({ copied: 0, from: null });
   });
 
-  it('refuses a month that is none', async () => {
-    expect((await copy('2026-13')).statusCode).toBe(400);
+  it.each(['2026-13', '0000-01'])('refuses %s, a month that is none', async (month) => {
+    expect((await copy(month)).statusCode).toBe(400);
   });
 });

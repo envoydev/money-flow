@@ -2,15 +2,8 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError, type Reason, type ReasonParams } from '../http/errors.ts';
-import {
-  ID_PATTERN,
-  isRealDay,
-  MAX_AMOUNT,
-  MAX_NAME,
-  NO_BLOCK,
-  parseName,
-  pgErrorOf,
-} from '../http/validation.ts';
+import { ID_PATTERN, isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import { MAX_NAME, NO_BLOCK, parseName } from '../names/parse-name.ts';
 import type { RecordFilter } from './filter.ts';
 import {
   type Classification,
@@ -34,7 +27,7 @@ export interface RecordsPluginOptions {
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
-const MAX_LABEL = 200;
+const MAX_NOTE = 200;
 const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 const MAX_LABELS = 20;
 const MAX_TEXT_CATEGORIES = 50;
@@ -101,7 +94,7 @@ const filterProperties = {
   flow: { type: 'string', enum: ['deposit', 'withdraw'] },
   counted: yesNoSchema,
   planned: yesNoSchema,
-  q: { type: 'string', minLength: 1, maxLength: MAX_LABEL },
+  q: { type: 'string', minLength: 1, maxLength: MAX_NOTE },
   // One value arrives as a string and more as an array; nothing coerces it here.
   qc: { anyOf: [nameSchema, { type: 'array', maxItems: MAX_TEXT_CATEGORIES, items: nameSchema }] },
 } as const;
@@ -176,8 +169,13 @@ const classifySchema = {
   },
 } as const;
 
-function invalid(reason: Reason, message: string, params?: ReasonParams): AppError {
-  return new AppError(400, 'validation_failed', message, reason, params);
+function invalid(
+  reason: Reason,
+  message: string,
+  params?: ReasonParams,
+  cause?: unknown,
+): AppError {
+  return new AppError(400, 'validation_failed', message, reason, params, cause);
 }
 
 function isRecordId(value: unknown): value is number {
@@ -236,9 +234,9 @@ function parseClassification(
 
 function parseNote(value: string | null | undefined): string | null {
   const note = value?.trim() ?? '';
-  if (note.length > MAX_LABEL)
-    throw invalid('name_too_long', `label must be at most ${MAX_LABEL} characters.`, {
-      max: MAX_LABEL,
+  if (note.length > MAX_NOTE)
+    throw invalid('note_too_long', `A note must be at most ${MAX_NOTE} characters.`, {
+      max: MAX_NOTE,
     });
   return note === '' ? null : note;
 }
@@ -267,8 +265,8 @@ function referenceError(error: unknown): unknown {
   const pgError = pgErrorOf(error);
   if (pgError?.code !== FOREIGN_KEY_VIOLATION) return error;
   return pgError.constraint === STORAGE_FOREIGN_KEY
-    ? invalid('storage_unknown', 'Unknown storage.')
-    : invalid('currency_unknown', 'Unknown currency.');
+    ? invalid('storage_unknown', 'Unknown storage.', undefined, error)
+    : invalid('currency_unknown', 'Unknown currency.', undefined, error);
 }
 
 function changeRefused(why: ChangeRefusal): AppError {

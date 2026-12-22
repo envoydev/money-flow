@@ -19,7 +19,9 @@ class Unsupported(Exception):
 
 
 class Ref:
-    def __init__(self, sheet: str, cells: list[str]):
+    """The cells of a range; None stands for the formula's own cell, so two ranges stay in step."""
+
+    def __init__(self, sheet: str, cells: list[str | None]):
         self.sheet = sheet
         self.cells = cells
 
@@ -56,7 +58,7 @@ def expand(sheet: str, ref: str, max_row: int, exclude: tuple[str, str] | None =
     cells = [f"{get_column_letter(col)}{row}"
              for col in range(column_index_from_string(first_col), column_index_from_string(last_col) + 1)
              for row in range(first_row, last_row + 1)]
-    return Ref(sheet, [cell for cell in cells if (sheet, cell) != exclude])
+    return Ref(sheet, [None if (sheet, cell) == exclude else cell for cell in cells])
 
 
 class Evaluator:
@@ -65,8 +67,19 @@ class Evaluator:
     def __init__(self, value_of, max_row_of):
         self.value_of = value_of
         self.max_row_of = max_row_of
+        self.tokens: list[tuple[str, str]] = []
+        self.position = 0
+        self.sheet = self.coordinate = ""
 
     def evaluate(self, formula: str, sheet: str, coordinate: str):
+        # value_of evaluates a cell that is a formula too, in the middle of the outer one
+        outer = self.tokens, self.position, self.sheet, self.coordinate
+        try:
+            return self._evaluate(formula, sheet, coordinate)
+        finally:
+            self.tokens, self.position, self.sheet, self.coordinate = outer
+
+    def _evaluate(self, formula: str, sheet: str, coordinate: str):
         self.tokens = tokenize(formula.lstrip("="))
         self.position = 0
         self.sheet, self.coordinate = sheet, coordinate
@@ -152,7 +165,7 @@ class Evaluator:
 
     def values(self, value) -> list:
         if isinstance(value, Ref):
-            return [self.cell_value(value.sheet, cell) for cell in value.cells]
+            return [None if cell is None else self.cell_value(value.sheet, cell) for cell in value.cells]
         return value if isinstance(value, list) else [value]
 
     def single(self, value):
@@ -205,7 +218,10 @@ class Evaluator:
                     raise Unsupported("division by zero")
                 return a / b
             return a + b if op == "+" else a - b if op == "-" else a * b
-        a, b = (self.number(left), self.number(right)) if not isinstance(left, str) and not isinstance(right, str) else (str(left), str(right))
+        if isinstance(left, str) or isinstance(right, str):
+            a, b = self.text(left).casefold(), self.text(right).casefold()
+        else:
+            a, b = self.number(left), self.number(right)
         return {"=": a == b, "<>": a != b, "<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b}[op]
 
     def call(self, name: str, args: list):
@@ -246,8 +262,10 @@ class Evaluator:
         keep = [True] * len(sums)
         for criteria_range, criterion in criteria:
             target = self.scalar(criterion)
-            for index, value in enumerate(self.values(criteria_range)):
-                keep[index] = keep[index] and self.matches(value, target)
+            values = self.values(criteria_range)
+            if len(values) > len(sums):
+                raise Unsupported("a sum range shorter than its criteria range")
+            keep = [kept and self.matches(value, target) for kept, value in zip(keep, values)]
         return sum((v for v, k in zip(sums, keep) if k and isinstance(v, Decimal)), Decimal(0))
 
     @staticmethod

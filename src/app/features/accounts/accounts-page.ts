@@ -5,6 +5,7 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   linkedSignal,
   resource,
@@ -13,39 +14,51 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { AddOpener } from '../../core/add-opener';
-import { problemText, toApiProblem } from '../../core/api/api-error';
+import { asApiProblem, problemMessage } from '../../core/api/api-error';
 import type { Storage, StorageList } from '../../core/api/api-types';
 import { ReferenceApi, exponentsOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { EmptyState } from '../../core/empty-state/empty-state';
+import { focusAfterRenderIfLost } from '../../core/focus';
 import { I18n } from '../../core/i18n/i18n';
+import { reloadFailed } from '../../core/load-failed/failed-reads';
+import { RefocusHeading } from '../../core/load-failed/refocus-heading';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
-import { injectReloadOnChange } from '../../core/records-changed';
+import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
 import { AccountCard, type AccountRow } from './account-card';
 import { AccountForm } from './account-form';
 import { ACCOUNTS_MESSAGES } from './accounts.messages';
 
 @Component({
   selector: 'app-accounts-page',
-  imports: [AccountCard, AccountForm, EmptyState, MatButtonModule, PageHeader],
+  imports: [AccountCard, AccountForm, EmptyState, MatButtonModule, PageHeader, RefocusHeading],
   templateUrl: './accounts-page.html',
   styleUrl: './accounts-page.scss',
+  // A focus the user moves after the wish was made ends it.
+  host: { '(focusin)': 'forgetAwaitedHeading()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AccountsPage {
   readonly #api = inject(ReferenceApi);
   readonly #addOpener = inject(AddOpener);
   readonly #injector = inject(Injector);
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
 
   protected readonly m = this.#i18n.text(ACCOUNTS_MESSAGES);
   protected readonly currencies = resource({ loader: () => this.#api.currencies() });
   protected readonly storages = resource({ loader: () => this.#api.storages() });
+  protected readonly reloadStorages = injectQueuedReload(this.storages);
   protected readonly notice = signal('');
   protected readonly adding = signal(false);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly accountForm = viewChild(AccountForm);
+  /** Set when the list heading should take the focus but is not in the page yet. */
+  #headingAwaited = false;
+  /** A form that leaves the page during its save would hide the result. */
+  protected readonly formSubmitting = computed(() => this.accountForm()?.submitting() ?? false);
 
   // Moves only on a successful load, so a failed reload leaves every alert in place.
   protected readonly listVersion = linkedSignal<StorageList | undefined, StorageList | undefined>({
@@ -100,9 +113,7 @@ export class AccountsPage {
   protected readonly error = computed(() => {
     const failed = this.storages.error() ?? this.currencies.error();
     if (!failed) return '';
-    return this.listVersion() === undefined
-      ? problemText(toApiProblem(failed).code, this.#core())
-      : this.m().stale;
+    return this.ready() ? this.m().stale : problemMessage(asApiProblem(failed.cause), this.#core());
   });
   protected readonly ready = computed(
     () => this.listVersion() !== undefined && this.currencies.hasValue(),
@@ -110,6 +121,31 @@ export class AccountsPage {
 
   constructor() {
     injectReloadOnChange(this.storages);
+    effect(() => {
+      if (!this.heading() || !this.#headingAwaited) return;
+      this.#headingAwaited = false;
+      focusAfterRenderIfLost(
+        () => this.heading()?.nativeElement.parentElement,
+        this.#injector,
+        '#accounts-heading',
+      );
+    });
+    effect(() => {
+      if (this.storages.error()) this.forgetAwaitedHeading();
+    });
+    // The list leaves with its last account, and the focus on its heading would fall to the page.
+    let headingShown = false;
+    effect(() => {
+      const shown = this.heading() !== undefined;
+      if (headingShown && !shown) {
+        focusAfterRenderIfLost(this.#host, this.#injector, 'app-empty-state button');
+      }
+      headingShown = shown;
+    });
+  }
+
+  protected forgetAwaitedHeading(): void {
+    this.#headingAwaited = false;
   }
 
   protected moveMoney(): void {
@@ -117,18 +153,27 @@ export class AccountsPage {
   }
 
   protected toggleForm(): void {
+    if (this.formSubmitting()) return;
     this.adding.update((open) => !open);
   }
 
   protected onChanged(notice: string): void {
     this.notice.set(notice);
-    this.storages.reload();
+    this.reloadStorages();
   }
 
   protected onListChanged(notice: string): void {
     this.onChanged(notice);
-    // The card that held focus has left its list.
-    afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.#injector });
+    // The card or the form that held focus has left the page.
+    afterNextRender(
+      () => {
+        const heading = this.heading()?.nativeElement;
+        if (heading) heading.focus();
+        // The first account: the heading comes with the next read of the list.
+        else this.#headingAwaited = true;
+      },
+      { injector: this.#injector },
+    );
   }
 
   protected onCreated(): void {
@@ -137,7 +182,6 @@ export class AccountsPage {
   }
 
   protected reload(): void {
-    if (this.currencies.error()) this.currencies.reload();
-    this.storages.reload();
+    reloadFailed(this.storages, this.currencies);
   }
 }

@@ -1,12 +1,13 @@
 <div class="page">
   <app-page-header [title]="m().title" />
 
-  @if (selection.start(); as start) {
+  @if (failed()) {
+    <app-load-failed (retry)="retry()" />
+  } @else if (!currencies.hasValue()) {
+    <p class="muted">{{ m().loading }}</p>
+  } @else if (selection.start(); as start) {
     @if (summary.error()) {
-      <div class="failed" role="alert">
-        <p>{{ m().loadFailed }}</p>
-        <button type="button" class="retry" (click)="summary.reload()">{{ m().tryAgain }}</button>
-      </div>
+      <app-load-failed (retry)="retry()" />
     } @else if (!summary.hasValue()) {
       <p class="muted">{{ m().loading }}</p>
     } @else if (isEmpty()) {
@@ -63,16 +64,11 @@
       <div class="middle">
         <section class="card chart" aria-labelledby="chart-title">
           <header>
-            <h2 id="chart-title">{{ m().cashFlow }}</h2>
+            <h2 id="chart-title" tabindex="-1">{{ m().cashFlow }}</h2>
             <span class="note">{{ chartNote() }}</span>
           </header>
           @if (history.error()) {
-            <div class="failed" role="alert">
-              <p>{{ m().loadFailed }}</p>
-              <button type="button" class="retry" (click)="history.reload()">
-                {{ m().tryAgain }}
-              </button>
-            </div>
+            <app-load-failed (retry)="history.reload()" />
           } @else if (!history.hasValue()) {
             <p class="muted">{{ m().loading }}</p>
           } @else {
@@ -98,14 +94,14 @@
     <div class="bottom">
       <app-recent-card [start]="start" [icons]="icons()" [exponents]="exponents()" />
       <app-accounts-card [start]="start" [currency]="mainCurrency()" [exponents]="exponents()" />
-      <app-budget-left-card [start]="start" [currency]="mainCurrency()" [exponents]="exponents()" />
-    </div>
-  } @else if (selection.list.error()) {
-    <div class="failed" role="alert">
-      <p>{{ m().loadFailed }}</p>
-      <button type="button" class="retry" (click)="selection.list.reload()">
-        {{ m().tryAgain }}
-      </button>
+      @if (!summary.error()) {
+        <app-budget-left-card
+          [start]="start"
+          [currency]="mainCurrency()"
+          [currencyKnown]="summary.hasValue()"
+          [exponents]="exponents()"
+        />
+      }
     </div>
   } @else {
     <p class="muted">{{ m().loading }}</p>

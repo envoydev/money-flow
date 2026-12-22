@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -25,26 +26,29 @@ import {
   type ApiProblem,
 } from '../../core/api/api-error';
 import type { Classification, Direction, MoneyRecord, Storage } from '../../core/api/api-types';
-import { PeriodsApi } from '../../core/api/periods-api';
+import { NamesApi } from '../../core/api/names-api';
 import { RecordsApi } from '../../core/api/records-api';
 import { NO_BLOCK } from '../../core/api/records-query';
 import { ReferenceApi } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { formatDay } from '../../core/dates';
 import { flowOf } from '../../core/flow';
-import { focusFirstInvalid } from '../../core/focus';
+import { focusAfterRender, focusFirstInvalid } from '../../core/focus';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { LabelsField } from '../../core/labels-field/labels-field';
+import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
+import { LoadFailed } from '../../core/load-failed/load-failed';
 import { amountErrorText, formatMinor, formatMoney, parseAmount } from '../../core/money';
 import { BackLink } from '../../core/page-header/back-link';
+import { periodTitle } from '../../core/period/period';
 import {
   categoryFromText,
   categoryText,
-  periodTitle,
   withoutSavings,
-} from '../../core/period/period';
-import { RecordsChanged } from '../../core/records-changed';
+} from '../../core/category-name/category-text';
+import { lastValue } from '../../core/last-value';
+import { RecordsChanged, injectReloadOnChange } from '../../core/records-changed';
 import { TRANSACTION_MESSAGES } from './transaction.messages';
 
 const LIST_PATH = '/transactions';
@@ -60,7 +64,47 @@ interface TransactionModel {
   counted: boolean;
 }
 
+interface ModelSource {
+  readonly record: MoneyRecord | undefined;
+  readonly exponent: number | undefined;
+  readonly category: string;
+}
+
 type Correction = Pick<Classification, 'occurredOn' | 'amountMinor' | 'label' | 'storageId'>;
+
+function toModel({ record, exponent, category }: ModelSource): TransactionModel {
+  return {
+    amount:
+      record === undefined || exponent === undefined
+        ? ''
+        : formatMinor(Math.abs(record.amountMinor), exponent),
+    day: record?.occurredOn ?? '',
+    note: record?.label ?? '',
+    storageId: String(record?.storageId ?? ''),
+    category,
+    labels: [...(record?.labels ?? [])],
+    counted: record?.counted ?? true,
+  };
+}
+
+/** A field the user changed keeps its text; any other follows the source. */
+function rebased(
+  typed: TransactionModel,
+  before: TransactionModel,
+  after: TransactionModel,
+): TransactionModel {
+  const pick = <K extends keyof TransactionModel>(key: K): TransactionModel[K] =>
+    JSON.stringify(typed[key]) === JSON.stringify(before[key]) ? after[key] : typed[key];
+  return {
+    amount: pick('amount'),
+    day: pick('day'),
+    note: pick('note'),
+    storageId: pick('storageId'),
+    category: pick('category'),
+    labels: pick('labels'),
+    counted: pick('counted'),
+  };
+}
 
 /** A resource wraps a rejection that is not an Error; the problem sits in its cause. */
 function problemOf(error: unknown): ApiProblem | undefined {
@@ -84,6 +128,7 @@ function listBefore(router: Router): UrlTree | undefined {
     BackLink,
     FormField,
     LabelsField,
+    LoadFailed,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -98,9 +143,10 @@ export class TransactionPage {
   readonly #router = inject(Router);
   readonly #records = inject(RecordsApi);
   readonly #changed = inject(RecordsChanged);
-  readonly #periodsApi = inject(PeriodsApi);
+  readonly #namesApi = inject(NamesApi);
   readonly #reference = inject(ReferenceApi);
   readonly #injector = inject(Injector);
+  readonly #destroyRef = inject(DestroyRef);
   readonly #i18n = inject(I18n);
   protected readonly core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(TRANSACTION_MESSAGES);
@@ -112,15 +158,14 @@ export class TransactionPage {
 
   readonly #currencies = resource({ loader: () => this.#reference.currencies() });
   readonly #storages = resource({ loader: () => this.#reference.storages() });
-  readonly #names = resource({ loader: () => this.#periodsApi.names() });
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
   readonly #record = resource({
     params: () => this.#recordId() ?? undefined,
     loader: ({ params }) => this.#records.get(params),
   });
+  readonly #lastNames = lastValue(this.#names);
 
-  protected readonly labelNames = computed(() =>
-    this.#names.hasValue() ? this.#names.value().labels : [],
-  );
+  protected readonly labelNames = computed(() => this.#lastNames()?.labels ?? []);
   readonly #loaded = computed(() => (this.#record.hasValue() ? this.#record.value() : undefined));
 
   protected readonly list = computed(
@@ -134,15 +179,14 @@ export class TransactionPage {
   protected readonly notFound = computed(
     () => this.#recordId() === null || problemOf(this.#record.error())?.code === 'not_found',
   );
-  protected readonly failed = computed(
-    () =>
-      this.#currencies.error() !== undefined ||
-      this.#storages.error() !== undefined ||
-      this.#record.error() !== undefined,
+  protected readonly failed = computed(() =>
+    this.#lastNames() === undefined
+      ? anyFailed(this.#currencies, this.#storages, this.#names, this.#record)
+      : anyFailed(this.#currencies, this.#storages, this.#record),
   );
 
   readonly #categories = computed(() => {
-    const names = this.#names.hasValue() ? this.#names.value().blocks : [];
+    const names = this.#lastNames()?.blocks ?? [];
     return this.#loaded()?.direction === 'transfer' ? names : withoutSavings(names);
   });
   protected readonly categoryTexts = computed(() =>
@@ -163,7 +207,7 @@ export class TransactionPage {
       record === undefined ||
       exponent === undefined ||
       !this.#storages.hasValue() ||
-      this.#names.isLoading()
+      this.#lastNames() === undefined
     ) {
       return undefined;
     }
@@ -195,20 +239,22 @@ export class TransactionPage {
     return record?.fromSheet ? this.m().lockedSheet : '';
   });
 
-  readonly #model = linkedSignal({
-    source: () => ({ record: this.view(), exponent: this.#exponent() }),
-    computation: ({ record: view, exponent }): TransactionModel => ({
-      amount:
-        view === undefined || exponent === undefined
-          ? ''
-          : formatMinor(Math.abs(view.record.amountMinor), exponent),
-      day: view?.record.occurredOn ?? '',
-      note: view?.note ?? '',
-      storageId: String(view?.record.storageId ?? ''),
-      category: view?.category ?? '',
-      labels: [...(view?.record.labels ?? [])],
-      counted: view?.record.counted ?? true,
+  /**
+   * A new read of the names leaves the typed text alone; a category the user has not touched
+   * still follows its stored one into the language picked.
+   */
+  readonly #model = linkedSignal<ModelSource, TransactionModel>({
+    source: () => ({
+      record: this.view()?.record,
+      exponent: this.#exponent(),
+      category: this.view()?.category ?? '',
     }),
+    computation: (source, previous) =>
+      previous &&
+      previous.source.record?.id === source.record?.id &&
+      previous.source.exponent === source.exponent
+        ? rebased(previous.value, toModel(previous.source), toModel(source))
+        : toModel(source),
   });
   protected readonly fields = form(this.#model);
   protected readonly labels = computed(() => this.#model().labels);
@@ -227,9 +273,10 @@ export class TransactionPage {
   protected readonly saving = signal(false);
   protected readonly confirming = signal(false);
   protected readonly deleting = signal(false);
-  protected readonly problem = signal('');
+  protected readonly error = signal('');
 
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly labelsField = viewChild(LabelsField);
   private readonly deleteButtonRef = viewChild<string, ElementRef<HTMLButtonElement>>(
     'deleteButton',
     { read: ElementRef },
@@ -239,6 +286,14 @@ export class TransactionPage {
     { read: ElementRef },
   );
 
+  constructor() {
+    injectReloadOnChange(this.#names);
+  }
+
+  protected retry(): void {
+    reloadFailed(this.#currencies, this.#storages, this.#names, this.#record);
+  }
+
   protected setLabels(labels: readonly string[]): void {
     this.#model.update((value) => ({ ...value, labels: [...labels] }));
   }
@@ -247,9 +302,13 @@ export class TransactionPage {
     event.preventDefault();
     const view = this.view();
     if (view === undefined || this.saving()) return;
+    if (this.labelsField()?.takePending() === false) {
+      focusAfterRender(this.#host.nativeElement, this.#injector, '#transaction-labels');
+      return;
+    }
     const category = categoryFromText(this.#model().category, this.#categories(), this.core());
     if (category === NO_BLOCK) {
-      this.problem.set(this.m().notCategoryName(NO_BLOCK));
+      this.error.set(this.m().notCategoryName(NO_BLOCK));
       return;
     }
     const correcting = this.lockedText() === '';
@@ -259,21 +318,38 @@ export class TransactionPage {
       return;
     }
     this.saving.set(true);
-    this.problem.set('');
+    this.error.set('');
     try {
-      await this.#records.patch(view.record.id, {
+      const saved = await this.#records.patch(view.record.id, {
         category: category === '' ? null : category,
         labels: this.#model().labels,
         counted: this.#model().counted,
         ...(correcting ? this.#correction(view.record) : {}),
       });
       this.#changed.notify();
-      await this.#toList(this.m().saved);
+      const moved = saved.periodStart !== view.record.periodStart;
+      // The page stays when the list does not load.
+      if (this.#recordId() === view.record.id) this.#record.set(saved);
+      await this.#toList(this.m().saved, moved ? this.#listAt(saved.periodStart) : this.list());
     } catch (error) {
-      this.problem.set(problemMessage(asApiProblem(error), this.core()));
+      const problem = asApiProblem(error);
+      this.error.set(problemMessage(problem, this.core()));
+      // A lost answer can hide a saved change.
+      if (problem.code === 'network') {
+        this.#changed.notify();
+        await this.#readAgain(view.record.id);
+      }
     } finally {
       this.saving.set(false);
     }
+  }
+
+  /** Later edits are compared with what the server holds now. */
+  async #readAgain(id: number): Promise<void> {
+    if (this.#destroyRef.destroyed) return;
+    // When this read fails too, the form keeps the record it has; the save error is on screen.
+    const fresh = await this.#records.get(id).catch(() => undefined);
+    if (fresh !== undefined && this.#recordId() === id) this.#record.set(fresh);
   }
 
   protected askToDelete(): void {
@@ -284,6 +360,10 @@ export class TransactionPage {
   }
 
   protected cancelDelete(): void {
+    if (!this.deleting()) this.#closeConfirm();
+  }
+
+  #closeConfirm(): void {
     this.confirming.set(false);
     afterNextRender(() => this.deleteButtonRef()?.nativeElement.focus(), {
       injector: this.#injector,
@@ -294,21 +374,51 @@ export class TransactionPage {
     const record = this.#loaded();
     if (record === undefined || this.deleting()) return;
     this.deleting.set(true);
-    this.problem.set('');
+    this.error.set('');
     try {
-      await this.#records.remove(record.id);
+      await this.#remove(record.id);
       this.#changed.notify();
-      await this.#toList(record.moveId === null ? this.m().deletedOne : this.m().deletedMove);
+      const notice = record.moveId === null ? this.m().deletedOne : this.m().deletedMove;
+      await this.#toList(notice, this.list());
     } catch (error) {
-      this.confirming.set(false);
-      this.problem.set(problemMessage(asApiProblem(error), this.core()));
+      this.error.set(problemMessage(asApiProblem(error), this.core()));
+      if (!this.#destroyRef.destroyed) this.#closeConfirm();
     } finally {
       this.deleting.set(false);
     }
   }
 
-  async #toList(notice: string): Promise<void> {
-    await this.#router.navigateByUrl(this.list(), { state: { notice } });
+  /** A lost answer leaves open whether the record is gone, so it is read again. */
+  async #remove(id: number): Promise<void> {
+    try {
+      await this.#records.remove(id);
+    } catch (error) {
+      const problem = asApiProblem(error);
+      // Gone already, as after a lost answer that had deleted it.
+      if (problem.reason === 'record_missing') return;
+      if (problem.code !== 'network') throw error;
+      const gone = await this.#records.get(id).then(
+        () => false,
+        (readError: unknown) => asApiProblem(readError).reason === 'record_missing',
+      );
+      if (gone) return;
+      this.#changed.notify();
+      throw error;
+    }
+  }
+
+  /** The list on the period a saved record moved to; a search in all dates shows it already. */
+  #listAt(period: string): UrlTree {
+    const list = this.list();
+    const { month: _month, ...query } = list.queryParams;
+    if (query['q'] && !query['period']) return list;
+    return this.#router.createUrlTree([LIST_PATH], { queryParams: { ...query, period } });
+  }
+
+  async #toList(notice: string, list: UrlTree): Promise<void> {
+    // The user went elsewhere while the answer was on its way.
+    if (this.#destroyRef.destroyed) return;
+    await this.#router.navigateByUrl(list, { state: { notice } });
   }
 
   /** Only what differs from the saved record: the server refuses a correction on some records. */

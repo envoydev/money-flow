@@ -6,7 +6,9 @@
         class="add-plan"
         matButton="outlined"
         type="button"
-        (click)="adding.set(true)"
+        disabledInteractive
+        [disabled]="!canAddPlan()"
+        (click)="openAdd()"
       >
         {{ m().addPlan }}
       </button>
@@ -28,9 +30,7 @@
     }
   </app-page-header>
 
-  @if (noticeText(); as text) {
-    <p class="notice" role="status">{{ text }}</p>
-  }
+  <p class="notice" role="status">{{ noticeText() }}</p>
   @if (copyError(); as text) {
     <p class="notice error" role="alert">{{ text }}</p>
   }
@@ -41,15 +41,24 @@
       [categories]="categoryOptions()"
       [exponents]="exponents()"
       (saved)="planAdded()"
+      (reloadRequested)="reloadPlans()"
       (cancelled)="closeAdd()"
     />
   }
 
   @if (loadFailed()) {
-    <p role="alert">{{ m().loadFailed }}</p>
+    <app-load-failed [text]="m().loadFailed" (retry)="retry()" />
+  } @else if (periodFailed()) {
+    <app-load-failed (retry)="retry()" />
   } @else if (!loaded()) {
     <p>{{ m().loading }}</p>
-  } @else {
+  }
+
+  @if (loaded()) {
+    @if (namesFailed()) {
+      <app-load-failed [text]="m().namesFailed" (retry)="retryNames()" />
+    }
+
     @if (sums().length > 0) {
       <div class="summary">
         @for (sum of sums(); track sum.currency) {
@@ -93,8 +102,10 @@
             [exponent]="row.exponent"
             [month]="month()"
             [editing]="editingKey() === row.key"
+            [locked]="saving()"
             (toggled)="toggleEditing(row.key)"
             (saved)="planSaved(row.key)"
+            (reloadRequested)="reloadBudget()"
           />
         }
       </section>
@@ -112,8 +123,10 @@
             [exponent]="row.exponent"
             [month]="month()"
             [editing]="editingKey() === row.key"
+            [locked]="saving()"
             (toggled)="toggleEditing(row.key)"
             (saved)="planSaved(row.key)"
+            (reloadRequested)="reloadBudget()"
           />
         }
       </section>

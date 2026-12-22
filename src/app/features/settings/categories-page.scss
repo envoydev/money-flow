@@ -53,7 +53,11 @@ ul {
 }
 
 .icon-status:empty {
-  display: none;
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .picker {
@@ -92,7 +96,8 @@ ul {
   outline-offset: 2px;
 }
 
-.icon-error {
+.icon-error,
+.missed-error {
   color: var(--color-danger-text);
 }
 
