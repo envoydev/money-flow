@@ -17,7 +17,7 @@ def extract_file(context: FileContext) -> None:
     context.mark(month, E, mandatory_end, "total")
     for row in range(3, mandatory_end):
         label = month.text(D, row)
-        transfer = row in funded or context.labels.is_("funding", label) or (isinstance(label, str) and label.strip() in pots)
+        transfer = row in funded or blocks.funds_a_list(context, label, pots)
         blocks.mandatory_row(context, month, row, transfer)
     blocks.lower_area(context, month, max(income_end, mandatory_end) + 1, ((A, B), (D, E)))
     for sheet in context.sheet_named("planned_sheets"):

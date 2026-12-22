@@ -139,7 +139,7 @@ class ExtractTests(unittest.TestCase):
         result = self.run_extract(fixtures.build_cash_ledger_workbook, group="L01")
 
         self.assertEqual([(r["source"]["range"], r["direction"], r["amount"]) for r in result.records][1:], [
-            ("A20:B20", "income", "10"), ("A22:B22", "spend", "-3"), ("A24:B24", "spend", "-1"), ("A26:B26", "income", "2"), ("A28:B28", "spend", "-2"),
+            ("A20:B20", "income", "10"), ("A22:B22", "spend", "3"), ("A24:B24", "spend", "1"), ("A26:B26", "income", "2"), ("A28:B28", "spend", "2"),
         ])
         self.assertEqual([b["source"]["range"] for b in result.balances], ["A21:B21", "A23:B23", "A25:B25", "A27:B27", "A29:B29"])
         self.assertEqual([(u["source"]["range"], u["seen"]) for u in result.unknowns],

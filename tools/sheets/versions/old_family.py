@@ -1,6 +1,7 @@
 import re
 
 from tools.sheets.extract import FileContext, Sheet, serial_to_date
+from tools.sheets.list_flows import list_name
 from tools.sheets.versions import blocks
 from tools.sheets.versions.blocks import A, B, D, E
 
@@ -26,7 +27,7 @@ def extract_file(context: FileContext) -> None:
 
 
 def _apartment_names(context: FileContext, month: Sheet) -> set[str]:
-    return {text.strip().rstrip(":").strip() for text in (month.text(A, row) for row in range(1, month.max_row + 1))
+    return {list_name(text.strip().rstrip(":")) for text in (month.text(A, row) for row in range(1, month.max_row + 1))
             if context.labels.is_("apartment_heading", text)}
 
 
@@ -40,7 +41,7 @@ def _mandatory(context: FileContext, month: Sheet, pots: set[str]) -> int:
             context.mark(month, E, row, "parameter")
             continue
         label = month.text(D, row)
-        transfer = context.labels.is_("funding", label) or (isinstance(label, str) and label.strip() in pots)
+        transfer = blocks.funds_a_list(context, label, pots)
         blocks.mandatory_row(context, month, row, transfer)
     return end
 

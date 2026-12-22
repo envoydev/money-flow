@@ -67,7 +67,7 @@ A personal money tracker for one household (at most 2 users). The Angular single
 
 ## Private data
 
-- All personal data lives in `private/`, one git-ignored folder: `sheets/` (the workbooks), `analysis/` (everything the tools extract, including `block-labels.json`), `secrets/` (database passwords, the home CA key, the server key, `backups/`) and `.env.test`. Put any new personal file there, never elsewhere in the repo.
+- All personal data lives in `private/`, one git-ignored folder: `sheets/` (the workbooks), `analysis/` (everything the tools extract, including `block-labels.json` and `list-flows.json`, the rules that tell a purchase from money moved into or out of a set-aside list), `secrets/` (database passwords, the home CA key, the server key, `backups/`) and `.env.test`. Put any new personal file there, never elsewhere in the repo.
 - Never print a cell value or a label from `private/sheets/` or `private/analysis/`, and never copy one into a tracked file. Check `private/secrets/` and `private/.env.test` for presence only, never print a value. The tracked templates with placeholder values are in `docker/env-examples/`.
 - `git clean -fdx` deletes `private/`: never run it here.
 - To keep the folder elsewhere, set `MONEY_FLOW_PRIVATE` (read by `tools/sheets` and the server tests), and for Compose and the `docker/` scripts `MONEY_FLOW_SECRETS` and `MONEY_FLOW_SEED_DIR`.

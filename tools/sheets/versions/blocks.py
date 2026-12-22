@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from tools.sheets.extract import FileContext, Sheet, cell_range
+from tools.sheets.list_flows import list_name
 
 A, B, D, E = 1, 2, 4, 5
 LOWER_HEADINGS = ("personal_heading", "subscriptions_heading", "apartment_heading", "pots_list_heading", "on_hand_heading", "debts_heading")
@@ -32,12 +33,14 @@ def income_block(context: FileContext, sheet: Sheet) -> int:
     return end
 
 
+def funds_a_list(context: FileContext, label, pots: set[str]) -> bool:
+    # per the user's answer: a savings-like bill is a transfer into savings
+    kinds = ("funding", "savings_like")
+    return isinstance(label, str) and list_name(label) in pots | {list_name(text) for kind in kinds for text in context.labels.sets.get(kind, ())}
+
+
 def mandatory_row(context: FileContext, sheet: Sheet, row: int, transfer: bool) -> None:
-    direction = "transfer" if transfer else "spend"
-    record = context.add_record(sheet, row, D, E, E, direction, "mandatory", ["mandatory"], D)
-    if record is not None and not transfer and context.labels.is_("savings_like", sheet.text(D, row)):
-        context.unknown(sheet, record["source"]["range"], "a savings-like mandatory row with no pot of the same name",
-                        "a spend under A1, or a transfer into savings", record)
+    context.add_record(sheet, row, D, E, E, "transfer" if transfer else "spend", "mandatory", ["mandatory"], D)
 
 
 class PotLedger:
@@ -68,7 +71,14 @@ def pot_item(context: FileContext, sheet: Sheet, row: int, label_col: int, amoun
                                 signed=ledger is not None)
     if record is not None and ledger is not None:
         ledger.add(row, "item", record["amount"])
+        _store_spend_as_positive(record)
     return record
+
+
+def _store_spend_as_positive(record: dict) -> None:
+    # a signed list writes a purchase with a minus; a minus on a spend means money back
+    if record["direction"] == "spend":
+        record["amount"] = record["amount"].removeprefix("-")
 
 
 def pot_balance(context: FileContext, sheet: Sheet, row: int, label_col: int, amount_col: int, ledger) -> None:
@@ -134,7 +144,7 @@ def header_blocks(sheet: Sheet, row: int = 1) -> list[tuple[int, int, str]]:
 
 
 def pot_names(context: FileContext, kinds: tuple[str, ...]) -> set[str]:
-    return {text.strip() for kind in kinds for sheet in context.sheet_named(kind) for _, _, text in header_blocks(sheet)}
+    return {list_name(text) for kind in kinds for sheet in context.sheet_named(kind) for _, _, text in header_blocks(sheet)}
 
 
 def cash_ledger(context: FileContext, sheet: Sheet, start: int, columns: tuple[tuple[int, int], ...]) -> None:
@@ -157,7 +167,8 @@ def cash_ledger(context: FileContext, sheet: Sheet, start: int, columns: tuple[t
         for row in rows:
             if row in labelled:
                 direction = "spend" if value[row] < 0 else "income"
-                context.add_record(sheet, row, label_col, amount_col, amount_col, direction, "cash_ledger", ["cash_ledger"], label_col, signed=True)
+                record = context.add_record(sheet, row, label_col, amount_col, amount_col, direction, "cash_ledger", ["cash_ledger"], label_col, signed=True)
+                _store_spend_as_positive(record)
             else:
                 context.add_balance(sheet, row, label_col, amount_col, amount_col, "ledger", label_col)
                 if row in mismatched:
