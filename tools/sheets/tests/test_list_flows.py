@@ -13,6 +13,7 @@ RULES = list_flows.Rules(
     spending_texts=frozenset({"zz-report"}),
     wrong_sign=frozenset({("2020/January.xlsx", "ZZ-pots", "A4:B4")}),
     put_aside_cells=frozenset({("2020/January.xlsx", "ZZ-pots", "D7:E7")}),
+    moved_cells=frozenset({("2020/January.xlsx", "ZZ-pots", "G7:H7")}),
 )
 
 
@@ -61,6 +62,11 @@ class ListFlowTests(unittest.TestCase):
         self.assertEqual(self.after(record("30", category="mandatory", span="D7:E7")), ("transfer", "30"))
         self.assertEqual(self.after(record("30", category="mandatory", span="D8:E8")), ("spend", "30"))
 
+    def test_money_moved_to_another_list_leaves_one_and_enters_the_other(self):
+        self.assertEqual(self.after(record("30", span="G7:H7")), ("transfer", "-30"))
+        self.assertEqual(self.after(record("30", span="D7:E7")), ("transfer", "30"))
+        self.assertEqual(self.after(record("30", span="G8:H8")), ("spend", "30"))
+
     def test_a_purchase_written_with_the_wrong_sign_is_spending(self):
         self.assertEqual(self.after(record("12", direction="transfer", span="A4:B4")), ("spend", "12"))
         self.assertEqual(self.after(record("12", direction="transfer", span="A4:B4", tags=("ZZ-exchange",))), ("transfer", "-12"))
@@ -80,7 +86,7 @@ class ListFlowTests(unittest.TestCase):
     def test_reads_the_rules_and_refuses_a_cell_that_no_record_has(self):
         root = fixtures.temp_dir(self)
         raw = {"put_aside": ["ZZ-Aside +"], "move_labels": ["ZZ-Exchange"], "paying_lists": [], "spending_texts": [],
-               "wrong_sign": [["2020/January.xlsx", "ZZ-pots", "A4:B4"]], "put_aside_cells": []}
+               "wrong_sign": [["2020/January.xlsx", "ZZ-pots", "A4:B4"]], "put_aside_cells": [], "moved_cells": []}
         (root / list_flows.RULES_FILE).write_text(json.dumps(raw), encoding="utf-8")
         items = [record("5", direction="transfer", span="A4:B4"), record("6", category="mandatory", label="ZZ-aside")]
         self.assertEqual(list_flows.apply_file(items, root), list_flows.FlowCount(purchases=1, moves=0, put_aside=1))

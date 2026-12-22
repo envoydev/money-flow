@@ -20,6 +20,7 @@ class Rules:
     spending_texts: frozenset[str]
     wrong_sign: frozenset[Cell]
     put_aside_cells: frozenset[Cell] = frozenset()
+    moved_cells: frozenset[Cell] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -69,10 +70,10 @@ def apply(records: list[dict], rules: Rules) -> FlowCount:
             purchases += not _is_move(record, rules)
         if record["direction"] != "spend" or category.startswith(SAVINGS_PREFIX) or float(amount) == 0:
             continue
-        if category in BILL_BLOCKS and (plain_name(record["label"]) in rules.put_aside or _cell(record) in rules.put_aside_cells):
+        if _cell(record) in rules.put_aside_cells or (category in BILL_BLOCKS and plain_name(record["label"]) in rules.put_aside):
             record["direction"] = "transfer"
             put_aside += 1
-        elif _is_move(record, rules):
+        elif _cell(record) in rules.moved_cells or _is_move(record, rules):
             record["direction"], record["amount"] = "transfer", _turned(amount)
             moves += 1
     return FlowCount(purchases=purchases, moves=moves, put_aside=put_aside)
@@ -91,6 +92,7 @@ def load_rules(path: Path) -> Rules:
         spending_texts=frozenset(map(plain_name, raw["spending_texts"])),
         wrong_sign=_cells(raw["wrong_sign"]),
         put_aside_cells=_cells(raw["put_aside_cells"]),
+        moved_cells=_cells(raw["moved_cells"]),
     )
 
 
@@ -99,7 +101,7 @@ def apply_file(records: list[dict], analysis_dir: Path) -> FlowCount | None:
     if not path.exists():
         return None
     rules = load_rules(path)
-    unknown = (rules.wrong_sign | rules.put_aside_cells) - {_cell(record) for record in records}
+    unknown = (rules.wrong_sign | rules.put_aside_cells | rules.moved_cells) - {_cell(record) for record in records}
     if unknown:
         raise ValueError(f"{RULES_FILE}: {len(unknown)} cell(s) have no record")
     return apply(records, rules)
@@ -109,4 +111,4 @@ def summary_line(count: FlowCount | None) -> str:
     if count is None:
         return f"list flows: not applied - {RULES_FILE} is missing"
     return (f"list flows: {count.purchases} purchases with the wrong sign, {count.moves} moves out of a list, "
-            f"{count.put_aside} bills or daily rows that put money aside")
+            f"{count.put_aside} rows that put money aside")
