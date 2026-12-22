@@ -326,12 +326,35 @@ describe('GET /api/names', () => {
         'ZZ-custom',
       ],
       labels: ['ZZ-food'],
+      icons: [],
     });
+  });
+
+  it('answers the icon a user picked beside the names', async () => {
+    await fixture();
+    await pool.query(`UPDATE categories SET icon = 'mug-hot' WHERE name = 'ZZ-custom'`);
+
+    expect((await get('/api/names')).json().icons).toEqual([
+      { name: 'ZZ-custom', icon: 'mug-hot' },
+    ]);
   });
 });
 
 describe('GET /api/names labels', () => {
   const day = '2026-11-20';
+
+  it('lists a label that only records of the category with the same name carry', async () => {
+    await record(alice.id, {
+      day,
+      ...NOVEMBER,
+      amount: 1,
+      direction: 'spend',
+      block: 'ZZ-Car',
+      tags: ['ZZ-Car'],
+    });
+
+    expect((await get('/api/names')).json().labels).toEqual(['ZZ-Car']);
+  });
 
   it('lists a label named like a category when a record outside it carries it', async () => {
     await record(alice.id, {

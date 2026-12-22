@@ -31,6 +31,18 @@ describe('buildApp registers the API routes behind the session guard', () => {
     ['POST', '/api/labels'],
     ['GET', '/api/budget?month=2026-11'],
     ['PUT', '/api/budget/plans'],
+    ['GET', '/api/records/summary'],
+    ['GET', '/api/records/labels'],
+    ['GET', '/api/totals/periods?end=2026-11-16&count=2'],
+    ['POST', '/api/budget/plans/copy'],
+    ['GET', '/api/bills?period=2026-11-16&today=2026-11-20'],
+    ['PUT', '/api/bills/1/paid'],
+    ['DELETE', '/api/bills/1/paid?today=2026-11-20'],
+    ['GET', '/api/savings?period=2026-11-16'],
+    ['POST', '/api/savings'],
+    ['PUT', '/api/savings/goals'],
+    ['DELETE', '/api/savings/goals?category=savings:x&currency=UAH'],
+    ['PATCH', '/api/categories'],
   ] as const)('answers %s %s without a session with 401', async (method, url) => {
     app = await buildApp({ pool, staticDir: null });
     await app.ready();

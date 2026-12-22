@@ -278,3 +278,48 @@ describe('PUT /api/budget/plans', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+describe('POST /api/budget/plans/copy', () => {
+  const copy = (month: string, as: SignedIn = asAlice) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/budget/plans/copy',
+      payload: { month },
+      cookies: as.cookies,
+      headers: as.headers,
+    });
+
+  it('copies the plans of the latest earlier month and keeps the ones the month has', async () => {
+    const plan = { currency: 'UAH', amountMinor: 100 };
+    await setPlan({ ...plan, month: '2026-09', category: 'ZZ-old' });
+    await setPlan({ ...plan, month: '2026-10', category: 'ZZ-a' });
+    await setPlan({ ...plan, month: '2026-10', category: 'ZZ-b' });
+    await setPlan({ ...plan, month: '2026-10', category: 'ZZ-c' });
+    await setPlan({ ...plan, month: '2026-12', category: 'ZZ-a', amountMinor: 7 });
+    await setPlan({ ...plan, month: '2026-11', category: 'ZZ-bob' }, await signIn(app, bob));
+
+    const res = await copy('2026-12');
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ copied: 2, from: '2026-10' });
+    expect(res.json().budget.month).toBe('2026-12');
+    expect(
+      res
+        .json<{ budget: { lines: { category: string; plannedMinor: number }[] } }>()
+        .budget.lines.map((line) => [line.category, line.plannedMinor]),
+    ).toEqual([
+      ['ZZ-a', 7],
+      ['ZZ-b', 100],
+      ['ZZ-c', 100],
+    ]);
+    expect((await copy('2026-12')).json().copied).toBe(0);
+  });
+
+  it('answers 0 when no earlier month has a plan', async () => {
+    expect((await copy('2026-12')).json()).toMatchObject({ copied: 0, from: null });
+  });
+
+  it('refuses a month that is none', async () => {
+    expect((await copy('2026-13')).statusCode).toBe(400);
+  });
+});

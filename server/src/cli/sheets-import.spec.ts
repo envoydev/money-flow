@@ -62,7 +62,8 @@ async function exists(path: string): Promise<boolean> {
 }
 
 const COUNTS = 'records 3, balances 1, flags 2, skipped cells 1, total mismatches 1 files';
-const SETTLE = 'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 0';
+const SETTLE =
+  'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 0, paid bills kept: 0';
 
 describe('sheets:import', () => {
   it('prints the usage line and exits 1 without a username and a folder', async () => {
@@ -104,11 +105,15 @@ describe('sheets:import', () => {
     expect(report).toContain('| ZZ-2026/ZZ-april.xlsx | ZZ-sheet!D20 |');
   });
 
-  it('warns on stderr when a classification is lost on a re-import', async () => {
+  it('warns on stderr when a classification or a payment is lost on a re-import', async () => {
     const dir = await dirFor();
     await runSheetsImport(['alice', dir], io().deps);
     await pool.query(
       `UPDATE records SET user_classified_at = now()
+        WHERE source_cell_id = (SELECT id FROM source_cells WHERE extract_id = 'aaaaaaaaaaaaaaa1')`,
+    );
+    await pool.query(
+      `UPDATE records SET direction = 'spend', paid_on = '2026-03-21'
         WHERE source_cell_id = (SELECT id FROM source_cells WHERE extract_id = 'aaaaaaaaaaaaaaa1')`,
     );
     const fixture = anExtraction();
@@ -117,10 +122,11 @@ describe('sheets:import', () => {
 
     expect(await runSheetsImport(['alice', await dirFor(fixture)], run.deps)).toBe(0);
     expect(run.out[1]).toBe(
-      'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 1',
+      'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 1, paid bills kept: 0',
     );
     expect(run.err).toEqual([
       'warning: 1 classifications and 0 settled cells are gone from the sheets',
+      'warning: 1 paid bills lost their mark, because their row changed or left the sheets',
     ]);
   });
 

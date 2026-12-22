@@ -85,12 +85,19 @@ export async function runSheetsImport(
     );
     deps.out(
       `cells to settle: ${settled.cellsToSettle}, totals failing: ${settled.totalsFailing}, ` +
-        `classifications kept: ${settled.classificationsKept}, lost: ${settled.classificationsLost}`,
+        `classifications kept: ${settled.classificationsKept}, lost: ${settled.classificationsLost}, ` +
+        `paid bills kept: ${settled.paidBillsKept}`,
     );
     if (settled.classificationsLost > 0 || settled.settledCellsGone > 0) {
       deps.err(
         `warning: ${settled.classificationsLost} classifications and ` +
           `${settled.settledCellsGone} settled cells are gone from the sheets`,
+      );
+    }
+    if (settled.paidBillsLost > 0) {
+      deps.err(
+        `warning: ${settled.paidBillsLost} paid bills lost their mark, ` +
+          'because their row changed or left the sheets',
       );
     }
   } catch (error) {

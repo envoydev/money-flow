@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
 import { isRealDay, MAX_AMOUNT, parseName } from '../http/validation.ts';
-import { budgetForDay, budgetForMonth, setPlan, type PlanChange } from './repository.ts';
+import { budgetForDay, budgetForMonth, copyPlans, setPlan, type PlanChange } from './repository.ts';
 
 export interface BudgetPluginOptions {
   readonly pool: pg.Pool;
@@ -39,6 +39,15 @@ const planSchema = {
       currency: { type: 'string', pattern: '^[A-Z]{3}$' },
       amountMinor: { type: 'integer', minimum: 0, maximum: MAX_AMOUNT },
     },
+  },
+} as const;
+
+const copySchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['month'],
+    properties: { month: { type: 'string', pattern: MONTH_PATTERN } },
   },
 } as const;
 
@@ -85,6 +94,19 @@ export const budgetPlugin = fp<BudgetPluginOptions>(
           );
         }
         return result.line;
+      },
+    );
+
+    app.post<{ Body: { month: string } }>(
+      '/api/budget/plans/copy',
+      { schema: copySchema, onRequest: app.requireAuth },
+      async (request) => {
+        const { user } = authOf(request);
+        const { month } = request.body;
+        const result = await copyPlans(pool, user.id, month);
+        if (result.copied > 0)
+          request.log.info({ userId: user.id, month, count: result.copied }, 'plans copied');
+        return result;
       },
     );
   },

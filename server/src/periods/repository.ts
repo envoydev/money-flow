@@ -42,6 +42,7 @@ export interface Balance {
 export interface Names {
   readonly blocks: readonly string[];
   readonly labels: readonly string[];
+  readonly icons: readonly { readonly name: string; readonly icon: string }[];
 }
 
 export interface StartDayChange {
@@ -133,8 +134,8 @@ export async function periodBalances(
 }
 
 export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
-  const categories = await pool.query<{ name: string }>(
-    'SELECT name FROM categories WHERE user_id = $1',
+  const categories = await pool.query<{ name: string; icon: string | null }>(
+    'SELECT name, icon FROM categories WHERE user_id = $1 ORDER BY name',
     [userId],
   );
   const byFold = new Map<string, string>(SHEET_BLOCKS.map((name) => [foldName(name), name]));
@@ -142,13 +143,14 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
     if (!byFold.has(foldName(name))) byFold.set(foldName(name), name);
   }
   const blocks = [...byFold.values()].sort(compareBlocks);
-  // A tag only ever carried inside its own category is the import's, not a label.
+  // A block key only ever carried inside its own block is the import's mark, not a label.
   const tags = await pool.query<{ name: string }>(
     `SELECT t.name FROM tags AS t
       WHERE t.user_id = $1
         AND NOT lower(t.name) = ANY($2::text[])
         AND NOT (
-          EXISTS (SELECT 1 FROM record_tags AS rt WHERE rt.user_id = $1 AND rt.tag_id = t.id)
+          t.name = ANY($3::text[])
+          AND EXISTS (SELECT 1 FROM record_tags AS rt WHERE rt.user_id = $1 AND rt.tag_id = t.id)
           AND NOT EXISTS (
             SELECT 1 FROM record_tags AS rt
               JOIN records AS r ON r.user_id = rt.user_id AND r.id = rt.record_id
@@ -156,9 +158,12 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
              WHERE rt.user_id = $1 AND rt.tag_id = t.id
                AND lower(coalesce(c.name, '')) <> lower(t.name)))
       ORDER BY t.name`,
-    [userId, FLAG_TAGS],
+    [userId, FLAG_TAGS, SHEET_BLOCKS],
   );
-  return { blocks, labels: tags.rows.map((row) => row.name) };
+  const icons = categories.rows.flatMap(({ name, icon }) =>
+    icon === null ? [] : [{ name, icon }],
+  );
+  return { blocks, labels: tags.rows.map((row) => row.name), icons };
 }
 
 export async function periodStartDay(pool: pg.Pool, userId: number): Promise<number> {

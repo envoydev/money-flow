@@ -89,6 +89,7 @@ describe('POST /api/moves', () => {
       label: null,
       moveId: body.id,
       unsettledCellId: null,
+      fromSheet: false,
       category: null,
       labels: [],
       counted: false,

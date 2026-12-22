@@ -13,10 +13,13 @@ import { createTestUser, type TestUser } from '../../test/users.ts';
 import { authPlugin } from '../auth/routes.ts';
 import { migrate } from '../db/migrate.ts';
 import { createBaseApp } from '../http/base.ts';
-import { classifyRecord } from '../records/repository.ts';
+import { payBill } from '../bills/repository.ts';
+import { changeRecord } from '../records/repository.ts';
 import { recordsPlugin } from '../records/routes.ts';
 import { totalsPlugin } from '../totals/routes.ts';
+import { compareImport, readExponents, readImported } from './check.ts';
 import { readExtraction, type Extraction } from './extraction.ts';
+import { differingParts, fingerprint } from '../data-fingerprint/fingerprint.ts';
 import { importSheets } from './repository.ts';
 
 const pool = createTestPool();
@@ -79,6 +82,8 @@ const LOADED = {
     classificationsKept: 0,
     classificationsLost: 0,
     settledCellsGone: 0,
+    paidBillsKept: 0,
+    paidBillsLost: 0,
   },
 } as const;
 
@@ -104,6 +109,34 @@ describe('importSheets', () => {
     expect(tags.rows.map((row) => row.name)).toEqual(['ZZ-Inv']);
     const links = await pool.query('SELECT 1 FROM record_tags');
     expect(links.rowCount).toBe(2);
+  });
+
+  it('spells a label named like its category as the new sheets do, not as the old import mark', async () => {
+    const before = anExtraction();
+    before.records[0] = aRecord({ category: 'personal', tags: ['personal'] });
+    await load(before);
+    const after = anExtraction();
+    after.records[0] = aRecord({ category: 'personal', tags: ['Personal'] });
+
+    await load(after);
+
+    expect(await recordOf('aaaaaaaaaaaaaaa1')).toMatchObject({ labels: ['Personal'] });
+  });
+
+  it('drops the mark of an older import that no record carries, and keeps your own unused label', async () => {
+    const before = anExtraction();
+    before.records[0] = aRecord({ category: 'daily', tags: ['daily'] });
+    await load(before);
+    await pool.query("INSERT INTO tags (user_id, name) VALUES ($1, 'ZZ-unused')", [alice.id]);
+    const after = anExtraction();
+    after.records[0] = aRecord({ category: 'daily', tags: ['Everyday'] });
+
+    await load(after);
+
+    const tags = await pool.query<{ name: string }>('SELECT name FROM tags');
+    const names = tags.rows.map((row) => row.name);
+    expect(names).not.toContain('daily');
+    expect(names).toEqual(expect.arrayContaining(['Everyday', 'ZZ-unused']));
   });
 
   it('loads nothing and says so for an unknown username', async () => {
@@ -307,6 +340,20 @@ async function recordOf(extractId: string) {
   return rows[0];
 }
 
+async function paymentOf(extractId: string) {
+  const { rows } = await pool.query<{
+    direction: string;
+    paid_on: string | null;
+    storage_id: number | null;
+  }>(
+    `SELECT r.direction, r.paid_on, r.storage_id FROM records AS r
+       JOIN source_cells AS sc ON sc.id = r.source_cell_id
+      WHERE sc.extract_id = $1`,
+    [extractId],
+  );
+  return rows[0];
+}
+
 async function cells() {
   const { rows } = await pool.query<{
     id: number;
@@ -360,7 +407,7 @@ describe('the workbook verdicts and the cells to settle', () => {
   it('keeps a classified record and a dismissed cell across a second import', async () => {
     await load(withSecondCell());
     const record = await recordOf('aaaaaaaaaaaaaaa1');
-    await classifyRecord(pool, alice.id, record!.id, {
+    await changeRecord(pool, alice.id, record!.id, {
       category: 'ZZ-mine',
       labels: ['ZZ-label'],
     });
@@ -398,8 +445,8 @@ describe('the workbook verdicts and the cells to settle', () => {
     await load(fixture);
     const [left, taken] = [await recordOf('aaaaaaaaaaaaaaa1'), await recordOf('aaaaaaaaaaaaaaa2')];
     const same = { category: 'ZZ-food', labels: [] };
-    await classifyRecord(pool, alice.id, left!.id, { ...same, counted: true });
-    await classifyRecord(pool, alice.id, taken!.id, { ...same, counted: false });
+    await changeRecord(pool, alice.id, left!.id, { ...same, counted: true });
+    await changeRecord(pool, alice.id, taken!.id, { ...same, counted: false });
 
     await load(fixture);
 
@@ -407,10 +454,65 @@ describe('the workbook verdicts and the cells to settle', () => {
     expect(await recordOf('aaaaaaaaaaaaaaa2')).toMatchObject({ counted: false });
   });
 
+  it('keeps a bill you marked as paid, with its account, while the sheet still plans it', async () => {
+    const fixture = anExtraction();
+    fixture.records[0] = aRecord({ direction: 'planned' });
+    await load(fixture);
+    const { rows } = await pool.query<{ id: number }>(
+      `INSERT INTO storages (user_id, name, kind) VALUES ($1, 'ZZ-bank', 'bank_account') RETURNING id`,
+      [alice.id],
+    );
+    const storageId = rows[0]!.id;
+    const bill = await recordOf('aaaaaaaaaaaaaaa1');
+    await payBill(pool, alice.id, bill!.id, { paidOn: '2026-03-21', storageId });
+
+    expect(await load(fixture)).toMatchObject({ paidBillsKept: 1, paidBillsLost: 0 });
+
+    expect(await paymentOf('aaaaaaaaaaaaaaa1')).toEqual({
+      direction: 'spend',
+      paid_on: '2026-03-21',
+      storage_id: storageId,
+    });
+    const client = await pool.connect();
+    const report = compareImport(
+      await extractionOf(fixture),
+      await readImported(client, alice.id),
+      await readExponents(client),
+    );
+    client.release();
+    expect(report.differences).toEqual([]);
+    expect(report.paidByYou).toBe(1);
+
+    fixture.records[0] = aRecord({ direction: 'spend' });
+    expect(await load(fixture)).toMatchObject({ paidBillsKept: 0, paidBillsLost: 1 });
+    expect(await paymentOf('aaaaaaaaaaaaaaa1')).toEqual({
+      direction: 'spend',
+      paid_on: null,
+      storage_id: null,
+    });
+  });
+
+  it('changes nothing but its own row ids when the same sheets come again', async () => {
+    await addAppRecord(alice.id);
+    await load();
+    const record = await recordOf('aaaaaaaaaaaaaaa1');
+    await changeRecord(pool, alice.id, record!.id, { category: 'ZZ-mine', labels: ['ZZ-own'] });
+    const before = await fingerprint(pool);
+
+    await load();
+
+    expect(differingParts(before, await fingerprint(pool)).toSorted()).toEqual([
+      'record flags',
+      'record labels',
+      'records',
+      'workbook balances',
+    ]);
+  });
+
   it('counts a classification whose record left the sheets as lost', async () => {
     await load();
     const record = await recordOf('aaaaaaaaaaaaaaa1');
-    await classifyRecord(pool, alice.id, record!.id, { category: 'ZZ-mine', labels: [] });
+    await changeRecord(pool, alice.id, record!.id, { category: 'ZZ-mine', labels: [] });
     const fixture = anExtraction();
     fixture.records = fixture.records.filter((r) => r.id !== 'aaaaaaaaaaaaaaa1');
 

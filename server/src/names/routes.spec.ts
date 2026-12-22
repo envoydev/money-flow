@@ -132,3 +132,48 @@ describe('the category and label rules', () => {
     expect((await add('categories', { name: 'ZZ-tag' })).statusCode).toBe(201);
   });
 });
+
+describe('PATCH /api/categories', () => {
+  const pick = (name: string, icon: unknown) =>
+    app.inject({
+      method: 'PATCH',
+      url: '/api/categories',
+      payload: { name, icon } as object,
+      cookies: asAlice.cookies,
+      headers: asAlice.headers,
+    });
+
+  async function icons(): Promise<unknown[]> {
+    const { rows } = await pool.query('SELECT user_id, icon FROM categories ORDER BY id');
+    return rows;
+  }
+
+  it('sets the icon of a category in any spelling, then clears it', async () => {
+    await add('categories', { name: 'ZZ-Car' });
+
+    const set = await pick('zz-car', 'car-side');
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toEqual({ name: 'ZZ-Car', icon: 'car-side' });
+    expect(await icons()).toEqual([{ user_id: alice.id, icon: 'car-side' }]);
+
+    expect((await pick('ZZ-Car', null)).json()).toEqual({ name: 'ZZ-Car', icon: null });
+    expect(await icons()).toEqual([{ user_id: alice.id, icon: null }]);
+  });
+
+  it.each(['Car', '<svg>', '', 'a'.repeat(41), 7])('refuses the icon %j', async (icon) => {
+    await add('categories', { name: 'ZZ-Car' });
+
+    expect((await pick('ZZ-Car', icon)).statusCode).toBe(400);
+    expect(await icons()).toEqual([{ user_id: alice.id, icon: null }]);
+  });
+
+  it('answers 404 for a category of someone else and leaves it alone', async () => {
+    await add('categories', { name: 'ZZ-Car' }, await signIn(app, bob));
+
+    const res = await pick('ZZ-Car', 'car-side');
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.reason).toBe('category_missing');
+    expect(await icons()).toEqual([{ user_id: bob.id, icon: null }]);
+  });
+});

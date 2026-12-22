@@ -54,7 +54,8 @@ const LIST_SQL = `
     SELECT storage_id, currency, amount_minor FROM storage_openings WHERE user_id = $1
     UNION ALL
     SELECT storage_id, currency,
-           CASE WHEN direction = 'spend' THEN -amount_minor ELSE amount_minor END
+           CASE WHEN direction = 'spend' OR (direction = 'transfer' AND move_id IS NULL)
+                THEN -amount_minor ELSE amount_minor END
       FROM records
      WHERE user_id = $1 AND storage_id IS NOT NULL
   ), sums AS (

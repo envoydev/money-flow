@@ -86,6 +86,21 @@ export function addCategory(pool: pg.Pool, userId: number, name: string): Promis
   return addName(pool, 'categories', userId, SHEET_SPELLING.get(foldName(name)) ?? name);
 }
 
+/** The stored spelling; undefined when the user has no such category. */
+export async function setCategoryIcon(
+  pool: pg.Pool,
+  userId: number,
+  name: string,
+  icon: string | null,
+): Promise<{ readonly id: number; readonly name: string } | undefined> {
+  const { rows } = await pool.query<{ id: number; name: string }>(
+    `UPDATE categories SET icon = $3, updated_at = now(), version = version + 1
+      WHERE user_id = $1 AND lower(name) = lower($2) RETURNING id, name`,
+    [userId, name, icon],
+  );
+  return rows[0];
+}
+
 export function addLabel(pool: pg.Pool, userId: number, name: string): Promise<AddedName> {
   return addName(pool, 'tags', userId, name);
 }

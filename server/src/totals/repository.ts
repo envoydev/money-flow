@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { type CurrencySums, SUM_COLUMNS, SUM_SOURCE } from '../records/sums.ts';
 
 export interface Total {
   readonly currency: string;
@@ -70,4 +71,47 @@ export async function yearTotals(pool: pg.Pool, userId: number, year: number): P
     months: [...months].map(([month, monthTotals]) => ({ month, totals: monthTotals })),
     totals,
   };
+}
+
+export interface PeriodTotals {
+  readonly start: string;
+  readonly end: string;
+  readonly totals: readonly CurrencySums[];
+}
+
+const PERIODS_SQL = `
+  WITH starts AS (
+    SELECT DISTINCT period_start FROM records
+     WHERE user_id = $1 AND period_start <= $2::date
+     ORDER BY period_start DESC
+     LIMIT $3
+  ), mine AS (
+    SELECT period_start, period_end, ${SUM_SOURCE} FROM records
+     WHERE user_id = $1 AND period_start IN (SELECT s.period_start FROM starts AS s)
+  )
+  SELECT period_start AS start, max(max(period_end)) OVER (PARTITION BY period_start) AS "end", currency,
+         ${SUM_COLUMNS}
+    FROM mine
+   GROUP BY period_start, currency
+   ORDER BY period_start, currency`;
+
+/** The latest periods that have records, up to and with the one that starts at `end`, oldest first. */
+export async function periodTotals(
+  pool: pg.Pool,
+  userId: number,
+  end: string,
+  count: number,
+): Promise<PeriodTotals[]> {
+  const { rows } = await pool.query<CurrencySums & { start: string; end: string }>(PERIODS_SQL, [
+    userId,
+    end,
+    count,
+  ]);
+  const periods = new Map<string, { start: string; end: string; totals: CurrencySums[] }>();
+  for (const { start, end: periodEnd, ...sums } of rows) {
+    const period = periods.get(start) ?? { start, end: periodEnd, totals: [] };
+    period.totals.push(sums);
+    periods.set(start, period);
+  }
+  return [...periods.values()];
 }

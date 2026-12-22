@@ -36,11 +36,26 @@ function httpsFactory(tls: { readonly cert: Buffer; readonly key: Buffer }) {
     createServer({ cert: tls.cert, key: tls.key }, handler);
 }
 
+/** A query can hold a search text, which is private money data, so only the path is logged. */
+function loggedRequest(request: FastifyRequest) {
+  return {
+    method: request.method,
+    url: request.url.replace(/\?.*$/s, ''),
+    host: request.host,
+    remoteAddress: request.ip,
+    remotePort: request.socket.remotePort ?? 0,
+  };
+}
+
 export function createBaseApp(opts: BaseAppOptions = {}): FastifyInstance {
-  const logger =
+  const logger: Exclude<FastifyServerOptions['logger'], undefined> =
     opts.logger === undefined || opts.logger === false
       ? false
-      : { ...(typeof opts.logger === 'object' ? opts.logger : {}), redact: REDACT };
+      : {
+          ...(typeof opts.logger === 'object' ? opts.logger : {}),
+          redact: REDACT,
+          serializers: { req: loggedRequest },
+        };
   const app = Fastify({
     logger,
     bodyLimit: BODY_LIMIT,

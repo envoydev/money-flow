@@ -17,6 +17,8 @@ export interface ImportedRecord {
   readonly counted: boolean;
   /** The user set this record's block, labels and counted mark in the app, so those may differ from the sheet. */
   readonly classifiedByYou?: boolean;
+  /** Marked as paid in the app: a spend here, still planned in its sheet. */
+  readonly paidByYou?: boolean;
 }
 
 export interface ImportedBalance {
@@ -99,6 +101,7 @@ export interface CheckReport {
   readonly keptWhole: readonly ExtractedRecord[];
   readonly tagsWithNoRecord: readonly string[];
   readonly classifiedByYou: number;
+  readonly paidByYou: number;
   readonly passed: boolean;
 }
 
@@ -306,7 +309,8 @@ export function compareImport(
   const expected = expectedOf(extraction, exponents);
   const sheetRecords = new Map(expected.records.map((r) => [r.extractId, r]));
   // A classified record is compared, and summed, with the block, labels and mark the sheet gave it.
-  const asSheet = imported.records.map((r) => {
+  const asSheet = imported.records.map((found) => {
+    const r = found.paidByYou ? { ...found, direction: 'planned' } : found;
     const sheet = sheetRecords.get(r.extractId);
     if (sheet === undefined) return r;
     return r.classifiedByYou
@@ -335,6 +339,7 @@ export function compareImport(
     keptWhole: extraction.records.filter((r) => keptWholeIds.has(r.id)),
     tagsWithNoRecord: imported.tagsWithNoRecord,
     classifiedByYou: imported.records.filter((r) => r.classifiedByYou).length,
+    paidByYou: imported.records.filter((r) => r.paidByYou).length,
     passed:
       differences.length === 0 &&
       categoryTotals.differing.length === 0 &&
@@ -357,7 +362,8 @@ export async function readImported(client: pg.ClientBase, userId: number): Promi
             r.amount_minor AS "amountMinor", r.currency, r.direction, r.label, r.counted,
             cat.name AS category,
             COALESCE(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags,
-            r.user_classified_at IS NOT NULL AS "classifiedByYou"
+            r.user_classified_at IS NOT NULL AS "classifiedByYou",
+            r.paid_on IS NOT NULL AS "paidByYou"
      FROM records r
      JOIN source_cells c ON c.id = r.source_cell_id
      LEFT JOIN categories cat ON cat.id = r.category_id

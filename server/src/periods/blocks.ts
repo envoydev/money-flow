@@ -24,13 +24,14 @@ export function isFlagTag(name: string): boolean {
 }
 
 /**
- * SQL that is true for a tag the record list hides: a flag, or the record's own category
- * in any spelling - the tags the sheets import adds. Both arguments are SQL expressions.
+ * SQL that is true for a tag the record list hides: a flag, or the block key an older import
+ * put on each record of that block. Both arguments are SQL expressions.
  */
 export function hiddenTagSql(tagName: string, categoryName: string): string {
   return `(lower(${tagName}) = ANY('{${FLAG_TAGS.join(',')}}'::text[])
-           OR lower(${tagName}) = lower(coalesce(${categoryName}, '')))`;
+           OR (${tagName} = ${categoryName} AND ${tagName} = ANY('{${SHEET_BLOCKS.join(',')}}'::text[])) IS TRUE)`;
 }
+
 const KIND_RANK: Record<BlockKind, number> = { sheet: 0, pot: 1, savings: 2, custom: 3, none: 4 };
 
 export function blockKind(name: string | null): BlockKind {

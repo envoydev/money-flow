@@ -32,6 +32,11 @@ export type Reason =
   | 'storage_in_use'
   | 'cell_settled'
   | 'cell_has_record'
+  | 'sheet_record'
+  | 'move_leg'
+  | 'bill_not_planned'
+  | 'category_not_savings'
+  | 'category_missing'
   | 'record_missing'
   | 'storage_missing'
   | 'cell_missing';

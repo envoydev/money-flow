@@ -243,6 +243,27 @@ describe('the counted mark', () => {
   });
 });
 
+describe('a bill you marked as paid', () => {
+  it('is no difference to a sheet that still plans it, and is one to a sheet that says spent', async () => {
+    const extraction = await extractionOf();
+    const planned = {
+      ...extraction,
+      records: extraction.records.map((r, i) =>
+        i === 0 ? { ...r, direction: 'planned' as const } : r,
+      ),
+    };
+    const paid = withRecord(importedFrom(planned), 0, { direction: 'spend', paidByYou: true });
+
+    const report = compareImport(planned, paid, EXPONENTS);
+
+    expect(report.differences).toEqual([]);
+    expect(report.paidByYou).toBe(1);
+    expect(compareImport(extraction, paid, EXPONENTS).differences.map((d) => d.field)).toEqual([
+      'direction',
+    ]);
+  });
+});
+
 describe('a record you classified', () => {
   it('is no block or label difference and is counted', async () => {
     const extraction = await extractionOf();

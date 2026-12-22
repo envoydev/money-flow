@@ -196,3 +196,36 @@ export function setPlan(pool: pg.Pool, userId: number, change: PlanChange): Prom
     };
   });
 }
+
+export interface CopiedPlans {
+  readonly copied: number;
+  /** The month the plans come from; null when no earlier month has one. */
+  readonly from: string | null;
+  readonly budget: Budget;
+}
+
+/** Copies the plans of the latest earlier month that has any; a plan the month already has stays. */
+export function copyPlans(pool: pg.Pool, userId: number, month: string): Promise<CopiedPlans> {
+  return inTransaction(pool, async (client) => {
+    const { rows } = await client.query<{ from: string | null }>(
+      `SELECT to_char(max(period_month), 'YYYY-MM') AS from
+         FROM category_plans WHERE user_id = $1 AND period_month < $2::date`,
+      [userId, firstDay(month)],
+    );
+    const from = rows[0]?.from ?? null;
+    const written =
+      from === null
+        ? null
+        : await client.query(
+            `INSERT INTO category_plans (user_id, category_id, period_month, currency, amount_minor)
+             SELECT user_id, category_id, $2::date, currency, amount_minor
+               FROM category_plans
+              WHERE user_id = $1 AND period_month = $3::date
+             ON CONFLICT (user_id, period_month, category_id, currency) DO NOTHING`,
+            [userId, firstDay(month), firstDay(from)],
+          );
+    const period = await monthPeriod(client, userId, month);
+    const lines = await budgetLines(client, userId, month, period);
+    return { copied: written?.rowCount ?? 0, from, budget: { month, period, lines } };
+  });
+}

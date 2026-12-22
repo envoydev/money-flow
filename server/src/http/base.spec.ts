@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream';
 import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createBaseApp } from './base.ts';
@@ -238,5 +239,27 @@ describe('createBaseApp', () => {
   it('tells search engines not to index any response', async () => {
     const res = await (await build()).inject({ method: 'GET', url: '/api/nope' });
     expect(res.headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+});
+
+describe('the request log', () => {
+  it('holds the path of a request and never its query', async () => {
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        lines.push(chunk.toString());
+        done();
+      },
+    });
+    const instance = createBaseApp({ logger: { level: 'info', stream } });
+    app = instance;
+    instance.get('/api/list', async () => ({ ok: true }));
+    await instance.inject({ url: '/api/list?q=secret%20coffee' });
+
+    const log = lines.join('');
+    expect(log).toContain('"url":"/api/list"');
+    expect(log).toContain('"method":"GET"');
+    expect(log).toContain('"remoteAddress"');
+    expect(log).not.toContain('secret');
   });
 });

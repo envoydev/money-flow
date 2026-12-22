@@ -2,8 +2,9 @@ import type { FastifyReply } from 'fastify';
 import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
+import { AppError } from '../http/errors.ts';
 import { parseName } from '../http/validation.ts';
-import { addCategory, addLabel, type AddedName } from './names.ts';
+import { addCategory, addLabel, setCategoryIcon, type AddedName } from './names.ts';
 
 export interface NamesPluginOptions {
   readonly pool: pg.Pool;
@@ -19,6 +20,18 @@ const nameSchema = {
     additionalProperties: false,
     required: ['name'],
     properties: { name: { type: 'string', maxLength: 200 } },
+  },
+} as const;
+
+const iconSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'icon'],
+    properties: {
+      name: { type: 'string', maxLength: 200 },
+      icon: { type: ['string', 'null'], pattern: '^[a-z-]+$', maxLength: 40 },
+    },
   },
 } as const;
 
@@ -38,6 +51,19 @@ export const namesPlugin = fp<NamesPluginOptions>(
           request.log.info({ userId: user.id, categoryId: added.id }, 'category created');
         }
         return answer(reply, added);
+      },
+    );
+
+    app.patch<{ Body: { name: string; icon: string | null } }>(
+      '/api/categories',
+      { schema: iconSchema, onRequest: app.requireAuth },
+      async (request) => {
+        const { user } = authOf(request);
+        const { name, icon } = request.body;
+        const changed = await setCategoryIcon(pool, user.id, name, icon);
+        if (!changed) throw new AppError(404, 'not_found', 'No such category.', 'category_missing');
+        request.log.info({ userId: user.id, categoryId: changed.id }, 'category icon changed');
+        return { name: changed.name, icon };
       },
     );
 

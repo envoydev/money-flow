@@ -11,9 +11,13 @@ import {
   parseName,
   pgErrorOf,
 } from '../http/validation.ts';
+import type { RecordFilter } from './filter.ts';
 import {
   type Classification,
-  classifyRecord,
+  canNameStorage,
+  changeRecord,
+  type ChangeRefusal,
+  type Correction,
   createRecord,
   deleteRecord,
   DIRECTIONS,
@@ -22,6 +26,7 @@ import {
   listRecords,
   type Position,
 } from './repository.ts';
+import { summarize, summarizeByLabel } from './sums.ts';
 
 export interface RecordsPluginOptions {
   readonly pool: pg.Pool;
@@ -32,21 +37,36 @@ const MAX_LIMIT = 100;
 const MAX_LABEL = 200;
 const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 const MAX_LABELS = 20;
+const MAX_TEXT_CATEGORIES = 50;
 const FOREIGN_KEY_VIOLATION = '23503';
 const STORAGE_FOREIGN_KEY = 'records_storage_fkey';
-const STORAGE_DIRECTIONS: readonly Direction[] = ['income', 'spend'];
 
-interface ListQuery {
+interface FilterQuery {
+  readonly period?: string;
+  readonly year?: string;
+  readonly category?: string;
+  readonly label?: string;
+  readonly account?: string;
+  readonly flow?: 'deposit' | 'withdraw';
+  readonly counted?: 'yes' | 'no';
+  readonly planned?: 'yes' | 'no';
+  readonly q?: string;
+  readonly qc?: string | readonly string[];
+}
+
+interface ListQuery extends FilterQuery {
   readonly limit?: string;
   readonly cursor?: string;
-  readonly period?: string;
-  readonly category?: string;
 }
 
 interface ClassifyBody {
   readonly category: string | null;
   readonly labels: readonly string[];
   readonly counted?: boolean;
+  readonly occurredOn?: string;
+  readonly amountMinor?: number;
+  readonly label?: string | null;
+  readonly storageId?: number | null;
 }
 
 interface CreateBody {
@@ -69,6 +89,23 @@ const labelsSchema = {
   items: { type: 'string', maxLength: 200 },
 } as const;
 
+const nameSchema = { type: 'string', minLength: 1, maxLength: MAX_NAME } as const;
+const yesNoSchema = { type: 'string', enum: ['yes', 'no'] } as const;
+
+const filterProperties = {
+  period: { type: 'string', pattern: DAY_PATTERN },
+  year: { type: 'string', pattern: '^[1-9][0-9]{3}$' },
+  category: nameSchema,
+  label: nameSchema,
+  account: { type: 'string', pattern: ID_PATTERN },
+  flow: { type: 'string', enum: ['deposit', 'withdraw'] },
+  counted: yesNoSchema,
+  planned: yesNoSchema,
+  q: { type: 'string', minLength: 1, maxLength: MAX_LABEL },
+  // One value arrives as a string and more as an array; nothing coerces it here.
+  qc: { anyOf: [nameSchema, { type: 'array', maxItems: MAX_TEXT_CATEGORIES, items: nameSchema }] },
+} as const;
+
 const listSchema = {
   querystring: {
     type: 'object',
@@ -76,10 +113,20 @@ const listSchema = {
     properties: {
       limit: { type: 'string', pattern: '^[0-9]{1,3}$' },
       cursor: { type: 'string', minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_-]+$' },
-      period: { type: 'string', pattern: DAY_PATTERN },
-      category: { type: 'string', minLength: 1, maxLength: MAX_NAME },
+      ...filterProperties,
     },
   },
+} as const;
+
+const sumsSchema = {
+  querystring: { type: 'object', additionalProperties: false, properties: filterProperties },
+} as const;
+
+const amountSchema = {
+  type: 'integer',
+  minimum: -MAX_AMOUNT,
+  maximum: MAX_AMOUNT,
+  not: { const: 0 },
 } as const;
 
 const createSchema = {
@@ -89,12 +136,7 @@ const createSchema = {
     required: ['occurredOn', 'amountMinor', 'currency', 'direction'],
     properties: {
       occurredOn: { type: 'string', pattern: DAY_PATTERN },
-      amountMinor: {
-        type: 'integer',
-        minimum: -MAX_AMOUNT,
-        maximum: MAX_AMOUNT,
-        not: { const: 0 },
-      },
+      amountMinor: amountSchema,
       currency: { type: 'string', pattern: '^[A-Z]{3}$' },
       direction: { type: 'string', enum: DIRECTIONS },
       label: { type: 'string', maxLength: 1000 },
@@ -122,7 +164,15 @@ const classifySchema = {
     type: 'object',
     additionalProperties: false,
     required: ['category', 'labels'],
-    properties: { category: categorySchema, labels: labelsSchema, counted: { type: 'boolean' } },
+    properties: {
+      category: categorySchema,
+      labels: labelsSchema,
+      counted: { type: 'boolean' },
+      occurredOn: { type: 'string', pattern: DAY_PATTERN },
+      amountMinor: amountSchema,
+      label: { type: ['string', 'null'], maxLength: 1000 },
+      storageId: { type: ['integer', 'null'], minimum: 1, maximum: MAX_AMOUNT },
+    },
   },
 } as const;
 
@@ -135,9 +185,9 @@ function isRecordId(value: unknown): value is number {
 }
 
 function encodeCursor(position: Position): string {
-  return Buffer.from(JSON.stringify({ d: position.periodStart, i: position.id })).toString(
-    'base64url',
-  );
+  return Buffer.from(
+    JSON.stringify({ d: position.periodStart, o: position.day, i: position.id }),
+  ).toString('base64url');
 }
 
 function decodeCursor(cursor: string): Position {
@@ -147,12 +197,18 @@ function decodeCursor(cursor: string): Position {
   } catch {
     throw invalid('cursor_invalid', 'The page cursor is not valid.');
   }
-  if (typeof parsed !== 'object' || parsed === null || !('d' in parsed) || !('i' in parsed)) {
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('d' in parsed) ||
+    !('o' in parsed) ||
+    !('i' in parsed)
+  ) {
     throw invalid('cursor_invalid', 'The page cursor is not valid.');
   }
-  if (!isRealDay(parsed.d) || !isRecordId(parsed.i))
+  if (!isRealDay(parsed.d) || !isRealDay(parsed.o) || !isRecordId(parsed.i))
     throw invalid('cursor_invalid', 'The page cursor is not valid.');
-  return { periodStart: parsed.d, id: parsed.i };
+  return { periodStart: parsed.d, day: parsed.o, id: parsed.i };
 }
 
 function parseLimit(value: string | undefined): number {
@@ -178,9 +234,72 @@ function parseClassification(
   return { category: block, labels: names };
 }
 
-function parseFilterCategory(value: string | undefined): string | null | undefined {
-  if (value === undefined) return undefined;
-  return value === NO_BLOCK ? null : value;
+function parseNote(value: string | null | undefined): string | null {
+  const note = value?.trim() ?? '';
+  if (note.length > MAX_LABEL)
+    throw invalid('name_too_long', `label must be at most ${MAX_LABEL} characters.`, {
+      max: MAX_LABEL,
+    });
+  return note === '' ? null : note;
+}
+
+function parseCorrection(body: ClassifyBody): Correction | null {
+  const { occurredOn, amountMinor, label, storageId } = body;
+  if (occurredOn !== undefined && !isRealDay(occurredOn))
+    throw invalid('not_a_day', 'occurredOn must be a real day.');
+  const correction = {
+    ...(occurredOn === undefined ? {} : { occurredOn }),
+    ...(amountMinor === undefined ? {} : { amountMinor }),
+    ...(label === undefined ? {} : { label: parseNote(label) }),
+    ...(storageId === undefined ? {} : { storageId }),
+  };
+  return Object.keys(correction).length === 0 ? null : correction;
+}
+
+function storageNeedsDirection(): AppError {
+  return invalid(
+    'storage_needs_direction',
+    'Only a spend, an income or a savings move can name a storage.',
+  );
+}
+
+function referenceError(error: unknown): unknown {
+  const pgError = pgErrorOf(error);
+  if (pgError?.code !== FOREIGN_KEY_VIOLATION) return error;
+  return pgError.constraint === STORAGE_FOREIGN_KEY
+    ? invalid('storage_unknown', 'Unknown storage.')
+    : invalid('currency_unknown', 'Unknown currency.');
+}
+
+function changeRefused(why: ChangeRefusal): AppError {
+  switch (why) {
+    case 'missing':
+      return notFound();
+    case 'sheet_record':
+      return new AppError(409, 'conflict', 'This record comes from a sheet.', 'sheet_record');
+    case 'move_leg':
+      return new AppError(409, 'conflict', 'This record is one side of a move.', 'move_leg');
+    case 'storage_needs_direction':
+      return storageNeedsDirection();
+  }
+}
+
+function parseFilter(query: FilterQuery): RecordFilter {
+  const { period, year, category, label, account, flow, counted, planned, q, qc } = query;
+  if (period !== undefined && !isRealDay(period))
+    throw invalid('not_a_day', 'period must be a real day.');
+  return {
+    ...(period === undefined ? {} : { period }),
+    ...(year === undefined ? {} : { year: Number(year) }),
+    ...(category === undefined ? {} : { category: category === NO_BLOCK ? null : category }),
+    ...(label === undefined ? {} : { label: label === NO_BLOCK ? null : label }),
+    ...(account === undefined ? {} : { account: Number(account) }),
+    ...(flow === undefined ? {} : { flow }),
+    ...(counted === undefined ? {} : { counted: counted === 'yes' }),
+    ...(planned === undefined ? {} : { planned: planned === 'yes' }),
+    ...(q === undefined ? {} : { text: q }),
+    ...(qc === undefined ? {} : { textCategories: typeof qc === 'string' ? [qc] : qc }),
+  };
 }
 
 function notFound(): AppError {
@@ -197,25 +316,33 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const limit = parseLimit(request.query.limit);
         const after =
           request.query.cursor === undefined ? null : decodeCursor(request.query.cursor);
-        const period = request.query.period ?? null;
-        if (period !== null && !isRealDay(period))
-          throw invalid('not_a_day', 'period must be a real day.');
-        const category = parseFilterCategory(request.query.category);
-        const rows = await listRecords(
-          pool,
-          user.id,
-          limit + 1,
-          after,
-          category === undefined ? { period } : { period, category },
-        );
+        const rows = await listRecords(pool, user.id, limit + 1, after, parseFilter(request.query));
         const items = rows.slice(0, limit);
         const last = items.at(-1);
         const nextCursor =
           rows.length > limit && last
-            ? encodeCursor({ periodStart: last.periodStart, id: last.id })
+            ? encodeCursor({
+                periodStart: last.periodStart,
+                day: last.occurredOn ?? last.periodStart,
+                id: last.id,
+              })
             : null;
         return { items, nextCursor };
       },
+    );
+
+    app.get<{ Querystring: FilterQuery }>(
+      '/api/records/summary',
+      { schema: sumsSchema, onRequest: app.requireAuth },
+      async (request) => summarize(pool, authOf(request).user.id, parseFilter(request.query)),
+    );
+
+    app.get<{ Querystring: FilterQuery }>(
+      '/api/records/labels',
+      { schema: sumsSchema, onRequest: app.requireAuth },
+      async (request) => ({
+        items: await summarizeByLabel(pool, authOf(request).user.id, parseFilter(request.query)),
+      }),
     );
 
     app.post<{ Body: CreateBody }>(
@@ -226,14 +353,10 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const body = request.body;
         if (!isRealDay(body.occurredOn))
           throw invalid('not_a_day', 'occurredOn must be a real day.');
-        const label = body.label?.trim() ?? '';
-        if (label.length > MAX_LABEL)
-          throw invalid('name_too_long', `label must be at most ${MAX_LABEL} characters.`, {
-            max: MAX_LABEL,
-          });
+        const classification = parseClassification(body.category, body.labels);
         const storageId = body.storageId ?? null;
-        if (storageId !== null && !STORAGE_DIRECTIONS.includes(body.direction)) {
-          throw invalid('storage_needs_direction', 'Only a spend or an income can name a storage.');
+        if (storageId !== null && !canNameStorage(body.direction, classification.category)) {
+          throw storageNeedsDirection();
         }
         const unsettledCellId = body.unsettledCellId ?? null;
         try {
@@ -242,11 +365,11 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             amountMinor: body.amountMinor,
             currency: body.currency,
             direction: body.direction,
-            label: label === '' ? null : label,
+            label: parseNote(body.label),
             storageId,
             unsettledCellId,
             counted: body.counted ?? true,
-            ...parseClassification(body.category, body.labels),
+            ...classification,
           });
           if (result.kind === 'no_cell')
             throw new AppError(404, 'not_found', 'No such sheet cell.', 'cell_missing');
@@ -271,13 +394,7 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
           }
           return reply.code(201).send(record);
         } catch (error) {
-          const pgError = pgErrorOf(error);
-          if (pgError?.code === FOREIGN_KEY_VIOLATION) {
-            throw pgError.constraint === STORAGE_FOREIGN_KEY
-              ? invalid('storage_unknown', 'Unknown storage.')
-              : invalid('currency_unknown', 'Unknown currency.');
-          }
-          throw error;
+          throw referenceError(error);
         }
       },
     );
@@ -300,13 +417,21 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const { user } = authOf(request);
         const id = Number(request.params.id);
         const { category, labels, counted } = request.body;
-        const record = await classifyRecord(pool, user.id, id, {
+        const correction = parseCorrection(request.body);
+        const change = {
           ...parseClassification(category, labels),
           ...(counted === undefined ? {} : { counted }),
+          ...(correction === null ? {} : { correction }),
+        };
+        const result = await changeRecord(pool, user.id, id, change).catch((error: unknown) => {
+          throw referenceError(error);
         });
-        if (!record) throw notFound();
-        request.log.info({ userId: user.id, recordId: id }, 'record classified');
-        return record;
+        if (result.kind === 'refused') throw changeRefused(result.why);
+        request.log.info(
+          { userId: user.id, recordId: id },
+          correction === null ? 'record classified' : 'record corrected',
+        );
+        return result.record;
       },
     );
 

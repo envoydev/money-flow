@@ -11,6 +11,7 @@
     "user:add": "node src/cli/user-add.ts",
     "sheets:import": "node src/cli/sheets-import.ts",
     "sheets:check": "node src/cli/sheets-check.ts",
+    "data:fingerprint": "node src/cli/data-fingerprint.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

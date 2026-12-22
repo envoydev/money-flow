@@ -1,0 +1,127 @@
+import { createHash } from 'node:crypto';
+import type pg from 'pg';
+
+/** Part name to a row count or 'count sha256'; it never holds a name, a note or an amount. */
+export type Fingerprint = Readonly<Record<string, string>>;
+
+const COUNTED_TABLES = [
+  'users',
+  'currencies',
+  'categories',
+  'tags',
+  'source_files',
+  'source_cells',
+  'records',
+  'record_tags',
+  'record_flags',
+  'balances',
+  'storages',
+  'storage_openings',
+  'moves',
+  'sheet_totals',
+  'unsettled_cells',
+  'category_plans',
+] as const;
+
+// An import gives a sheet's rows new ids, so these parts name a row by its cell in the sheet.
+const CELL = `coalesce(sc.extract_id, 'app ' || r.id)`;
+const FROM_CELLS = 'records AS r LEFT JOIN source_cells AS sc ON sc.id = r.source_cell_id';
+
+// Every statement reads only columns that exist since migration 0011, so the same command
+// runs before and after an update.
+const PARTS: Readonly<Record<string, string>> = {
+  records: `
+    SELECT r.id, r.user_id, r.occurred_on, r.period_start, r.period_end, r.amount_minor, r.currency,
+           r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
+           r.source_cell_id, extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at
+      FROM records AS r LEFT JOIN categories AS c ON c.id = r.category_id
+     ORDER BY r.id`,
+  'record labels': `
+    SELECT rt.record_id, t.name FROM record_tags AS rt JOIN tags AS t ON t.id = rt.tag_id
+     ORDER BY rt.record_id, t.id`,
+  'record flags': 'SELECT record_id, flag FROM record_flags ORDER BY record_id, flag',
+  'records by sheet cell': `
+    SELECT ${CELL} AS cell, r.user_id, r.occurred_on, r.period_start, r.period_end, r.amount_minor,
+           r.currency, r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
+           extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at
+      FROM ${FROM_CELLS} LEFT JOIN categories AS c ON c.id = r.category_id
+     ORDER BY cell`,
+  'labels by sheet cell': `
+    SELECT ${CELL} AS cell, t.name
+      FROM ${FROM_CELLS} JOIN record_tags AS rt ON rt.record_id = r.id JOIN tags AS t ON t.id = rt.tag_id
+     ORDER BY cell, t.name`,
+  'flags by sheet cell': `
+    SELECT ${CELL} AS cell, f.flag FROM ${FROM_CELLS} JOIN record_flags AS f ON f.record_id = r.id
+     ORDER BY cell, f.flag`,
+  'workbook balances by sheet cell': `
+    SELECT coalesce(sc.extract_id, 'app ' || b.id) AS cell, b.user_id, b.period_start, b.period_end,
+           b.kind, b.label, b.amount_minor, b.currency
+      FROM balances AS b LEFT JOIN source_cells AS sc ON sc.id = b.source_cell_id
+     ORDER BY cell`,
+  'period totals': `
+    SELECT user_id, period_start, currency, direction, counted, sum(amount_minor)::TEXT AS total
+      FROM records
+     GROUP BY user_id, period_start, currency, direction, counted
+     ORDER BY user_id, period_start, currency, direction, counted`,
+  accounts: `
+    SELECT id, user_id, name, kind, archived_at IS NOT NULL AS archived FROM storages ORDER BY id`,
+  'account balances': `
+    SELECT storage_id, currency, sum(amount_minor)::TEXT AS balance
+      FROM (SELECT storage_id, currency, amount_minor FROM storage_openings
+            UNION ALL
+            SELECT storage_id, currency,
+                   CASE WHEN direction = 'spend' OR (direction = 'transfer' AND move_id IS NULL)
+                        THEN -amount_minor ELSE amount_minor END
+              FROM records WHERE storage_id IS NOT NULL) AS moved
+     GROUP BY storage_id, currency
+     ORDER BY storage_id, currency`,
+  'workbook balances': `
+    SELECT id, user_id, period_start, period_end, kind, label, amount_minor, currency
+      FROM balances ORDER BY id`,
+  'workbook checks': `
+    SELECT user_id, file, sheet, cell, status, cached, expected, difference, left_out, reason
+      FROM sheet_totals ORDER BY user_id, file, sheet, cell, id`,
+  'unsettled cells': `
+    SELECT id, user_id, file, sheet, cell_range, seen, question, period_start, period_end,
+           dismissed_at IS NOT NULL AS dismissed
+      FROM unsettled_cells ORDER BY id`,
+  'names of categories and labels': `
+    SELECT 'category' AS kind, id, user_id, name FROM categories
+    UNION ALL
+    SELECT 'label', id, user_id, name FROM tags
+     ORDER BY kind, id`,
+  plans: `
+    SELECT user_id, category_id, period_month, currency, amount_minor FROM category_plans ORDER BY id`,
+  settings: 'SELECT id, name, username, period_start_day FROM users ORDER BY id',
+};
+
+export async function fingerprint(pool: pg.Pool): Promise<Fingerprint> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const parts: Record<string, string> = {};
+    for (const table of COUNTED_TABLES) {
+      const { rows } = await client.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`);
+      parts[`rows ${table}`] = String(rows[0]?.n);
+    }
+    for (const [name, sql] of Object.entries(PARTS)) {
+      const { rows } = await client.query<unknown[]>({ text: sql, rowMode: 'array' });
+      const hash = createHash('sha256');
+      for (const row of rows) hash.update(`${JSON.stringify(row)}\n`);
+      parts[name] = `${rows.length} ${hash.digest('hex')}`;
+    }
+    await client.query('COMMIT');
+    return parts;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The parts that differ, one that only one side has included. */
+export function differingParts(before: Fingerprint, after: Fingerprint): string[] {
+  const names = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...names].filter((name) => before[name] !== after[name]);
+}

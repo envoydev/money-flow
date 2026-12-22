@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
+import { SHEET_BLOCKS } from '../periods/blocks.ts';
 import { reperiodAppRecords } from '../periods/repository.ts';
 import { ExtractionError, toMinor, type ExtractedRecord, type Extraction } from './extraction.ts';
 
@@ -14,6 +15,14 @@ export interface ImportCounts {
   readonly classificationsKept: number;
   readonly classificationsLost: number;
   readonly settledCellsGone: number;
+  readonly paidBillsKept: number;
+  readonly paidBillsLost: number;
+}
+
+interface PaidBill {
+  extract_id: string;
+  paid_on: string;
+  storage_id: number | null;
 }
 
 interface Classification {
@@ -21,7 +30,7 @@ interface Classification {
   category: string | null;
   labels: string[];
   counted: boolean;
-  classified_at: Date;
+  classified_at: string;
 }
 
 interface Period {
@@ -89,6 +98,26 @@ function periodsByFile(records: readonly ExtractedRecord[]): Map<string, Period>
   return periods;
 }
 
+/** A tag has one spelling, so an older import's `personal` would also name the label `Personal`. */
+async function respellBlockMarks(
+  client: pg.PoolClient,
+  userId: number,
+  records: readonly ExtractedRecord[],
+): Promise<void> {
+  const blocks: ReadonlySet<string> = new Set(SHEET_BLOCKS);
+  const labels = new Map(
+    records
+      .flatMap((r) => r.tags)
+      .filter((tag) => !blocks.has(tag))
+      .map((tag) => [foldName(tag), tag]),
+  );
+  await client.query(
+    `UPDATE tags AS t SET name = n.name FROM unnest($2::text[]) AS n (name)
+      WHERE t.user_id = $1 AND t.name = ANY($3::text[]) AND lower(t.name) = lower(n.name)`,
+    [userId, [...labels.values()], SHEET_BLOCKS],
+  );
+}
+
 async function keepClassifications(
   client: pg.PoolClient,
   userId: number,
@@ -140,6 +169,29 @@ async function keepClassifications(
       labels.map((l) => required(tagIds, foldName(l.label), 'a tag')),
     ],
   );
+}
+
+/** Puts a payment back only while the sheet still plans the bill; a sheet that says spent wins. */
+async function keepPayments(
+  client: pg.PoolClient,
+  userId: number,
+  paid: readonly PaidBill[],
+  recordIdOf: (extractId: string) => number,
+): Promise<number> {
+  if (paid.length === 0) return 0;
+  const { rowCount } = await client.query(
+    `UPDATE records AS r
+        SET direction = 'spend', paid_on = k.paid_on, storage_id = k.storage_id
+       FROM unnest($2::bigint[], $3::date[], $4::bigint[]) AS k (record_id, paid_on, storage_id)
+      WHERE r.id = k.record_id AND r.user_id = $1 AND r.direction = 'planned'`,
+    [
+      userId,
+      paid.map((p) => recordIdOf(p.extract_id)),
+      paid.map((p) => p.paid_on),
+      paid.map((p) => p.storage_id),
+    ],
+  );
+  return rowCount ?? 0;
 }
 
 async function loadTotals(
@@ -230,7 +282,7 @@ export async function loadExtraction(
   );
 
   const { rows: classified } = await client.query<Classification>(
-    `SELECT sc.extract_id, c.name AS category, r.user_classified_at AS classified_at, r.counted,
+    `SELECT sc.extract_id, c.name AS category, r.user_classified_at::TEXT AS classified_at, r.counted,
             ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
                    WHERE rt.record_id = r.id ORDER BY t.name) AS labels
        FROM records AS r
@@ -238,6 +290,22 @@ export async function loadExtraction(
        LEFT JOIN categories AS c ON c.user_id = r.user_id AND c.id = r.category_id
       WHERE r.user_id = $1 AND r.user_classified_at IS NOT NULL`,
     [userId],
+  );
+
+  const { rows: paid } = await client.query<PaidBill>(
+    `SELECT sc.extract_id, r.paid_on, r.storage_id
+       FROM records AS r
+       JOIN source_cells AS sc ON sc.id = r.source_cell_id
+      WHERE r.user_id = $1 AND r.paid_on IS NOT NULL`,
+    [userId],
+  );
+
+  const { rows: blockMarks } = await client.query<{ id: number }>(
+    `SELECT DISTINCT t.id FROM tags AS t
+       JOIN record_tags AS rt ON rt.user_id = t.user_id AND rt.tag_id = t.id
+       JOIN records AS r ON r.id = rt.record_id AND r.source_cell_id IS NOT NULL
+      WHERE t.user_id = $1 AND t.name = ANY($2::text[])`,
+    [userId, SHEET_BLOCKS],
   );
 
   // Imported rows are the ones linked to a source cell; records typed in the app have none.
@@ -295,6 +363,7 @@ export async function loadExtraction(
     userId,
     extraction.records.map((r) => r.category),
   );
+  await respellBlockMarks(client, userId, extraction.records);
   const tagIds = await ensureTags(
     client,
     userId,
@@ -341,6 +410,18 @@ export async function loadExtraction(
 
   const kept = classified.filter((c) => cellIds.has(c.extract_id));
   await keepClassifications(client, userId, kept, recordIdOf);
+  await client.query(
+    `DELETE FROM tags AS t
+      WHERE t.user_id = $1 AND t.id = ANY($2::bigint[]) AND t.name = ANY($3::text[])
+        AND NOT EXISTS (SELECT 1 FROM record_tags AS rt WHERE rt.tag_id = t.id)`,
+    [userId, blockMarks.map((mark) => mark.id), SHEET_BLOCKS],
+  );
+  const paidBillsKept = await keepPayments(
+    client,
+    userId,
+    paid.filter((p) => cellIds.has(p.extract_id)),
+    recordIdOf,
+  );
 
   const flags = extraction.flags;
   const flagged = await client.query(
@@ -382,6 +463,8 @@ export async function loadExtraction(
     totalsFailing,
     classificationsKept: kept.length,
     classificationsLost: classified.length - kept.length,
+    paidBillsKept,
+    paidBillsLost: paid.length - paidBillsKept,
   };
 }
 

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { authPlugin } from './auth/routes.ts';
+import { billsPlugin } from './bills/routes.ts';
 import { currenciesPlugin } from './currencies/routes.ts';
 import { type BaseAppOptions, createBaseApp } from './http/base.ts';
 import { envelope } from './http/errors.ts';
@@ -10,6 +11,7 @@ import { namesPlugin } from './names/routes.ts';
 import { periodsPlugin } from './periods/routes.ts';
 import { recordsPlugin } from './records/routes.ts';
 import { notFoundHandler, registerStatic } from './static.ts';
+import { savingsPlugin } from './savings/routes.ts';
 import { storagesPlugin } from './storages/routes.ts';
 import { totalsPlugin } from './totals/routes.ts';
 import { workbookPlugin } from './workbook/routes.ts';
@@ -55,6 +57,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(periodsPlugin, { pool: deps.pool });
   await app.register(namesPlugin, { pool: deps.pool });
   await app.register(budgetPlugin, { pool: deps.pool });
+  await app.register(billsPlugin, { pool: deps.pool });
+  await app.register(savingsPlugin, { pool: deps.pool });
   await app.register(workbookPlugin, { pool: deps.pool });
 
   app.get('/api/health', async (request, reply) => {

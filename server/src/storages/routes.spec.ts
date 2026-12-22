@@ -71,12 +71,26 @@ async function addRecord(
   amountMinor: number,
   currency = 'UAH',
   counted = true,
+  moveId: number | null = null,
 ): Promise<void> {
   await pool.query(
-    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, counted)
-     VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', $2, $3, $4, $5, $6)`,
-    [userId, amountMinor, currency, direction, storageId, counted],
+    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, counted, move_id)
+     VALUES ($1, '2026-03-01', '2026-03-01', '2026-03-01', $2, $3, $4, $5, $6, $7)`,
+    [userId, amountMinor, currency, direction, storageId, counted, moveId],
   );
+}
+
+async function addMoveLeg(
+  userId: number,
+  storageId: number,
+  amountMinor: number,
+  currency = 'UAH',
+): Promise<void> {
+  const { rows } = await pool.query<{ id: number }>(
+    'INSERT INTO moves (user_id) VALUES ($1) RETURNING id',
+    [userId],
+  );
+  await addRecord(userId, storageId, 'transfer', amountMinor, currency, false, rows[0]!.id);
 }
 
 describe('POST /api/storages', () => {
@@ -207,8 +221,8 @@ describe('GET /api/storages', () => {
     await addRecord(alice.id, bank, 'income', 50000);
     await addRecord(alice.id, bank, 'spend', 20000);
     await addRecord(alice.id, bank, 'spend', -1000);
-    await addRecord(alice.id, bank, 'transfer', -30000);
-    await addRecord(alice.id, bank, 'transfer', 2400, 'USD');
+    await addMoveLeg(alice.id, bank, -30000);
+    await addMoveLeg(alice.id, bank, 2400, 'USD');
     expect(await list()).toEqual([
       {
         id: bank,
@@ -233,6 +247,20 @@ describe('GET /api/storages', () => {
     await addRecord(alice.id, id, 'spend', 5000, 'UAH', false);
 
     expect((await list())[0]!.balances).toEqual([{ currency: 'UAH', amountMinor: 75000 }]);
+  });
+
+  it('takes money put into savings out of the account, and gives money taken out back to it', async () => {
+    const bank = await createdId({
+      name: 'Bank',
+      kind: 'bank_account',
+      openings: [{ currency: 'UAH', amountMinor: 10000 }],
+    });
+    await addRecord(alice.id, bank, 'transfer', 3000);
+    expect((await list())[0]?.balances).toEqual([{ currency: 'UAH', amountMinor: 7000 }]);
+
+    await addRecord(alice.id, bank, 'transfer', -500);
+
+    expect((await list())[0]?.balances).toEqual([{ currency: 'UAH', amountMinor: 7500 }]);
   });
 
   it('orders storages by name', async () => {

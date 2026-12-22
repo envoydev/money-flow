@@ -1,7 +1,8 @@
 import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
-import { hiddenTagSql } from '../periods/blocks.ts';
+import { blockKind, hiddenTagSql } from '../periods/blocks.ts';
+import { CATEGORY_NAME, filterSql, type RecordFilter, VISIBLE_TAGS } from './filter.ts';
 
 export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
@@ -17,6 +18,8 @@ export interface MoneyRecord {
   readonly label: string | null;
   readonly storageId: number | null;
   readonly moveId: number | null;
+  /** Imported from a workbook, so its amount, day, note and account change only there. */
+  readonly fromSheet: boolean;
   readonly unsettledCellId: number | null;
   readonly category: string | null;
   readonly labels: readonly string[];
@@ -29,9 +32,18 @@ export interface Classification {
   readonly labels: readonly string[];
 }
 
+/** What a person may correct on a record of their own; an absent field stays as it is. */
+export interface Correction {
+  readonly occurredOn?: string;
+  readonly amountMinor?: number;
+  readonly label?: string | null;
+  readonly storageId?: number | null;
+}
+
 export interface RecordChange extends Classification {
   /** Whether the record enters the totals; absent keeps it as it is. */
   readonly counted?: boolean;
+  readonly correction?: Correction;
 }
 
 export interface NewRecord extends Classification {
@@ -47,13 +59,9 @@ export interface NewRecord extends Classification {
 
 export interface Position {
   readonly periodStart: string;
+  /** The record's day, or its period's first day when it has none. */
+  readonly day: string;
   readonly id: number;
-}
-
-export interface ListFilter {
-  readonly period: string | null;
-  /** A block name, or null for records with no block; absent for every block. */
-  readonly category?: string | null;
 }
 
 export interface RecordRow {
@@ -67,6 +75,7 @@ export interface RecordRow {
   label: string | null;
   storage_id: number | null;
   move_id: number | null;
+  source_cell_id: number | null;
   unsettled_cell_id: number | null;
   category: string | null;
   labels: string[];
@@ -74,15 +83,19 @@ export interface RecordRow {
   created_at: Date;
 }
 
-const CATEGORY_NAME =
-  '(SELECT c.name FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.category_id)';
+/** Money that comes in, goes out, or is put into or taken out of savings has an account; nothing else does. */
+export function canNameStorage(direction: Direction, category: string | null): boolean {
+  return (
+    direction === 'income' ||
+    direction === 'spend' ||
+    (direction === 'transfer' && blockKind(category) === 'savings')
+  );
+}
 
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction, label,
-  storage_id, move_id, unsettled_cell_id, counted, created_at,
+  storage_id, move_id, unsettled_cell_id, source_cell_id, counted, created_at,
   ${CATEGORY_NAME} AS category,
-  ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
-         WHERE rt.record_id = records.id AND NOT ${hiddenTagSql('t.name', CATEGORY_NAME)}
-         ORDER BY t.name) AS labels`;
+  ARRAY(SELECT t.name FROM ${VISIBLE_TAGS} ORDER BY t.name) AS labels`;
 
 export function toRecord(row: RecordRow): MoneyRecord {
   return {
@@ -97,6 +110,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     storageId: row.storage_id,
     moveId: row.move_id,
     unsettledCellId: row.unsettled_cell_id,
+    fromSheet: row.source_cell_id !== null,
     category: row.category,
     labels: row.labels,
     counted: row.counted,
@@ -109,28 +123,22 @@ export async function listRecords(
   userId: number,
   limit: number,
   after: Position | null,
-  filter: ListFilter,
+  filter: RecordFilter,
 ): Promise<MoneyRecord[]> {
-  const byCategory = filter.category !== undefined;
+  const { where, values } = filterSql(userId, filter);
+  const bind = (value: unknown): string => `$${values.push(value)}`;
+  const page =
+    after === null
+      ? ''
+      : `AND (period_start, coalesce(occurred_on, period_start), id)
+             < (${bind(after.periodStart)}::date, ${bind(after.day)}::date, ${bind(after.id)}::bigint)`;
   const { rows } = await pool.query<RecordRow>(
     `SELECT ${COLUMNS} FROM records
-      WHERE user_id = $1
-        AND ($3::date IS NULL OR (period_start, id) < ($3::date, $4::bigint))
-        AND ($5::date IS NULL OR period_start = $5::date)
-        AND (NOT $6::boolean OR category_id IS NOT DISTINCT FROM
-              (SELECT c.id FROM categories AS c WHERE c.user_id = $1 AND lower(c.name) = lower($7::text)))
-        AND (NOT $6::boolean OR $7::text IS NULL OR category_id IS NOT NULL)
-      ORDER BY period_start DESC, id DESC
-      LIMIT $2`,
-    [
-      userId,
-      limit,
-      after?.periodStart ?? null,
-      after?.id ?? null,
-      filter.period,
-      byCategory,
-      filter.category ?? null,
-    ],
+      WHERE ${where}
+        ${page}
+      ORDER BY period_start DESC, coalesce(occurred_on, period_start) DESC, id DESC
+      LIMIT ${bind(limit)}`,
+    values,
   );
   return rows.map(toRecord);
 }
@@ -197,14 +205,22 @@ export async function createRecord(
   });
 }
 
+interface LockedRow {
+  id: number;
+  move_id: number | null;
+  source_cell_id: number | null;
+  direction: Direction;
+  storage_id: number | null;
+}
+
 /** Locks the record and, for a leg of a move, the other leg: always in id order, so two requests cannot deadlock. */
 async function lockWithMove(
   client: pg.PoolClient,
   userId: number,
   id: number,
-): Promise<{ id: number; move_id: number | null }[]> {
-  const { rows } = await client.query<{ id: number; move_id: number | null }>(
-    `SELECT id, move_id FROM records
+): Promise<LockedRow[]> {
+  const { rows } = await client.query<LockedRow>(
+    `SELECT id, move_id, source_cell_id, direction, storage_id FROM records
       WHERE user_id = $2
         AND (id = $1 OR move_id = (SELECT move_id FROM records WHERE id = $1 AND user_id = $2))
       ORDER BY id
@@ -214,16 +230,65 @@ async function lockWithMove(
   return rows;
 }
 
-export async function classifyRecord(
+export type ChangeRefusal = 'missing' | 'sheet_record' | 'move_leg' | 'storage_needs_direction';
+
+export type ChangeResult =
+  | { readonly kind: 'changed'; readonly record: MoneyRecord }
+  | { readonly kind: 'refused'; readonly why: ChangeRefusal };
+
+function refusalOf(row: LockedRow, change: RecordChange): ChangeRefusal | null {
+  const { correction } = change;
+  if (correction && row.source_cell_id !== null) return 'sheet_record';
+  if (correction && row.move_id !== null) return 'move_leg';
+  if (row.move_id !== null) return null;
+  const storageId = correction?.storageId === undefined ? row.storage_id : correction.storageId;
+  return storageId === null || canNameStorage(row.direction, change.category)
+    ? null
+    : 'storage_needs_direction';
+}
+
+async function correct(
+  client: pg.PoolClient,
+  userId: number,
+  id: number,
+  { occurredOn, amountMinor, label, storageId }: Correction,
+): Promise<void> {
+  const values: unknown[] = [id, userId];
+  const bind = (value: unknown): string => `$${values.push(value)}`;
+  const sets: string[] = [];
+  if (amountMinor !== undefined) sets.push(`amount_minor = ${bind(amountMinor)}`);
+  if (label !== undefined) sets.push(`label = ${bind(label)}`);
+  if (storageId !== undefined) sets.push(`storage_id = ${bind(storageId)}`);
+  if (occurredOn !== undefined) {
+    const day = `${bind(occurredOn)}::date`;
+    sets.push(
+      `occurred_on = ${day}`,
+      `(period_start, period_end) = (SELECT p.period_start, p.period_end FROM period_for($2, ${day}) AS p)`,
+    );
+  }
+  if (sets.length === 0) return;
+  await client.query(
+    `UPDATE records SET ${sets.join(', ')} WHERE id = $1 AND user_id = $2`,
+    values,
+  );
+}
+
+export async function changeRecord(
   pool: pg.Pool,
   userId: number,
   id: number,
   change: RecordChange,
-): Promise<MoneyRecord | null> {
+): Promise<ChangeResult> {
   return inTransaction(pool, async (client) => {
+    // A new day sets the period again, so the start day must not change meanwhile.
+    await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     const locked = await lockWithMove(client, userId, id);
-    if (!locked.some((row) => row.id === id)) return null;
+    const row = locked.find((leg) => leg.id === id);
+    if (!row) return { kind: 'refused', why: 'missing' };
+    const why = refusalOf(row, change);
+    if (why !== null) return { kind: 'refused', why };
     await classify(client, userId, id, change);
+    if (change.correction) await correct(client, userId, id, change.correction);
     if (change.counted !== undefined) {
       await client.query(
         'UPDATE records SET counted = $3 WHERE user_id = $1 AND id = ANY($2::bigint[])',
@@ -235,7 +300,7 @@ export async function classifyRecord(
         WHERE id = $1 AND user_id = $2`,
       [id, userId],
     );
-    return readRecord(client, userId, id);
+    return { kind: 'changed', record: await readRecord(client, userId, id) };
   });
 }
 
