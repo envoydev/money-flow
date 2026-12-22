@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Creates the git-ignored env files in secrets/ (or $MONEY_FLOW_SECRETS): database.env for
+# Creates the git-ignored env files in private/secrets/ (or $MONEY_FLOW_SECRETS): database.env for
 # compose.db.yaml and app.env for compose.yaml. An existing file is never overwritten.
 set -Eeuo pipefail
 umask 077
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-secrets_dir="${MONEY_FLOW_SECRETS:-$root/secrets}"
+secrets_dir="${MONEY_FLOW_SECRETS:-$root/private/secrets}"
 
 mkdir -p "$secrets_dir/tls"
 chmod 700 "$secrets_dir" "$secrets_dir/tls"

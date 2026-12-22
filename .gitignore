@@ -47,13 +47,13 @@ Thumbs.db
 .claude/*
 !.claude/settings.json
 
-# Personal finance data - never leaves this machine
+# Personal data: workbooks, extraction, secrets, backups - never leaves this machine
+/private/
+
+# The places this data had before /private/
 /docs/sheets/
 /docs/analysis/
-
-# Deployment secrets - only the templates are tracked
-/secrets/*
-!/secrets/*.example
+/secrets/
 
 # Python tooling for tools/sheets
 .venv/

@@ -1,5 +1,7 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assertTestDatabase } from '../test/global-setup.ts';
+import { assertTestDatabase, testEnvFile } from '../test/global-setup.ts';
 import { ConfigError, parseConfig } from './config.ts';
 
 const BASE = {
@@ -107,5 +109,25 @@ describe('assertTestDatabase', () => {
 
   it('refuses a remote host', () => {
     expect(() => assertTestDatabase({ ...ok, PGHOST: 'db' })).toThrow(/localhost/);
+  });
+});
+
+describe('testEnvFile', () => {
+  it('defaults to private/.env.test', () => {
+    expect(testEnvFile({})).toMatch(/[/\\]private[/\\]\.env\.test$/);
+  });
+
+  it('keeps the default for an empty setting', () => {
+    expect(testEnvFile({ MONEY_FLOW_PRIVATE: '' })).toMatch(/[/\\]private[/\\]\.env\.test$/);
+  });
+
+  it('reads .env.test from the MONEY_FLOW_PRIVATE folder', () => {
+    expect(testEnvFile({ MONEY_FLOW_PRIVATE: '/zz/private' })).toBe(
+      join('/zz/private', '.env.test'),
+    );
+  });
+
+  it('expands the home folder', () => {
+    expect(testEnvFile({ MONEY_FLOW_PRIVATE: '~/zz' })).toBe(join(homedir(), 'zz', '.env.test'));
   });
 });

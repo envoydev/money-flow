@@ -1,5 +1,6 @@
 import datetime
 import json
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -11,8 +12,16 @@ from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from tools.sheets import sources, xlsx_raw
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SHEETS_ROOT = PROJECT_ROOT / "docs" / "sheets"
-INVENTORY_DIR = PROJECT_ROOT / "docs" / "analysis" / "inventory"
+
+
+def private_root(environ) -> Path:
+    folder = environ.get("MONEY_FLOW_PRIVATE")
+    return Path(folder).expanduser() if folder else PROJECT_ROOT / "private"
+
+
+PRIVATE_ROOT = private_root(os.environ)
+SHEETS_ROOT = PRIVATE_ROOT / "sheets"
+INVENTORY_DIR = PRIVATE_ROOT / "analysis" / "inventory"
 WORKBOOKS_DIRNAME = "workbooks"
 VISIBLE = "visible"
 

@@ -7,6 +7,20 @@ from tools.sheets import inventory, sources, xlsx_raw
 from tools.sheets.tests import fixtures
 
 
+class PrivateRootTests(unittest.TestCase):
+    def test_defaults_to_the_private_folder_of_the_project(self):
+        self.assertEqual(inventory.private_root({}), inventory.PROJECT_ROOT / "private")
+
+    def test_an_empty_setting_keeps_the_default(self):
+        self.assertEqual(inventory.private_root({"MONEY_FLOW_PRIVATE": ""}), inventory.PROJECT_ROOT / "private")
+
+    def test_reads_the_folder_from_money_flow_private(self):
+        self.assertEqual(inventory.private_root({"MONEY_FLOW_PRIVATE": "/zz/private"}), Path("/zz/private"))
+
+    def test_expands_the_home_folder(self):
+        self.assertEqual(inventory.private_root({"MONEY_FLOW_PRIVATE": "~/zz"}), Path.home() / "zz")
+
+
 class InventoryTests(unittest.TestCase):
     def setUp(self):
         self.root = fixtures.temp_dir(self)

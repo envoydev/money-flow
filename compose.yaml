@@ -14,8 +14,8 @@ services:
     image: ${MONEY_FLOW_IMAGE:-money-flow:local}
     restart: unless-stopped
     env_file:
-      - ${MONEY_FLOW_SECRETS:-./secrets}/app.env
-      - path: ${MONEY_FLOW_SECRETS:-./secrets}/seed.env
+      - ${MONEY_FLOW_SECRETS:-./private/secrets}/app.env
+      - path: ${MONEY_FLOW_SECRETS:-./private/secrets}/seed.env
         required: false
     environment:
       SEED_DIR: /seed
@@ -31,7 +31,7 @@ services:
     tmpfs:
       - /tmp
     volumes:
-      - ${MONEY_FLOW_SEED_DIR:-./docs/analysis}:/seed:ro
+      - ${MONEY_FLOW_SEED_DIR:-./private/analysis}:/seed:ro
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -44,9 +44,9 @@ services:
 
 secrets:
   tls_cert:
-    file: ${MONEY_FLOW_SECRETS:-./secrets}/tls/server.crt
+    file: ${MONEY_FLOW_SECRETS:-./private/secrets}/tls/server.crt
   tls_key:
-    file: ${MONEY_FLOW_SECRETS:-./secrets}/tls/server.key
+    file: ${MONEY_FLOW_SECRETS:-./private/secrets}/tls/server.key
 
 networks:
   db:

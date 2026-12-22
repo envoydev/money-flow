@@ -38,7 +38,7 @@ services:
 
 secrets:
   database_env:
-    file: ${MONEY_FLOW_SECRETS:-./secrets}/database.env
+    file: ${MONEY_FLOW_SECRETS:-./private/secrets}/database.env
 
 volumes:
   pgdata:

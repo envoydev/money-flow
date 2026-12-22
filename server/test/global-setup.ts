@@ -1,11 +1,18 @@
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import pg from 'pg';
 
-const ENV_FILE = new URL('../.env.test', import.meta.url);
+export function testEnvFile(env: Readonly<Record<string, string | undefined>>): string {
+  const folder = env['MONEY_FLOW_PRIVATE'];
+  if (!folder) return fileURLToPath(new URL('../../private/.env.test', import.meta.url));
+  return join(folder.startsWith('~/') ? join(homedir(), folder.slice(2)) : folder, '.env.test');
+}
 
 export function loadTestEnv(): Record<string, string> {
-  const parsed = parseEnv(readFileSync(ENV_FILE, 'utf8'));
+  const parsed = parseEnv(readFileSync(testEnvFile(process.env), 'utf8'));
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (value !== undefined) env[key] = value;

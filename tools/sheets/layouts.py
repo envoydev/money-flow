@@ -11,7 +11,7 @@ from openpyxl.utils.cell import coordinate_from_string
 
 from tools.sheets import inventory
 
-ANALYSIS_DIR = inventory.PROJECT_ROOT / "docs" / "analysis"
+ANALYSIS_DIR = inventory.PRIVATE_ROOT / "analysis"
 LAYOUTS_FILE = "layouts.json"
 SAMPLES_DIRNAME = "layout-samples"
 CANDIDATES_FILE = "label-candidates.txt"
