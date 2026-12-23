@@ -80,10 +80,10 @@ A personal money tracker for one household (at most 2 users). The Angular single
 ## Private data
 
 - All personal data lives in `private/`, one git-ignored folder: `sheets/` (the workbooks), `analysis/` (everything the tools extract, including `block-labels.json` and `list-flows.json`, the rules that tell a purchase from money moved into or out of a set-aside list), `bank/` (the monobank download, the UKRSIBBANK statements, the comparison and the user's marks in `missing.md` and `rules.md`), `secrets/` (the home CA key, the server key, `backups/`) and `.env.test`. Put any new personal file there, never elsewhere in the repo.
-- Never print a cell value or a label from `private/sheets/`, `private/analysis/` or `private/bank/`, and never copy one into a tracked file. Check `.alfred/.secrets` (the passwords and the bank token), `private/secrets/` and `private/.env.test` for presence only, never print a value. The tracked template of its keys is `docker/env-examples/secrets.example`.
+- Never print a cell value or a label from `private/sheets/`, `private/analysis/`, `private/bank/` or `private/translations/`, and never copy one into a tracked file. Check `.alfred/.secrets` (the passwords and the bank token), `private/secrets/` and `private/.env.test` for presence only, never print a value. The tracked template of its keys is `docker/env-examples/secrets.example`.
 - `git clean -fdx` deletes `private/`: never run it here.
 - To keep the folder elsewhere, set `MONEY_FLOW_PRIVATE` (read by `tools/sheets` and the server tests), and for Compose and the `docker/` scripts `MONEY_FLOW_SECRETS` and `MONEY_FLOW_SEED_DIR`.
-- Run `-m tools.sheets.privacy_check` before every commit; it must report 0 private labels. It looks for the texts of the sheets and of `private/bank/` in every committable file; an ordinary word that it reports goes in `private/analysis/privacy-allowlist.txt`.
+- Run `-m tools.sheets.privacy_check` before every commit; it must report 0 private labels. It looks for the texts of the sheets, of `private/bank/` and of `private/translations/` in every committable file; an ordinary word that it reports goes in `private/analysis/privacy-allowlist.txt`.
 
 ## Testing approach
 

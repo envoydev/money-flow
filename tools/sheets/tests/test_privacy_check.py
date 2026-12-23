@@ -91,6 +91,19 @@ class PrivacyCheckTests(unittest.TestCase):
     def test_has_no_bank_texts_without_a_bank_folder(self):
         self.assertEqual(privacy_check.bank_texts(fixtures.temp_dir(self) / "bank"), set())
 
+    def test_watches_the_ukrainian_texts_and_names(self):
+        translations = fixtures.temp_dir(self)
+        (translations / "texts-uk.json").write_text(json.dumps([
+            {"original": "ZZ-хлеб", "uk": " ZZ-хліб "}, {"original": "ab", "uk": "аб"},
+        ], ensure_ascii=False), encoding="utf-8")
+        (translations / "names-uk-2.tsv").write_text("category\tZZ-stored\tZZ-назва\n\nlabel\tZZ-other\tаб\n", encoding="utf-8")
+        (translations / "kept.tsv").write_text("ZZ-kept\tZZ-reason\n", encoding="utf-8")
+
+        self.assertEqual(privacy_check.translated_texts(translations), {"ZZ-хлеб", "ZZ-хліб", "ZZ-назва"})
+
+    def test_has_no_ukrainian_texts_without_their_folder(self):
+        self.assertEqual(privacy_check.translated_texts(fixtures.temp_dir(self) / "translations"), set())
+
     def test_finds_a_watched_text_in_the_middle_of_a_longer_word(self):
         (self.root / "notes.md").write_text("first\nxZZ-крамницяy\n", encoding="utf-8")
 
