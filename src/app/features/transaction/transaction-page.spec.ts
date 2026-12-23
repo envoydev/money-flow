@@ -319,7 +319,7 @@ describe('TransactionPage', () => {
     await submit();
 
     const req = http.expectOne('/api/records/7');
-    expect(req.request.body).toMatchObject({ label: 'ZZ-coffee', storageId: 2 });
+    expect(req.request.body).toMatchObject({ note: 'ZZ-coffee', storageId: 2 });
     req.flush(RECORD);
     await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
   });
@@ -575,7 +575,7 @@ describe('TransactionPage', () => {
     expect(field('transaction-amount').value).toBe('20');
     expect(field('transaction-note').value).toBe('ZZ-note');
     const request = await sendSave();
-    expect(request.request.body).toMatchObject({ amountMinor: 2000, label: 'ZZ-note' });
+    expect(request.request.body).toMatchObject({ amountMinor: 2000, note: 'ZZ-note' });
     request.flush(RECORD);
     await sent();
   });
@@ -584,13 +584,13 @@ describe('TransactionPage', () => {
     await openRecord();
     await type('transaction-amount', '20');
     await loseSaveAnswer();
-    await answer('/api/records/7', { ...RECORD, label: 'ZZ-elsewhere' });
+    await answer('/api/records/7', { ...RECORD, note: 'ZZ-elsewhere' });
     await answer('/api/names', NAMES);
     await settle();
 
     expect(field('transaction-note').value).toBe('ZZ-elsewhere');
     const request = await sendSave();
-    expect(request.request.body).not.toHaveProperty('label');
+    expect(request.request.body).not.toHaveProperty('note');
     request.flush(RECORD);
     await sent();
   });

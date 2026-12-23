@@ -1,10 +1,10 @@
-import { hiddenTagSql } from '../periods/blocks.ts';
+import { hiddenTagSql } from '../periods/category-kinds.ts';
 
 export interface RecordFilter {
   readonly period?: string;
   /** The periods that start in this year, as the year totals count them. */
   readonly year?: number;
-  /** A block name, or null for records with no block. */
+  /** A category name, or null for records with no category. */
   readonly category?: string | null;
   /** A label in any spelling, or null for records with no label. */
   readonly label?: string | null;

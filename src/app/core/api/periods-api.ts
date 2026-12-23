@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { sendApi } from './api-error';
-import { Block, PeriodBalance, PeriodList, Settings, StartDayChange } from './api-types';
+import { PeriodCategory, PeriodBalance, PeriodList, Settings, StartDayChange } from './api-types';
 
 @Injectable({ providedIn: 'root' })
 export class PeriodsApi {
@@ -11,8 +11,8 @@ export class PeriodsApi {
     return sendApi(this.#http.get<PeriodList>('/api/periods', { params: { today } }));
   }
 
-  blocks(start: string): Promise<Block[]> {
-    return sendApi(this.#http.get<Block[]>(`/api/periods/${start}/blocks`));
+  categories(start: string): Promise<PeriodCategory[]> {
+    return sendApi(this.#http.get<PeriodCategory[]>(`/api/periods/${start}/categories`));
   }
 
   balances(start: string): Promise<PeriodBalance[]> {

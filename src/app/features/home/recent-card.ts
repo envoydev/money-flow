@@ -51,7 +51,7 @@ export class RecentCard {
       const flow = flowOf(record.direction, record.amountMinor);
       return {
         id: record.id,
-        title: record.label,
+        title: record.note,
         category: record.category,
         icon: categoryIcon(
           record.category,

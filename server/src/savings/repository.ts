@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { CategoryKind } from '../periods/blocks.ts';
+import type { CategoryKind } from '../periods/category-kinds.ts';
 
 export interface Goal {
   readonly targetMinor: number;

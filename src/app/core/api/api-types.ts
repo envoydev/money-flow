@@ -14,7 +14,7 @@ export interface MoneyRecord {
   amountMinor: number;
   currency: string;
   direction: Direction;
-  label: string | null;
+  note: string | null;
   storageId: number | null;
   moveId: number | null;
   unsettledCellId: number | null;
@@ -50,7 +50,7 @@ export interface NewRecord {
   amountMinor: number;
   currency: string;
   direction: Direction;
-  label?: string;
+  note?: string;
   storageId?: number;
   category?: string | null;
   labels?: string[];
@@ -67,7 +67,7 @@ export interface Classification {
   /** The four a person may correct; the server refuses them on a sheet record or a side of a move. */
   occurredOn?: string;
   amountMinor?: number;
-  label?: string | null;
+  note?: string | null;
   storageId?: number | null;
 }
 
@@ -207,9 +207,9 @@ export interface PeriodList {
 /** What a category is, as the server sends it; never read it from the name. */
 export type CategoryKind = 'sheet' | 'pot' | 'savings' | 'custom';
 
-export type BlockKind = CategoryKind | 'none';
+export type CategoryKindOrNone = CategoryKind | 'none';
 
-export interface BlockTotal {
+export interface CategoryTotal {
   currency: string;
   income: number;
   spend: number;
@@ -218,16 +218,16 @@ export interface BlockTotal {
   planned: number;
 }
 
-export interface Block {
+export interface PeriodCategory {
   name: string | null;
-  kind: BlockKind;
+  kind: CategoryKindOrNone;
   records: number;
-  totals: BlockTotal[];
+  totals: CategoryTotal[];
 }
 
 export interface PeriodBalance {
   kind: string;
-  label: string | null;
+  name: string | null;
   amountMinor: number;
   currency: string;
 }

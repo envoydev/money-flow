@@ -17,7 +17,7 @@
               <span class="icon-circle"><app-icon [icon]="row.icon" /></span>
               <span class="text">
                 <a class="title" [routerLink]="['/transactions', row.id]">{{ row.title }}</a>
-                @if (row.label) {
+                @if (row.note) {
                   <span class="category"><app-category-name [name]="row.categoryName" /></span>
                 }
                 @if (row.labels.length > 0) {

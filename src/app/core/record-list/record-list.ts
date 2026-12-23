@@ -13,7 +13,7 @@ import { I18n } from '../i18n/i18n';
 import { LocalDay } from '../local-day';
 import { formatAmount } from '../money';
 import { periodTitle } from '../period/period';
-import { blockTitle } from '../category-name/category-text';
+import { categoryTitle } from '../category-name/category-text';
 import { labelTitle } from '../category-name/label-text';
 import { ShownNames } from '../category-name/shown-names';
 import { RECORD_LIST_MESSAGES } from './record-list.messages';
@@ -36,7 +36,7 @@ interface RecordRow {
   readonly status: string | undefined;
   readonly overdue: boolean;
   readonly leftOut: string | undefined;
-  readonly label: string | null;
+  readonly note: string | null;
   readonly labels: readonly { readonly name: string; readonly title: string }[];
   readonly storage: string | undefined;
 }
@@ -111,11 +111,11 @@ export class RecordList {
         record.categoryKind,
         this.icons().get(record.category ?? ''),
       ),
-      title: record.label ?? blockTitle(record.category, names),
+      title: record.note ?? categoryTitle(record.category, names),
       status: statusOf(record, today, m),
       overdue: isOverdue(record, today),
       leftOut: record.cameBack ? core.cameBack : record.counted ? undefined : core.notCounted,
-      label: record.label,
+      note: record.note,
       labels: record.labels.map((name) => ({ name, title: labelTitle(name, names) })),
       storage: record.storageId === null ? undefined : this.storageNames().get(record.storageId),
     }));

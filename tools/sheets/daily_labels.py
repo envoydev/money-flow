@@ -30,7 +30,7 @@ BLOCK_NAMES = {
 CATEGORY_PREFIXES = ("pot:", "savings:")
 SAVED_MONEY = "Saved money"
 RULED_DIRECTIONS = ("spend", "planned")
-# The app hides these labels (server/src/periods/blocks.ts, FLAG_TAGS).
+# The app hides these labels (server/src/periods/category-kinds.ts, FLAG_TAGS).
 HIDDEN_LABELS = ("pot", "savings", "not_counted")
 
 

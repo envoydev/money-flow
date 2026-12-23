@@ -5,9 +5,9 @@
       m().seeAll
     }}</a>
   </header>
-  @if (blocks.error()) {
-    <app-load-failed (retry)="blocks.reload()" />
-  } @else if (!blocks.hasValue()) {
+  @if (categories.error()) {
+    <app-load-failed (retry)="categories.reload()" />
+  } @else if (!categories.hasValue()) {
     <p class="muted">{{ m().loading }}</p>
   } @else if (rows().length === 0) {
     <app-empty-state [text]="m().spendingEmpty" />

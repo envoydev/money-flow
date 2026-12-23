@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { PeriodsApi } from '../../core/api/periods-api';
-import { NO_BLOCK } from '../../core/api/records-query';
+import { NO_NAME } from '../../core/api/records-query';
 import { CategoryName } from '../../core/category-name/category-name';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
@@ -40,31 +40,33 @@ export class SpendingCard {
   readonly #api = inject(PeriodsApi);
   protected readonly m = inject(I18n).text(HOME_MESSAGES);
 
-  protected readonly blocks = resource({
+  protected readonly categories = resource({
     params: () => this.start(),
-    loader: ({ params }) => this.#api.blocks(params),
+    loader: ({ params }) => this.#api.categories(params),
   });
 
   protected readonly rows = computed(() => {
-    if (!this.blocks.hasValue()) return [];
-    const blocks = this.blocks.value();
-    const spending = blocks.flatMap((block) => block.totals).filter((total) => total.spend > 0);
+    if (!this.categories.hasValue()) return [];
+    const categories = this.categories.value();
+    const spending = categories
+      .flatMap((category) => category.totals)
+      .filter((total) => total.spend > 0);
     const main = this.currency();
     const currency = spending.some((total) => total.currency === main)
       ? main
       : spending[0]?.currency;
     if (currency === undefined) return [];
-    const spent = blocks
-      .map((block) => ({
-        name: block.name,
-        kind: block.kind,
-        minor: block.totals.find((total) => total.currency === currency)?.spend ?? 0,
+    const spent = categories
+      .map((category) => ({
+        name: category.name,
+        kind: category.kind,
+        minor: category.totals.find((total) => total.currency === currency)?.spend ?? 0,
       }))
       .filter((row) => row.minor > 0)
       .sort((a, b) => b.minor - a.minor);
     const whole = spent.reduce((sum, row) => sum + row.minor, 0);
     return spent.slice(0, ROWS).map((row) => ({
-      key: row.name ?? NO_BLOCK,
+      key: row.name ?? NO_NAME,
       name: row.name,
       icon: categoryIcon(row.name, row.kind, this.icons().get(row.name ?? '')),
       amount: money(row.minor, currency, this.exponents()),
@@ -73,6 +75,6 @@ export class SpendingCard {
   });
 
   constructor() {
-    injectReloadOnChange(this.blocks);
+    injectReloadOnChange(this.categories);
   }
 }

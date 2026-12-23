@@ -430,7 +430,7 @@ describe('AddForm', () => {
     expect(body).toMatchObject({
       amountMinor: -1230,
       category: 'ZZ-new',
-      label: 'ZZ-coffee',
+      note: 'ZZ-coffee',
       labels: ['ZZ-food'],
       counted: false,
     });

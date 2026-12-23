@@ -25,7 +25,7 @@ describe('RecordsApi', () => {
     expect((await result).id).toBe(7);
   });
 
-  it('sends a block, labels and counted change with PATCH', async () => {
+  it('sends a category, labels and counted change with PATCH', async () => {
     const result = api.patch(7, { category: 'ZZ-daily', labels: ['ZZ-food'], counted: false });
     const req = httpMock.expectOne('/api/records/7');
     expect(req.request.method).toBe('PATCH');
@@ -40,7 +40,7 @@ describe('RecordsApi', () => {
       labels: [],
       occurredOn: '2026-12-02',
       amountMinor: 900,
-      label: null,
+      note: null,
       storageId: 3,
     };
     const result = api.patch(7, change);
@@ -56,7 +56,7 @@ describe('RecordsApi', () => {
       amountMinor: 1250,
       currency: 'USD',
       direction: 'spend',
-      label: 'Coffee',
+      note: 'Coffee',
     };
     const created = aRecord({ ...input });
     const result = api.create(input);
@@ -67,16 +67,16 @@ describe('RecordsApi', () => {
     expect(await result).toEqual(created);
   });
 
-  it('omits an empty label from the body', async () => {
+  it('omits an empty note from the body', async () => {
     const result = api.create({
       occurredOn: '2026-12-01',
       amountMinor: 5,
       currency: 'USD',
       direction: 'income',
-      label: '   ',
+      note: '   ',
     });
     const req = httpMock.expectOne('/api/records');
-    expect(Object.keys(req.request.body as object)).not.toContain('label');
+    expect(Object.keys(req.request.body as object)).not.toContain('note');
     req.flush(aRecord(), { status: 201, statusText: 'Created' });
     await result;
   });

@@ -26,7 +26,7 @@ export function savingName(title: string): string {
 }
 
 /** The Ukrainian name in the Ukrainian view, else the category's own title. */
-export function blockTitle(name: string | null, m: NameTexts = TEXTS_EN): string {
+export function categoryTitle(name: string | null, m: NameTexts = TEXTS_EN): string {
   if (name === null) return m.noCategory;
   return m.translated.categories.get(name) ?? ownTitle(name, m);
 }
@@ -58,11 +58,11 @@ export function categoryText(
 ): string {
   const category = categories.find((other) => other.name === name);
   if (category === undefined) return name;
-  const title = blockTitle(name, m);
+  const title = categoryTitle(name, m);
   const clashes = categories.filter(
     (other) =>
       other !== category &&
-      (sameText(blockTitle(other.name, m), title) || sameText(other.name, title)),
+      (sameText(categoryTitle(other.name, m), title) || sameText(other.name, title)),
   );
   if (clashes.length === 0) return title;
   const translated = m.translated.categories.has(name);

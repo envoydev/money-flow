@@ -113,7 +113,7 @@ function summaryOf(report: CheckReport): string[] {
     `missing labels: ${report.missingLabels.length} daily or mandatory records with no label`,
     `kept whole: ${report.keptWhole.length} many-item rows`,
     `labels with no record: ${report.tagsWithNoRecord.length}`,
-    `classified by you: ${report.classifiedByYou} records keep the block and labels you set`,
+    `classified by you: ${report.classifiedByYou} records keep the category and labels you set`,
     `paid by you: ${report.paidByYou} bills are paid in the app and still planned in a sheet`,
   ];
 }

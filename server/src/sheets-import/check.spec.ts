@@ -327,7 +327,7 @@ describe('the kind of the category', () => {
 });
 
 describe('a record you classified', () => {
-  it('is no block or label difference and is counted', async () => {
+  it('is no category or label difference and is counted', async () => {
     const extraction = await extractionOf();
 
     const report = compareImport(

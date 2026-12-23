@@ -11,7 +11,7 @@ import {
   MAX_NOTE,
   pgErrorOf,
 } from '../http/validation.ts';
-import { MAX_NAME, NO_BLOCK, parseName } from '../names/parse-name.ts';
+import { MAX_NAME, NO_NAME, parseName } from '../names/parse-name.ts';
 import type { RecordFilter } from './filter.ts';
 import {
   type Classification,
@@ -64,7 +64,7 @@ interface ClassifyBody {
   readonly cameBack?: boolean;
   readonly occurredOn?: string;
   readonly amountMinor?: number;
-  readonly label?: string | null;
+  readonly note?: string | null;
   readonly storageId?: number | null;
 }
 
@@ -73,7 +73,7 @@ interface CreateBody {
   readonly amountMinor: number;
   readonly currency: string;
   readonly direction: Direction;
-  readonly label?: string;
+  readonly note?: string;
   readonly storageId?: number;
   readonly category?: string | null;
   readonly labels?: readonly string[];
@@ -140,7 +140,7 @@ const createSchema = {
       amountMinor: amountSchema,
       currency: { type: 'string', pattern: '^[A-Z]{3}$' },
       direction: { type: 'string', enum: DIRECTIONS },
-      label: { type: 'string', maxLength: 1000 },
+      note: { type: 'string', maxLength: 1000 },
       storageId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
       category: categorySchema,
       labels: labelsSchema,
@@ -173,7 +173,7 @@ const classifySchema = {
       cameBack: { type: 'boolean' },
       occurredOn: { type: 'string', pattern: DAY_PATTERN },
       amountMinor: amountSchema,
-      label: { type: ['string', 'null'], maxLength: 1000 },
+      note: { type: ['string', 'null'], maxLength: 1000 },
       storageId: { type: ['integer', 'null'], minimum: 1, maximum: MAX_AMOUNT },
     },
   },
@@ -231,7 +231,7 @@ function parseClassification(
   category: string | null | undefined,
   labels: readonly string[] | undefined,
 ): Classification {
-  const block =
+  const categoryName =
     category === undefined || category === null ? null : parseName(category, 'category');
   const names = [...new Set((labels ?? []).map((label) => parseName(label, 'label')))];
   if (names.length > MAX_LABELS) {
@@ -239,7 +239,7 @@ function parseClassification(
       max: MAX_LABELS,
     });
   }
-  return { category: block, labels: names };
+  return { category: categoryName, labels: names };
 }
 
 function parseNote(value: string | null | undefined): string | null {
@@ -252,13 +252,13 @@ function parseNote(value: string | null | undefined): string | null {
 }
 
 function parseCorrection(body: ClassifyBody): Correction | null {
-  const { occurredOn, amountMinor, label, storageId } = body;
+  const { occurredOn, amountMinor, note, storageId } = body;
   if (occurredOn !== undefined && !isRealDay(occurredOn))
     throw invalid('not_a_day', 'occurredOn must be a real day.');
   const correction = {
     ...(occurredOn === undefined ? {} : { occurredOn }),
     ...(amountMinor === undefined ? {} : { amountMinor }),
-    ...(label === undefined ? {} : { label: parseNote(label) }),
+    ...(note === undefined ? {} : { note: parseNote(note) }),
     ...(storageId === undefined ? {} : { storageId }),
   };
   return Object.keys(correction).length === 0 ? null : correction;
@@ -299,8 +299,8 @@ function parseFilter(query: FilterQuery): RecordFilter {
   return {
     ...(period === undefined ? {} : { period }),
     ...(year === undefined ? {} : { year: Number(year) }),
-    ...(category === undefined ? {} : { category: category === NO_BLOCK ? null : category }),
-    ...(label === undefined ? {} : { label: label === NO_BLOCK ? null : label }),
+    ...(category === undefined ? {} : { category: category === NO_NAME ? null : category }),
+    ...(label === undefined ? {} : { label: label === NO_NAME ? null : label }),
     ...(account === undefined ? {} : { account: Number(account) }),
     ...(flow === undefined ? {} : { flow }),
     ...(counted === undefined ? {} : { counted: counted === 'yes' }),
@@ -371,7 +371,7 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             amountMinor: body.amountMinor,
             currency: body.currency,
             direction: body.direction,
-            label: parseNote(body.label),
+            note: parseNote(body.note),
             storageId,
             unsettledCellId,
             counted: body.counted ?? true,

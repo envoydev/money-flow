@@ -5,7 +5,7 @@ import type { Category } from '../api/api-types';
 import {
   NO_TRANSLATED_NAMES,
   type NameTexts,
-  blockTitle,
+  categoryTitle,
   categoryFromText,
   categoryText,
   isSharedTitle,
@@ -22,7 +22,7 @@ function translated(categories: readonly Category[]): NameTexts {
   return { ...UK, translated: { categories: new Map(names), labels: new Map() } };
 }
 
-describe('blockTitle', () => {
+describe('categoryTitle', () => {
   it.each([
     ['income', 'Income'],
     ['carry_over', 'Left from last period'],
@@ -36,11 +36,11 @@ describe('blockTitle', () => {
     ['ZZ-custom', 'ZZ-custom'],
     [null, 'No category'],
   ])('names %s as %s', (name, title) => {
-    expect(blockTitle(name)).toBe(title);
+    expect(categoryTitle(name)).toBe(title);
   });
 });
 
-describe('blockTitle in Ukrainian', () => {
+describe('categoryTitle in Ukrainian', () => {
   it.each([
     ['daily', 'Щоденні витрати'],
     ['mandatory', 'Обовʼязкові платежі'],
@@ -53,7 +53,7 @@ describe('blockTitle in Ukrainian', () => {
     ['ZZ-custom', 'ZZ-custom'],
     [null, 'Без категорії'],
   ])('names %s as %s', (name, title) => {
-    expect(blockTitle(name, UK)).toBe(title);
+    expect(categoryTitle(name, UK)).toBe(title);
   });
 });
 
@@ -62,9 +62,9 @@ describe('a category with a Ukrainian name', () => {
   const daily = aCategory('daily', 'sheet', null, 'ЗЗ-Щодня');
 
   it('is shown by it, in place of its own title', () => {
-    expect(blockTitle('pot:ZZ-Car', translated([car]))).toBe('ЗЗ-Авто');
-    expect(blockTitle('daily', translated([daily]))).toBe('ЗЗ-Щодня');
-    expect(blockTitle('pot:ZZ-Home', translated([car]))).toBe('ZZ-Home');
+    expect(categoryTitle('pot:ZZ-Car', translated([car]))).toBe('ЗЗ-Авто');
+    expect(categoryTitle('daily', translated([daily]))).toBe('ЗЗ-Щодня');
+    expect(categoryTitle('pot:ZZ-Home', translated([car]))).toBe('ZZ-Home');
   });
 
   it('is read back from it, in any case', () => {

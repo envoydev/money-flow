@@ -115,7 +115,7 @@ describe('migration 0009 case-insensitive names', () => {
     expect(await categoryOf(moved)).toBe('ZZ-Car');
   });
 
-  it('keeps the sheet block spelling even when another spelling has more records', async () => {
+  it('keeps the sheet category spelling even when another spelling has more records', async () => {
     const typed = await nameId('categories', 'Daily');
     const sheet = await nameId('categories', 'daily');
     await addRecord(typed);
@@ -128,7 +128,7 @@ describe('migration 0009 case-insensitive names', () => {
     expect(await names('categories')).toEqual(['daily']);
   });
 
-  it('renames a lone sheet block spelling to the sheet spelling', async () => {
+  it('renames a lone sheet category spelling to the sheet spelling', async () => {
     await nameId('categories', 'Daily');
 
     await migrate(pool);

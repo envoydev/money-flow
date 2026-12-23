@@ -108,7 +108,7 @@ describe('the category and label rules', () => {
     expect((await add('categories', { name: '-' })).json().error.reason).toBe('category_reserved');
   });
 
-  it('stores a sheet block name in the sheet spelling', async () => {
+  it('stores a sheet category name in the sheet spelling', async () => {
     expect((await add('categories', { name: 'Daily' })).json()).toEqual({
       name: 'daily',
       created: true,
@@ -122,7 +122,7 @@ describe('the category and label rules', () => {
     expect(res.json().error.reason).toBe('label_reserved');
   });
 
-  it('accepts a label named like a sheet block', async () => {
+  it('accepts a label named like a sheet category', async () => {
     expect((await add('labels', { name: 'Daily' })).statusCode).toBe(201);
   });
 
@@ -274,7 +274,7 @@ describe('PATCH /api/categories', () => {
     });
   });
 
-  it('changes a sheet block that no record has stored yet', async () => {
+  it('changes a sheet category that no record has stored yet', async () => {
     const res = await change('categories', { name: 'daily', nameUk: 'ЗЗ-Щодня' });
 
     expect(res.json()).toEqual({ name: 'daily', icon: null, nameUk: 'ЗЗ-Щодня' });

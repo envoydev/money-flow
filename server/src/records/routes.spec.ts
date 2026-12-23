@@ -10,7 +10,7 @@ import { listStorages } from '../storages/repository.ts';
 import { recordsPlugin } from './routes.ts';
 
 interface Page {
-  items: { id: number; occurredOn: string | null; periodStart: string; label: string | null }[];
+  items: { id: number; occurredOn: string | null; periodStart: string; note: string | null }[];
   nextCursor: string | null;
 }
 
@@ -68,7 +68,7 @@ async function page(query = '', as: SignedIn = asAlice): Promise<Page> {
 
 describe('POST /api/records', () => {
   it('creates a record that the list returns with every contract field', async () => {
-    const res = await create({ ...valid, label: 'groceries' });
+    const res = await create({ ...valid, note: 'groceries' });
     expect(res.statusCode).toBe(201);
     const created = res.json();
     expect(created).toEqual({
@@ -79,7 +79,7 @@ describe('POST /api/records', () => {
       amountMinor: 12345,
       currency: 'UAH',
       direction: 'spend',
-      label: 'groceries',
+      note: 'groceries',
       storageId: null,
       moveId: null,
       unsettledCellId: null,
@@ -99,9 +99,9 @@ describe('POST /api/records', () => {
     expect(res.json().amountMinor).toBe(-1230);
   });
 
-  it('trims the label and stores a blank one as null', async () => {
-    expect((await create({ ...valid, label: '  rent  ' })).json().label).toBe('rent');
-    expect((await create({ ...valid, label: '   ' })).json().label).toBeNull();
+  it('trims the note and stores a blank one as null', async () => {
+    expect((await create({ ...valid, note: '  rent  ' })).json().note).toBe('rent');
+    expect((await create({ ...valid, note: '   ' })).json().note).toBeNull();
   });
 
   it.each([
@@ -113,7 +113,7 @@ describe('POST /api/records', () => {
     ['an unknown currency', { ...valid, currency: 'GBP' }],
     ['an unknown direction', { ...valid, direction: 'gift' }],
     ['an extra property', { ...valid, userId: 2 }],
-    ['a label over 200 characters', { ...valid, label: 'x'.repeat(201) }],
+    ['a note over 200 characters', { ...valid, note: 'x'.repeat(201) }],
   ])('refuses %s with 400', async (_name, payload) => {
     const res = await create(payload);
     expect(res.statusCode).toBe(400);
@@ -447,7 +447,7 @@ describe('sheet periods', () => {
     expect(res.json()).toMatchObject({ periodStart: '2026-12-16', periodEnd: '2027-01-15' });
   });
 
-  it('lists one period, and one block in it, with the period and category filters', async () => {
+  it('lists one period, and one category in it, with the period and category filters', async () => {
     await imported(alice.id, NOVEMBER, 'ZZ-daily');
     await create({ ...valid, occurredOn: '2026-12-07', category: 'ZZ-daily' });
     await create({ ...valid, occurredOn: '2026-12-08' });
@@ -466,8 +466,8 @@ describe('sheet periods', () => {
   );
 });
 
-describe('blocks and labels', () => {
-  it('creates a record with a block and labels', async () => {
+describe('categories and labels', () => {
+  it('creates a record with a category and labels', async () => {
     const res = await create({ ...valid, category: 'ZZ-daily', labels: ['ZZ-food', 'ZZ-bread'] });
 
     expect(res.statusCode).toBe(201);
@@ -487,13 +487,13 @@ describe('blocks and labels', () => {
     expect((await getOne(res.json().id)).json()).toMatchObject({ category, categoryKind });
   });
 
-  it('leaves out the mark the import put on a sheet block', async () => {
+  it('leaves out the mark the import put on a sheet category', async () => {
     const id = await imported(alice.id, NOVEMBER, 'daily', ['daily', 'ZZ-food']);
 
     expect((await getOne(id)).json()).toMatchObject({ category: 'daily', labels: ['ZZ-food'] });
   });
 
-  it('changes the block and every label of an imported record', async () => {
+  it('changes the category and every label of an imported record', async () => {
     const id = await imported(alice.id, NOVEMBER, 'ZZ-daily', ['ZZ-daily', 'ZZ-food']);
 
     const res = await patch(id, { category: 'ZZ-mandatory', labels: ['ZZ-rent'] });
@@ -822,7 +822,7 @@ async function insert(
     amount?: number;
     currency?: string;
     direction?: string;
-    label?: string | null;
+    note?: string | null;
     counted?: boolean;
   },
 ): Promise<number> {
@@ -836,7 +836,7 @@ async function insert(
       row.amount ?? 100,
       row.currency ?? 'UAH',
       row.direction ?? 'spend',
-      row.label ?? null,
+      row.note ?? null,
       row.counted ?? true,
     ],
   );
@@ -852,10 +852,10 @@ async function idsOf(query: string, as: SignedIn = asAlice): Promise<number[]> {
 
 describe('searching and filtering the list', () => {
   it('finds a text in the note and in a label, in any case, and only for the own user', async () => {
-    const note = await idOf({ label: 'Morning Coffee' });
+    const note = await idOf({ note: 'Morning Coffee' });
     const label = await idOf({ labels: ['Coffee beans'] });
-    await idOf({ label: 'Tea' });
-    await insert(bob.id, { label: 'coffee of bob' });
+    await idOf({ note: 'Tea' });
+    await insert(bob.id, { note: 'coffee of bob' });
 
     expect((await idsOf('?q=coffee')).sort()).toEqual([note, label].sort());
     expect(await idsOf('?q=coffee', await signIn(app, bob))).toHaveLength(1);
@@ -864,7 +864,7 @@ describe('searching and filtering the list', () => {
   it('also finds the categories whose shown name holds the text, one or several', async () => {
     const daily = await idOf({ category: 'daily' });
     const cafe = await idOf({ category: 'pot:Cafe' });
-    const note = await idOf({ label: 'every day' });
+    const note = await idOf({ note: 'every day' });
 
     expect((await idsOf('?q=every&qc=daily')).sort()).toEqual([daily, note].sort());
     expect((await idsOf('?q=every&qc=daily&qc=pot%3ACafe')).sort()).toEqual(
@@ -885,11 +885,11 @@ describe('searching and filtering the list', () => {
   });
 
   it('reads the search signs of SQL as plain text', async () => {
-    const percent = await idOf({ label: '100% cotton' });
-    await idOf({ label: '1000 cotton' });
-    const underscore = await idOf({ label: 'a_b' });
-    await idOf({ label: 'axb' });
-    const slash = await idOf({ label: 'c\\d' });
+    const percent = await idOf({ note: '100% cotton' });
+    await idOf({ note: '1000 cotton' });
+    const underscore = await idOf({ note: 'a_b' });
+    await idOf({ note: 'axb' });
+    const slash = await idOf({ note: 'c\\d' });
 
     expect(await idsOf('?q=100%25')).toEqual([percent]);
     expect(await idsOf('?q=a_b')).toEqual([underscore]);
@@ -1204,13 +1204,13 @@ describe('correcting a saved record', () => {
   it('changes the amount, the day, the note and the account, and the balances follow', async () => {
     const bank = await storageOf(alice.id, 'Bank');
     const cash = await storageOf(alice.id, 'Cash');
-    const id = await idOf({ storageId: bank, amountMinor: 500, label: 'old' });
+    const id = await idOf({ storageId: bank, amountMinor: 500, note: 'old' });
 
     const res = await patch(id, {
       ...same,
       amountMinor: 700,
       occurredOn: '2026-04-20',
-      label: ' new ',
+      note: ' new ',
       storageId: cash,
     });
 
@@ -1220,7 +1220,7 @@ describe('correcting a saved record', () => {
       occurredOn: '2026-04-20',
       periodStart: '2026-04-16',
       periodEnd: '2026-05-15',
-      label: 'new',
+      note: 'new',
       storageId: cash,
       direction: 'spend',
     });
@@ -1230,15 +1230,15 @@ describe('correcting a saved record', () => {
 
   it('clears the note and the account with null, and keeps what it does not name', async () => {
     const bank = await storageOf(alice.id, 'Bank');
-    const id = await idOf({ storageId: bank, label: 'old' });
+    const id = await idOf({ storageId: bank, note: 'old' });
 
     expect((await patch(id, { ...same, amountMinor: 1 })).json()).toMatchObject({
-      label: 'old',
+      note: 'old',
       storageId: bank,
       occurredOn: '2026-03-14',
     });
-    expect((await patch(id, { ...same, label: null, storageId: null })).json()).toMatchObject({
-      label: null,
+    expect((await patch(id, { ...same, note: null, storageId: null })).json()).toMatchObject({
+      note: null,
       storageId: null,
       amountMinor: 1,
     });

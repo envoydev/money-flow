@@ -31,7 +31,7 @@ import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
-import { blockTitle } from '../../core/category-name/category-text';
+import { categoryTitle } from '../../core/category-name/category-text';
 import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
@@ -295,7 +295,7 @@ export class SavingsPage {
       key: lineKey(line),
       trackId,
       category: line.category,
-      title: blockTitle(line.category, this.#nameTexts()),
+      title: categoryTitle(line.category, this.#nameTexts()),
       currency,
       savedText: showMoney && saved !== null ? this.#money(saved, currency) : null,
       depositsText: showMoney ? this.#money(Math.abs(line.depositsMinor), currency) : null,

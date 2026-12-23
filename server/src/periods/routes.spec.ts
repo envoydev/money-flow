@@ -46,7 +46,7 @@ interface Row {
   readonly amount: number;
   readonly currency?: string;
   readonly direction: string;
-  readonly block?: string;
+  readonly category?: string;
   readonly tags?: readonly string[];
   readonly imported?: boolean;
   readonly counted?: boolean;
@@ -78,7 +78,8 @@ async function sourceCell(): Promise<number> {
 }
 
 async function record(userId: number, row: Row): Promise<number> {
-  const categoryId = row.block === undefined ? null : await nameId('categories', userId, row.block);
+  const categoryId =
+    row.category === undefined ? null : await nameId('categories', userId, row.category);
   const cellId = row.imported ? await sourceCell() : null;
   const { rows } = await pool.query<{ id: number }>(
     `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, category_id, counted)
@@ -123,23 +124,29 @@ async function balance(
 
 async function fixture(): Promise<void> {
   const day = '2026-11-20';
-  await record(alice.id, { day, ...NOVEMBER, amount: 5000, direction: 'income', block: 'income' });
+  await record(alice.id, {
+    day,
+    ...NOVEMBER,
+    amount: 5000,
+    direction: 'income',
+    category: 'income',
+  });
   await record(alice.id, {
     day,
     ...NOVEMBER,
     amount: 300,
     direction: 'spend',
-    block: 'daily',
+    category: 'daily',
     tags: ['daily', 'ZZ-food'],
   });
-  await record(alice.id, { day, ...NOVEMBER, amount: 200, direction: 'spend', block: 'daily' });
-  await record(alice.id, { day, ...NOVEMBER, amount: 90, direction: 'transfer', block: 'pot' });
+  await record(alice.id, { day, ...NOVEMBER, amount: 200, direction: 'spend', category: 'daily' });
+  await record(alice.id, { day, ...NOVEMBER, amount: 90, direction: 'transfer', category: 'pot' });
   await record(alice.id, {
     day,
     ...NOVEMBER,
     amount: 100,
     direction: 'transfer',
-    block: 'pot:ZZ-a',
+    category: 'pot:ZZ-a',
   });
   await record(alice.id, {
     day,
@@ -147,9 +154,15 @@ async function fixture(): Promise<void> {
     amount: 50,
     currency: 'USD',
     direction: 'transfer',
-    block: 'savings:ZZ-USD',
+    category: 'savings:ZZ-USD',
   });
-  await record(alice.id, { day, ...NOVEMBER, amount: 70, direction: 'spend', block: 'ZZ-custom' });
+  await record(alice.id, {
+    day,
+    ...NOVEMBER,
+    amount: 70,
+    direction: 'spend',
+    category: 'ZZ-custom',
+  });
   await record(alice.id, { day: null, ...NOVEMBER, amount: 40, direction: 'planned' });
   await balance(alice.id, NOVEMBER, 'pot', 'ZZ-a', 1000);
   await balance(alice.id, NOVEMBER, 'on_hand', 'ZZ-cash', 2000);
@@ -157,7 +170,7 @@ async function fixture(): Promise<void> {
   const september = { day: '2026-09-20', start: '2026-09-16', amount: 10, direction: 'spend' };
   await record(alice.id, { ...september, end: '2026-10-15' });
   await record(alice.id, { ...september, end: '2026-10-20' });
-  await record(bob.id, { day, ...NOVEMBER, amount: 999, direction: 'spend', block: 'ZZ-bob' });
+  await record(bob.id, { day, ...NOVEMBER, amount: 999, direction: 'spend', category: 'ZZ-bob' });
   await balance(bob.id, NOVEMBER, 'on_hand', 'ZZ-bob', 999);
 }
 
@@ -208,11 +221,11 @@ describe('GET /api/periods', () => {
   });
 });
 
-describe('GET /api/periods/:start/blocks', () => {
-  it('sums every direction per block, in the sheet order, with no block last', async () => {
+describe('GET /api/periods/:start/categories', () => {
+  it('sums every direction per category, in the sheet order, with no category last', async () => {
     await fixture();
 
-    const res = await get('/api/periods/2026-11-16/blocks');
+    const res = await get('/api/periods/2026-11-16/categories');
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
@@ -259,46 +272,46 @@ describe('GET /api/periods/:start/blocks', () => {
   it.each(['income', 'spend', 'transfer', 'carry_over', 'planned'])(
     'leaves an uncounted %s out of its sum and keeps it in the record count',
     async (direction) => {
-      const row = { day: '2026-11-20', ...NOVEMBER, direction, block: 'savings:ZZ-USD' };
+      const row = { day: '2026-11-20', ...NOVEMBER, direction, category: 'savings:ZZ-USD' };
       await record(alice.id, { ...row, amount: -50000 });
       await record(alice.id, { ...row, amount: 50000, counted: false });
 
-      const [block] = (await get('/api/periods/2026-11-16/blocks')).json();
+      const [category] = (await get('/api/periods/2026-11-16/categories')).json();
 
       const key = direction === 'carry_over' ? 'carryOver' : direction;
-      expect(block).toMatchObject({
+      expect(category).toMatchObject({
         records: 2,
         totals: [{ currency: 'UAH', ...zero, [key]: -50000 }],
       });
     },
   );
 
-  it('lists a block with only uncounted records, with zeros', async () => {
-    const row = { day: '2026-11-20', ...NOVEMBER, direction: 'spend', block: 'daily' };
+  it('lists a category with only uncounted records, with zeros', async () => {
+    const row = { day: '2026-11-20', ...NOVEMBER, direction: 'spend', category: 'daily' };
     await record(alice.id, { ...row, amount: 500, counted: false });
 
-    expect((await get('/api/periods/2026-11-16/blocks')).json()).toEqual([
+    expect((await get('/api/periods/2026-11-16/categories')).json()).toEqual([
       { name: 'daily', kind: 'sheet', records: 1, totals: [{ currency: 'UAH', ...zero }] },
     ]);
   });
 
-  it('answers an unknown period with no blocks and a malformed one with 400', async () => {
+  it('answers an unknown period with no categories and a malformed one with 400', async () => {
     await fixture();
 
-    expect((await get('/api/periods/2020-01-16/blocks')).json()).toEqual([]);
-    expect((await get('/api/periods/2026-13-01/blocks')).statusCode).toBe(400);
+    expect((await get('/api/periods/2020-01-16/categories')).json()).toEqual([]);
+    expect((await get('/api/periods/2026-13-01/categories')).statusCode).toBe(400);
   });
 });
 
 describe('GET /api/periods/:start/balances', () => {
-  it('returns the period balances ordered by kind then label', async () => {
+  it('returns the period balances ordered by kind then name', async () => {
     await fixture();
 
     const res = await get('/api/periods/2026-11-16/balances');
 
     expect(res.json()).toEqual([
-      { kind: 'on_hand', label: 'ZZ-cash', amountMinor: 2000, currency: 'UAH' },
-      { kind: 'pot', label: 'ZZ-a', amountMinor: 1000, currency: 'UAH' },
+      { kind: 'on_hand', name: 'ZZ-cash', amountMinor: 2000, currency: 'UAH' },
+      { kind: 'pot', name: 'ZZ-a', amountMinor: 1000, currency: 'UAH' },
     ]);
   });
 });
@@ -344,7 +357,7 @@ describe('GET /api/names labels', () => {
       ...NOVEMBER,
       amount: 1,
       direction: 'spend',
-      block: 'ZZ-Car',
+      category: 'ZZ-Car',
       tags: ['ZZ-Car'],
     });
 
@@ -357,7 +370,7 @@ describe('GET /api/names labels', () => {
       ...NOVEMBER,
       amount: 1,
       direction: 'spend',
-      block: 'ZZ-Car',
+      category: 'ZZ-Car',
       tags: ['ZZ-Car'],
     });
     await record(alice.id, {
@@ -365,7 +378,7 @@ describe('GET /api/names labels', () => {
       ...NOVEMBER,
       amount: 1,
       direction: 'spend',
-      block: 'daily',
+      category: 'daily',
       tags: ['ZZ-Car'],
     });
 
@@ -378,7 +391,7 @@ describe('GET /api/names labels', () => {
       ...NOVEMBER,
       amount: 1,
       direction: 'spend',
-      block: 'daily',
+      category: 'daily',
       tags: ['daily', 'subscriptions', 'pot'],
     });
 
@@ -387,8 +400,8 @@ describe('GET /api/names labels', () => {
     ]);
   });
 
-  it('lists one sheet block for a category kept in its sheet spelling', async () => {
-    await record(alice.id, { day, ...NOVEMBER, amount: 1, direction: 'spend', block: 'Daily' });
+  it('lists one sheet category for a category kept in its sheet spelling', async () => {
+    await record(alice.id, { day, ...NOVEMBER, amount: 1, direction: 'spend', category: 'Daily' });
 
     const { categories } = (await get('/api/names')).json<{ categories: { name: string }[] }>();
     expect(categories.filter(({ name }) => name.toLowerCase() === 'daily')).toEqual([

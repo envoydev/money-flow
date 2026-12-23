@@ -49,7 +49,7 @@ describe('RecordList', () => {
 
     await render([
       aRecord({ id: 1, category: 'ZZ-Car', labels: ['ZZ-fuel', 'ZZ-new'] }),
-      aRecord({ id: 2, category: 'ZZ-Car', label: 'ZZ-note' }),
+      aRecord({ id: 2, category: 'ZZ-Car', note: 'ZZ-note' }),
     ]);
 
     expect([...root().querySelectorAll('.title')].map((t) => t.textContent.trim())).toEqual([
@@ -110,14 +110,14 @@ describe('RecordList', () => {
   });
 
   it('titles a row by its note, with the category under it', async () => {
-    await render([aRecord({ id: 1, label: 'ZZ-note', category: 'daily' })]);
+    await render([aRecord({ id: 1, note: 'ZZ-note', category: 'daily' })]);
 
     expect(root().querySelector('.title')?.textContent.trim()).toBe('ZZ-note');
     expect(root().querySelector('.category')?.textContent.trim()).toBe('Everyday');
   });
 
   it('titles a row with no note by its category', async () => {
-    await render([aRecord({ id: 1, label: null, category: 'daily' })]);
+    await render([aRecord({ id: 1, note: null, category: 'daily' })]);
 
     expect(root().querySelector('.title')?.textContent.trim()).toBe('Everyday');
     expect(root().querySelector('.category')).toBeNull();
@@ -203,7 +203,7 @@ describe('RecordList', () => {
   });
 
   it('shows the category icon of each row and the plain name of its category', async () => {
-    await render([aRecord({ id: 1, label: 'ZZ-note', category: 'pot:Cafe' })]);
+    await render([aRecord({ id: 1, note: 'ZZ-note', category: 'pot:Cafe' })]);
 
     expect(root().querySelector('.icon-circle app-icon')).not.toBeNull();
     expect(root().querySelector('.category')?.textContent.trim()).toBe('Cafe');

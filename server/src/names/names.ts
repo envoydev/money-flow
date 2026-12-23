@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { KIND_PREFIXES, SHEET_BLOCKS } from '../periods/blocks.ts';
+import { KIND_PREFIXES, SHEET_CATEGORIES } from '../periods/category-kinds.ts';
 
 /** Names are one per user whatever their case; every lookup goes through this fold. */
 export function foldName(name: string): string {
@@ -7,7 +7,7 @@ export function foldName(name: string): string {
 }
 
 const SHEET_SPELLING: ReadonlyMap<string, string> = new Map(
-  SHEET_BLOCKS.map((name) => [foldName(name), name]),
+  SHEET_CATEGORIES.map((name) => [foldName(name), name]),
 );
 
 /** A name that says its kind keeps the spelling that `category_kind` reads; any other name stays as it is. */
@@ -131,7 +131,7 @@ export async function changeCategory(
   name: string,
   change: CategoryChange,
 ): Promise<ChangedCategory | undefined> {
-  // The list of names offers every sheet block, also one that is not stored yet.
+  // The list of names offers every sheet category, also one that is not stored yet.
   if (SHEET_SPELLING.has(foldName(name))) await addCategory(pool, userId, name);
   const { rows } = await pool.query<ChangedCategory>(
     `UPDATE categories

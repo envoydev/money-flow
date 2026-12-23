@@ -19,7 +19,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subject, debounceTime } from 'rxjs';
 import { NamesApi } from '../../core/api/names-api';
-import { NO_BLOCK, RecordsQuery, type SumsFilter } from '../../core/api/records-query';
+import { NO_NAME, RecordsQuery, type SumsFilter } from '../../core/api/records-query';
 import { injectMoneyNames } from '../../core/api/reference-api';
 import { AddOpener, type AddRequest, type PageAddRequest } from '../../core/add-opener';
 import { CORE_MESSAGES } from '../../core/core.messages';
@@ -35,7 +35,7 @@ import { filtersIcon, searchIcon } from '../../core/icon/icons';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { MONTH_PATTERN, isDay } from '../../core/dates';
-import { blockTitle, categoryText, ownTitle } from '../../core/category-name/category-text';
+import { categoryTitle, categoryText, ownTitle } from '../../core/category-name/category-text';
 import { labelOptions, labelText, labelTitle } from '../../core/category-name/label-text';
 import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
@@ -120,8 +120,7 @@ function withChosen(
 /** Add from a filtered list starts with the category the list shows. */
 function addRequestFor(category: string): AddRequest {
   if (category === 'income') return { tab: 'income' };
-  if (category === '' || category === NO_BLOCK || category === 'carry_over')
-    return { tab: 'spend' };
+  if (category === '' || category === NO_NAME || category === 'carry_over') return { tab: 'spend' };
   return { tab: 'spend', fromList: category };
 }
 
@@ -200,8 +199,8 @@ export class TransactionsPage {
       return (this.#lastNames()?.categories ?? [])
         .map(({ name }) => name)
         .filter((name) =>
-          [blockTitle(name, this.#nameTexts()), ownTitle(name, this.#nameTexts())].some((title) =>
-            title.toLowerCase().includes(text),
+          [categoryTitle(name, this.#nameTexts()), ownTitle(name, this.#nameTexts())].some(
+            (title) => title.toLowerCase().includes(text),
           ),
         );
     },
@@ -243,7 +242,7 @@ export class TransactionsPage {
         value: name,
         title: categoryText(name, categories, this.#nameTexts()),
       })),
-      { value: NO_BLOCK, title: blockTitle(null, this.#nameTexts()) },
+      { value: NO_NAME, title: categoryTitle(null, this.#nameTexts()) },
     ];
   });
   protected readonly icons = computed(() => pickedIcons(this.#lastNames()));

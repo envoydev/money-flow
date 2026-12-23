@@ -43,7 +43,7 @@ describe('parseName', () => {
     expect(refusalOf(() => parseName(name, 'label')).reason).toBe('label_reserved');
   });
 
-  it('keeps a label named like a sheet block', () => {
+  it('keeps a label named like a sheet category', () => {
     expect(parseName('subscriptions', 'label')).toBe('subscriptions');
   });
 });

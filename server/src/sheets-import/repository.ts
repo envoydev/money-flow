@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { rollback } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
-import { SHEET_BLOCKS } from '../periods/blocks.ts';
+import { SHEET_CATEGORIES } from '../periods/category-kinds.ts';
 import { reperiodAppRecords } from '../periods/repository.ts';
 import { placeCells, type StoredCell } from './cells.ts';
 import { type Double, findBankDoubles, findDoubles } from './doubles.ts';
@@ -115,22 +115,22 @@ function periodsByFile(records: readonly ExtractedRecord[]): Map<string, Period>
 }
 
 /** A tag has one spelling, so an older import's `personal` would also name the label `Personal`. */
-async function respellBlockMarks(
+async function respellCategoryMarks(
   client: pg.PoolClient,
   userId: number,
   records: readonly ExtractedRecord[],
 ): Promise<void> {
-  const blocks: ReadonlySet<string> = new Set(SHEET_BLOCKS);
+  const sheetNames: ReadonlySet<string> = new Set(SHEET_CATEGORIES);
   const labels = new Map(
     records
       .flatMap((r) => r.tags)
-      .filter((tag) => !blocks.has(tag))
+      .filter((tag) => !sheetNames.has(tag))
       .map((tag) => [foldName(tag), tag]),
   );
   await client.query(
     `UPDATE tags AS t SET name = n.name FROM unnest($2::text[]) AS n (name)
       WHERE t.user_id = $1 AND t.name = ANY($3::text[]) AND lower(t.name) = lower(n.name)`,
-    [userId, [...labels.values()], SHEET_BLOCKS],
+    [userId, [...labels.values()], SHEET_CATEGORIES],
   );
 }
 
@@ -388,12 +388,12 @@ export async function loadExtraction(
     [userId],
   );
 
-  const { rows: blockMarks } = await client.query<{ id: number }>(
+  const { rows: categoryMarks } = await client.query<{ id: number }>(
     `SELECT DISTINCT t.id FROM tags AS t
        JOIN record_tags AS rt ON rt.user_id = t.user_id AND rt.tag_id = t.id
        JOIN records AS r ON r.id = rt.record_id AND r.source_cell_id IS NOT NULL
       WHERE t.user_id = $1 AND t.name = ANY($2::text[])`,
-    [userId, SHEET_BLOCKS],
+    [userId, SHEET_CATEGORIES],
   );
 
   const last = await readLastImport(client, userId);
@@ -459,7 +459,7 @@ export async function loadExtraction(
     userId,
     extraction.records.map((r) => r.category),
   );
-  await respellBlockMarks(client, userId, extraction.records);
+  await respellCategoryMarks(client, userId, extraction.records);
   const tagIds = await ensureTags(
     client,
     userId,
@@ -510,7 +510,7 @@ export async function loadExtraction(
     `DELETE FROM tags AS t
       WHERE t.user_id = $1 AND t.id = ANY($2::bigint[]) AND t.name = ANY($3::text[])
         AND NOT EXISTS (SELECT 1 FROM record_tags AS rt WHERE rt.tag_id = t.id)`,
-    [userId, blockMarks.map((mark) => mark.id), SHEET_BLOCKS],
+    [userId, categoryMarks.map((mark) => mark.id), SHEET_CATEGORIES],
   );
   const paidAgain = atTargets(paid, placed.targets);
   const paidBillsKept = await keepPayments(client, userId, paidAgain, recordIdOf);

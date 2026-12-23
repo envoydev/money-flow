@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { AppError } from '../http/errors.ts';
 import { ensureCategories, findCategory, foldName } from '../names/names.ts';
-import { type CategoryKind, compareBlocks } from '../periods/blocks.ts';
+import { type CategoryKind, compareCategories } from '../periods/category-kinds.ts';
 
 type Db = pg.Pool | pg.PoolClient;
 
@@ -135,7 +135,7 @@ async function budgetLines(
   return rows
     .toSorted(
       (a, b) =>
-        compareBlocks(
+        compareCategories(
           { name: a.category, kind: a.kind ?? 'none' },
           { name: b.category, kind: b.kind ?? 'none' },
         ) || a.currency.localeCompare(b.currency),

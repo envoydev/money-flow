@@ -24,7 +24,7 @@ interface BillRow extends RecordRow {
   paid_on: string | null;
 }
 
-const BILL_BLOCKS = ['mandatory', 'planned', 'subscriptions'] as const;
+const BILL_CATEGORIES = ['mandatory', 'planned', 'subscriptions'] as const;
 const MAX_BILLS = 500;
 
 function statusOf(row: BillRow, today: string): BillStatus {
@@ -51,7 +51,7 @@ export async function listBills(
              OR ${CATEGORY_NAME} = ANY($3::text[]))
       ORDER BY coalesce(occurred_on, period_end), id
       LIMIT ${MAX_BILLS}`,
-    [userId, period, BILL_BLOCKS],
+    [userId, period, BILL_CATEGORIES],
   );
   return rows.map((row) => toBill(row, today));
 }

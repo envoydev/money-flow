@@ -11,7 +11,7 @@ import {
 } from '../http/validation.ts';
 import { addCategory } from '../names/names.ts';
 import { MAX_NAME, parseName, parseNameUk } from '../names/parse-name.ts';
-import { KIND_PREFIXES } from '../periods/blocks.ts';
+import { KIND_PREFIXES } from '../periods/category-kinds.ts';
 import { type GoalKey, listSavings, removeGoal, setGoal } from './repository.ts';
 
 export interface SavingsPluginOptions {

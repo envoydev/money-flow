@@ -18,7 +18,7 @@ describe('RecordsQuery', () => {
 
   afterEach(() => httpMock.verify());
 
-  it('lists one block of one period, 50 at a time', async () => {
+  it('lists one category of one period, 50 at a time', async () => {
     const result = api.listRecords({ period: '2026-11-16', category: 'income' });
 
     const req = httpMock.expectOne(

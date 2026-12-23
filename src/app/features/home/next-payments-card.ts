@@ -61,7 +61,7 @@ export class NextPaymentsCard {
       .slice(0, ROWS)
       .map((bill) => ({
         id: bill.id,
-        title: bill.label,
+        title: bill.note,
         category: bill.category,
         icon: categoryIcon(bill.category, bill.categoryKind, this.icons().get(bill.category ?? '')),
         day: bill.occurredOn === null ? '' : shortDay(bill.occurredOn, this.#core()),

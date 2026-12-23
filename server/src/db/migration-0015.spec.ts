@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestPool, resetDatabase } from '../../test/db.ts';
-import { SHEET_BLOCKS } from '../periods/blocks.ts';
+import { SHEET_CATEGORIES } from '../periods/category-kinds.ts';
 import { down, migrate } from './migrate.ts';
 
 const pool = createTestPool();
@@ -62,12 +62,12 @@ describe('migration 0015 category kind', () => {
     expect(await kinds()).toEqual(KINDS);
   });
 
-  it('knows every sheet block of the server', async () => {
+  it('knows every sheet category of the server', async () => {
     await migrate(pool, { upTo: 15 });
 
-    await addCategories(SHEET_BLOCKS);
+    await addCategories(SHEET_CATEGORIES);
 
-    expect(Object.values(await kinds())).toEqual(SHEET_BLOCKS.map(() => 'sheet'));
+    expect(Object.values(await kinds())).toEqual(SHEET_CATEGORIES.map(() => 'sheet'));
   });
 
   it('follows a new name and refuses a kind of its own', async () => {

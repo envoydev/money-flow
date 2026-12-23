@@ -31,7 +31,7 @@ import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
-import { blockTitle } from '../../core/category-name/category-text';
+import { categoryTitle } from '../../core/category-name/category-text';
 import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { resetOnPeriod } from '../../core/period/reset-on-period';
@@ -167,7 +167,7 @@ export class BillsPage {
       .filter((bill) => tab === 'all' || bill.status === tab)
       .map((bill) => ({
         bill,
-        name: bill.label ?? blockTitle(bill.category, this.#nameTexts()),
+        name: bill.note ?? categoryTitle(bill.category, this.#nameTexts()),
         when: bill.occurredOn === null ? m.noDay : formatDay(bill.occurredOn, this.#core()),
         amount: this.#money(Math.abs(bill.amountMinor), bill.currency),
         statusText: statusText[bill.status],
@@ -294,7 +294,7 @@ export class BillsPage {
       this.paying.set(null);
       this.notice.set({
         id: bill.id,
-        name: bill.label ?? blockTitle(bill.category, this.#nameTexts()),
+        name: bill.note ?? categoryTitle(bill.category, this.#nameTexts()),
       });
       this.#focusRow(bill.id, '.undo');
     } catch (error) {

@@ -17,14 +17,14 @@ import { MatInputModule } from '@angular/material/input';
 import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
 import type { Category } from '../../core/api/api-types';
 import { NamesApi, type CreatedName } from '../../core/api/names-api';
-import { NO_BLOCK } from '../../core/api/records-query';
+import { NO_NAME } from '../../core/api/records-query';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { type AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import {
   MAX_NAME,
-  blockTitle,
+  categoryTitle,
   categoryFromText,
   isSharedTitle,
   isTitledPot,
@@ -76,7 +76,7 @@ export class NameForm {
       if (name === '') return { kind: 'blank', message: m.nameBlank };
       if (name.length > MAX_NAME) return { kind: 'long', message: m.nameTooLong(MAX_NAME) };
       if (this.#isShared(name)) return { kind: 'shared', message: m.nameShared };
-      return this.kind() === 'category' && name === NO_BLOCK
+      return this.kind() === 'category' && name === NO_NAME
         ? { kind: 'reserved', message: m.categoryReserved }
         : undefined;
     });
@@ -124,7 +124,7 @@ export class NameForm {
             : this.#api.createLabel(name, nameUk));
           const shown =
             this.kind() === 'category'
-              ? blockTitle(created.name, this.#nameTexts())
+              ? categoryTitle(created.name, this.#nameTexts())
               : labelTitle(created.name, this.#nameTexts());
           const there = this.m().alreadyThere(shown);
           const existing = nameUk === undefined ? there : `${there} ${this.m().nameUkKept}`;

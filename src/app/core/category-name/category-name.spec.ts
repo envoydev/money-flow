@@ -38,7 +38,7 @@ describe('CategoryName', () => {
     expect(host.querySelector('.name')?.textContent?.trim()).toBe('Cafe');
   });
 
-  it('shows a sheet block by its new name', async () => {
+  it('shows a sheet category by its new name', async () => {
     const host = await render('daily');
 
     expect(host.querySelector('.name')?.textContent?.trim()).toBe('Everyday');

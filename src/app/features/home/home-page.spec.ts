@@ -7,7 +7,13 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aBlock, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
+import {
+  CURRENCIES,
+  aPeriodCategory,
+  aPeriod,
+  aRecord,
+  aStorage,
+} from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import type { Bill } from '../../core/api/bills-api';
 import type { Budget } from '../../core/api/budget-api';
@@ -63,19 +69,19 @@ const HISTORY = {
 };
 
 const spend = (name: string, minor: number) =>
-  aBlock({
+  aPeriodCategory({
     name,
     totals: [{ currency: 'UAH', income: 0, spend: minor, transfer: 0, carryOver: 0, planned: 0 }],
   });
 
-const BLOCKS = [
+const CATEGORIES = [
   spend('mandatory', 1200000),
   spend('ZZ-Gifts', 181800),
   spend('ZZ-Health', 173600),
   spend('daily', 118300),
   spend('subscriptions', 29800),
   spend('ZZ-Cafe', 24800),
-  aBlock({ name: 'income', totals: [] }),
+  aPeriodCategory({ name: 'income', totals: [] }),
 ];
 
 const BUDGET: Budget = {
@@ -136,14 +142,14 @@ const BUDGET: Budget = {
 
 const bill = (
   id: number,
-  label: string,
+  note: string,
   day: string,
   minor: number,
   status: Bill['status'],
 ): Bill => ({
   ...aRecord({
     id,
-    label,
+    note,
     occurredOn: day,
     amountMinor: minor,
     currency: 'UAH',
@@ -169,7 +175,7 @@ const RECENT = {
   items: [
     aRecord({
       id: 11,
-      label: 'ZZ-Household',
+      note: 'ZZ-Household',
       category: 'daily',
       currency: 'UAH',
       amountMinor: 60000,
@@ -177,7 +183,7 @@ const RECENT = {
     }),
     aRecord({
       id: 12,
-      label: 'ZZ-Salary',
+      note: 'ZZ-Salary',
       category: 'income',
       direction: 'income',
       currency: 'UAH',
@@ -228,7 +234,7 @@ function filled(overrides: Answers = {}): Answers {
     '/api/currencies': { items: CURRENCIES },
     '/api/records/summary': SUMMARY,
     '/api/totals/periods': HISTORY,
-    [`/api/periods/${START}/blocks`]: BLOCKS,
+    [`/api/periods/${START}/categories`]: CATEGORIES,
     [`/api/periods/${START}/balances`]: [],
     '/api/budget': BUDGET,
     '/api/storages': STORAGES,
@@ -392,7 +398,7 @@ describe('HomePage', () => {
     await harness.navigateByUrl('/?period=2026-11-16', HomePage);
     await pump(
       filled({
-        '/api/periods/2026-11-16/blocks': BLOCKS,
+        '/api/periods/2026-11-16/categories': CATEGORIES,
         '/api/periods/2026-11-16/balances': [],
       }),
     );
@@ -428,7 +434,7 @@ describe('HomePage', () => {
     await open(
       filled({
         '/api/records/summary': { count: 0, totals: [] },
-        [`/api/periods/${START}/blocks`]: [],
+        [`/api/periods/${START}/categories`]: [],
         '/api/budget': { ...BUDGET, lines: [] },
         '/api/storages': { items: [] },
         '/api/bills': { items: [] },
@@ -476,7 +482,7 @@ describe('HomePage', () => {
       filled({
         '/api/storages': { items: [] },
         [`/api/periods/${START}/balances`]: [
-          { kind: 'on_hand', label: 'ZZ-cash', amountMinor: 100000, currency: 'UAH' },
+          { kind: 'on_hand', name: 'ZZ-cash', amountMinor: 100000, currency: 'UAH' },
         ],
       }),
     );
@@ -540,7 +546,7 @@ describe('HomePage', () => {
   it('gives every list its own empty sentence', async () => {
     await open(
       filled({
-        [`/api/periods/${START}/blocks`]: [],
+        [`/api/periods/${START}/categories`]: [],
         '/api/budget': { ...BUDGET, lines: [] },
         '/api/storages': { items: [] },
         '/api/bills': { items: [] },
@@ -740,11 +746,11 @@ describe('HomePage', () => {
   });
 
   it('shows the spending of another currency when the main one has none', async () => {
-    const block = aBlock({
+    const category = aPeriodCategory({
       name: 'ZZ-Cafe',
       totals: [{ currency: 'USD', income: 0, spend: 2500, transfer: 0, carryOver: 0, planned: 0 }],
     });
-    await open(filled({ [`/api/periods/${START}/blocks`]: [block] }));
+    await open(filled({ [`/api/periods/${START}/categories`]: [category] }));
 
     expect(cardText('Spending by category')).toContain('25.00 USD');
     expect(cardText('Spending by category')).not.toContain('Nothing was spent');

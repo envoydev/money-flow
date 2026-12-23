@@ -5,8 +5,8 @@ import { RecordPage } from './api-types';
 
 export const RECORDS_URL = '/api/records';
 export const PAGE_SIZE = 50;
-/** The records filter's word for records with no block. */
-export const NO_BLOCK = '-';
+/** The records filter's word for records with no category. */
+export const NO_NAME = '-';
 
 type YesNo = 'yes' | 'no';
 

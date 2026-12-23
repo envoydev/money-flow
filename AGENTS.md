@@ -67,6 +67,7 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - A schema change is a new numbered migration with a down file; never edit an applied one.
 - Whether a category is a saving or a set-aside list comes from `categories.kind`, which PostgreSQL computes from the name, never from the name itself; the sheet categories stay keyed by their names.
 - A refusal carries a stable `reason` (and number-only `params`) beside `code` and `message` (`server/src/http/errors.ts:Reason`); the web shows its own text for each reason, so never show the server's `message`.
+- On a record the API's `note` is the column `records.label`; `label` and `labels` in the API always mean a label.
 - A category and a label keep one stored name, which records, filters and requests use; `name_uk` is shown, searched and read back from a typed text, never stored in a record or sent as a filter. The web shows and reads names through `src/app/core/category-name/` with `inject(ShownNames).texts`, never the stored name straight in a template.
 - Money is an integer count of minor units (`amount_minor`, BIGINT); parse and format it with string math, never floats.
 - XSRF uses Angular's default names, the `XSRF-TOKEN` cookie and the `X-XSRF-TOKEN` header; leave HttpClient's XSRF defaults on.

@@ -85,7 +85,7 @@ describe('App', () => {
         for (const req of open) {
           const body =
             bodies[req.request.url] ??
-            (/\/(blocks|balances)$/.test(req.request.url) ? [] : undefined);
+            (/\/(categories|balances)$/.test(req.request.url) ? [] : undefined);
           if (body === undefined) throw new Error(`unexpected request ${req.request.url}`);
           req.flush(body);
         }

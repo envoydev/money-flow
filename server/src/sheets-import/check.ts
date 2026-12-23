@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { foldName } from '../names/names.ts';
-import { type CategoryKind, SHEET_BLOCKS } from '../periods/blocks.ts';
+import { type CategoryKind, SHEET_CATEGORIES } from '../periods/category-kinds.ts';
 import type { ExtractedRecord, Extraction } from './extraction.ts';
 import { countedInSheet, minorUnits } from './repository.ts';
 
@@ -18,7 +18,7 @@ export interface ImportedRecord {
   readonly categoryKind: CategoryKind | null;
   readonly tags: readonly string[];
   readonly counted: boolean;
-  /** The user set this record's block, labels and counted mark in the app, so those may differ from the sheet. */
+  /** The user set this record's category, labels and counted mark in the app, so those may differ from the sheet. */
   readonly classifiedByYou?: boolean;
   /** Marked as paid in the app: a spend here, still planned in its sheet. */
   readonly paidByYou?: boolean;
@@ -275,9 +275,9 @@ function byTag(records: readonly ImportedRecord[]): Grouped[] {
   );
 }
 
-/** The kind the sheet marks a record with; a sheet block's tags hold the user's own labels too. */
+/** The kind the sheet marks a record with; a sheet category's tags hold the user's own labels too. */
 function markedKind({ category, tags }: ExtractedRecord): CategoryKind | null {
-  if (SHEET_BLOCKS.some((name) => name === category)) return null;
+  if (SHEET_CATEGORIES.some((name) => name === category)) return null;
   if (tags.includes('savings')) return 'savings';
   return tags.includes('pot') ? 'pot' : null;
 }
@@ -321,7 +321,7 @@ export function compareImport(
 ): CheckReport {
   const expected = expectedOf(extraction, exponents);
   const sheetRecords = new Map(expected.records.map((r) => [r.extractId, r]));
-  // A classified record is compared, and summed, with the block, labels and mark the sheet gave it.
+  // A classified record is compared, and summed, with the category, labels and mark the sheet gave it.
   const asSheet = imported.records.map((found) => {
     const r = found.paidByYou ? { ...found, direction: 'planned' } : found;
     const sheet = sheetRecords.get(r.extractId);

@@ -67,7 +67,7 @@ describe('ensureCategories', () => {
     expect(await stored('categories')).toEqual(['ZZ-Car']);
   });
 
-  it('stores a sheet block name in the sheet spelling', async () => {
+  it('stores a sheet category name in the sheet spelling', async () => {
     await withClient((client) => ensureCategories(client, alice.id, ['Daily']));
 
     expect(await stored('categories')).toEqual(['daily']);

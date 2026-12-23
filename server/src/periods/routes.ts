@@ -8,7 +8,7 @@ import {
   listNames,
   listPeriods,
   periodBalances,
-  periodBlocks,
+  periodCategories,
   periodStartDay,
 } from './repository.ts';
 
@@ -55,11 +55,11 @@ export const periodsPlugin = fp<PeriodsPluginOptions>(
     );
 
     app.get<{ Params: { start: string } }>(
-      '/api/periods/:start/blocks',
+      '/api/periods/:start/categories',
       { schema: periodSchema, onRequest: app.requireAuth },
       async (request) => {
         const { user } = authOf(request);
-        return periodBlocks(pool, user.id, realDay(request.params.start, 'start'));
+        return periodCategories(pool, user.id, realDay(request.params.start, 'start'));
       },
     );
 

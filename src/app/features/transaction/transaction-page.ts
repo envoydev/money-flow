@@ -28,7 +28,7 @@ import {
 import type { Classification, Direction, MoneyRecord, Storage } from '../../core/api/api-types';
 import { NamesApi } from '../../core/api/names-api';
 import { RecordsApi } from '../../core/api/records-api';
-import { NO_BLOCK } from '../../core/api/records-query';
+import { NO_NAME } from '../../core/api/records-query';
 import { ReferenceApi, exponentOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { formatDay } from '../../core/dates';
@@ -74,7 +74,7 @@ interface ModelSource {
   readonly category: string;
 }
 
-type Correction = Pick<Classification, 'occurredOn' | 'amountMinor' | 'label' | 'storageId'>;
+type Correction = Pick<Classification, 'occurredOn' | 'amountMinor' | 'note' | 'storageId'>;
 
 function toModel({ record, exponent, category }: ModelSource): TransactionModel {
   return {
@@ -83,7 +83,7 @@ function toModel({ record, exponent, category }: ModelSource): TransactionModel 
         ? ''
         : formatMinor(Math.abs(record.amountMinor), exponent),
     day: record?.occurredOn ?? '',
-    note: record?.label ?? '',
+    note: record?.note ?? '',
     storageId: String(record?.storageId ?? ''),
     category,
     labels: [...(record?.labels ?? [])],
@@ -226,7 +226,7 @@ export class TransactionPage {
       kind: core.directions[record.direction],
       day: record.occurredOn === null ? m.noDay : formatDay(record.occurredOn, core),
       period: periodTitle(record.periodStart, core),
-      note: record.label ?? '',
+      note: record.note ?? '',
       category:
         record.category === null
           ? ''
@@ -316,8 +316,8 @@ export class TransactionPage {
       this.#categories(),
       this.#nameTexts(),
     );
-    if (category === NO_BLOCK) {
-      this.error.set(this.m().notCategoryName(NO_BLOCK));
+    if (category === NO_NAME) {
+      this.error.set(this.m().notCategoryName(NO_NAME));
       return;
     }
     if (isSharedTitle(this.#model().category, this.#categories(), this.#nameTexts())) {
@@ -447,7 +447,7 @@ export class TransactionPage {
         ? { amountMinor: record.amountMinor < 0 ? -parsed.minor : parsed.minor }
         : {}),
       ...(model.day !== '' && model.day !== record.occurredOn ? { occurredOn: model.day } : {}),
-      ...(note !== (record.label ?? '') ? { label: note === '' ? null : note } : {}),
+      ...(note !== (record.note ?? '') ? { note: note === '' ? null : note } : {}),
       ...(storageId !== record.storageId ? { storageId } : {}),
     };
   }

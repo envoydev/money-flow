@@ -1,9 +1,9 @@
 import { AppError } from '../http/errors.ts';
-import { isFlagTag } from '../periods/blocks.ts';
+import { isFlagTag } from '../periods/category-kinds.ts';
 
 export const MAX_NAME = 60;
-/** The list filter's word for 'no category'; never a category name. */
-export const NO_BLOCK = '-';
+/** The list filter's word for 'no category' and 'no label'; never a category name. */
+export const NO_NAME = '-';
 
 const NAME_SUBJECT = { category: 'A category', label: 'A label' } as const;
 
@@ -35,11 +35,11 @@ export function parseName(
     throw new AppError(400, 'validation_failed', `${what} must not be blank.`, 'name_blank');
   }
   if (name.length > max) throw nameTooLong(what, max);
-  if (kind === 'category' && name === NO_BLOCK) {
+  if (kind === 'category' && name === NO_NAME) {
     throw new AppError(
       400,
       'validation_failed',
-      `'${NO_BLOCK}' is kept for records with no category.`,
+      `'${NO_NAME}' is kept for records with no category.`,
       'category_reserved',
     );
   }

@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
-import { type CategoryKind, hiddenTagSql } from '../periods/blocks.ts';
+import { type CategoryKind, hiddenTagSql } from '../periods/category-kinds.ts';
 import { lockCell } from '../workbook/repository.ts';
 import {
   CATEGORY_KIND,
@@ -22,7 +22,7 @@ export interface MoneyRecord {
   readonly amountMinor: number;
   readonly currency: string;
   readonly direction: Direction;
-  readonly label: string | null;
+  readonly note: string | null;
   readonly storageId: number | null;
   readonly moveId: number | null;
   /** Imported from a workbook, so its amount, day, note and account change only there. */
@@ -46,7 +46,7 @@ export interface Classification {
 export interface Correction {
   readonly occurredOn?: string;
   readonly amountMinor?: number;
-  readonly label?: string | null;
+  readonly note?: string | null;
   readonly storageId?: number | null;
 }
 
@@ -63,7 +63,7 @@ export interface NewRecord extends Classification {
   readonly amountMinor: number;
   readonly currency: string;
   readonly direction: Direction;
-  readonly label: string | null;
+  readonly note: string | null;
   readonly storageId: number | null;
   readonly unsettledCellId: number | null;
   readonly counted: boolean;
@@ -126,7 +126,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     amountMinor: row.amount_minor,
     currency: row.currency,
     direction: row.direction,
-    label: row.label,
+    note: row.label,
     storageId: row.storage_id,
     moveId: row.move_id,
     unsettledCellId: row.unsettled_cell_id,
@@ -213,7 +213,7 @@ export async function createRecord(
         input.amountMinor,
         input.currency,
         input.direction,
-        input.label,
+        input.note,
         input.storageId,
         input.unsettledCellId,
         input.counted && !input.cameBack,
@@ -277,13 +277,13 @@ async function correct(
   client: pg.PoolClient,
   userId: number,
   id: number,
-  { occurredOn, amountMinor, label, storageId }: Correction,
+  { occurredOn, amountMinor, note, storageId }: Correction,
 ): Promise<void> {
   const values: unknown[] = [id, userId];
   const bind = (value: unknown): string => `$${values.push(value)}`;
   const sets: string[] = [];
   if (amountMinor !== undefined) sets.push(`amount_minor = ${bind(amountMinor)}`);
-  if (label !== undefined) sets.push(`label = ${bind(label)}`);
+  if (note !== undefined) sets.push(`label = ${bind(note)}`);
   if (storageId !== undefined) sets.push(`storage_id = ${bind(storageId)}`);
   if (occurredOn !== undefined) {
     const day = `${bind(occurredOn)}::date`;

@@ -43,7 +43,7 @@ import { BudgetApi } from '../../core/api/budget-api';
 import { NamesApi } from '../../core/api/names-api';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { RecordsApi } from '../../core/api/records-api';
-import { NO_BLOCK } from '../../core/api/records-query';
+import { NO_NAME } from '../../core/api/records-query';
 import { ReferenceApi, defaultCurrency, exponentOf } from '../../core/api/reference-api';
 import { WorkbookApi } from '../../core/api/workbook-api';
 import { Session } from '../../core/auth/session';
@@ -299,8 +299,8 @@ export class AddForm {
       // The field is hidden then, and the record takes `carry_over`.
       if (valueOf(path.leftOver)) return undefined;
       const category = value().trim();
-      if (category === NO_BLOCK) {
-        return { kind: 'category', message: this.m().categoryReserved(NO_BLOCK) };
+      if (category === NO_NAME) {
+        return { kind: 'category', message: this.m().categoryReserved(NO_NAME) };
       }
       if (category === '' && this.#otherOpened()) {
         return { kind: 'category', message: this.m().categoryHint };
@@ -696,7 +696,7 @@ export class AddForm {
       labels: model.labels,
       counted: model.counted && !model.cameBack,
       cameBack: model.cameBack,
-      ...(note === '' ? {} : { label: note }),
+      ...(note === '' ? {} : { note }),
       ...(this.showAccounts() && model.accountId !== ''
         ? { storageId: Number(model.accountId) }
         : {}),

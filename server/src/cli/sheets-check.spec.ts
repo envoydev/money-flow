@@ -100,7 +100,7 @@ describe('runSheetsCheck', () => {
     const code = await runSheetsCheck(['alice', dir], deps);
 
     expect(code).toBe(0);
-    expect(out).toContain('classified by you: 1 records keep the block and labels you set');
+    expect(out).toContain('classified by you: 1 records keep the category and labels you set');
   });
 
   it('says so for an unknown user and checks nothing', async () => {

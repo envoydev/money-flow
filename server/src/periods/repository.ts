@@ -2,12 +2,12 @@ import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { foldName } from '../names/names.ts';
 import {
-  type BlockKind,
+  type CategoryKindOrNone,
   type CategoryKind,
-  compareBlocks,
+  compareCategories,
   FLAG_TAGS,
-  SHEET_BLOCKS,
-} from './blocks.ts';
+  SHEET_CATEGORIES,
+} from './category-kinds.ts';
 
 export interface PeriodRange {
   readonly start: string;
@@ -23,7 +23,7 @@ export interface PeriodList {
   readonly current: PeriodRange;
 }
 
-export interface BlockTotal {
+export interface CategoryTotal {
   readonly currency: string;
   readonly income: number;
   readonly spend: number;
@@ -32,16 +32,16 @@ export interface BlockTotal {
   readonly planned: number;
 }
 
-export interface Block {
+export interface PeriodCategory {
   readonly name: string | null;
-  readonly kind: BlockKind;
+  readonly kind: CategoryKindOrNone;
   readonly records: number;
-  readonly totals: readonly BlockTotal[];
+  readonly totals: readonly CategoryTotal[];
 }
 
 export interface Balance {
   readonly kind: string;
-  readonly label: string | null;
+  readonly name: string | null;
   readonly amountMinor: number;
   readonly currency: string;
 }
@@ -93,7 +93,7 @@ export async function listPeriods(
   return { periods: periods.rows, current: range };
 }
 
-interface BlockRow {
+interface CategoryTotalRow {
   name: string | null;
   kind: CategoryKind | null;
   currency: string;
@@ -105,8 +105,12 @@ interface BlockRow {
   planned: number;
 }
 
-export async function periodBlocks(pool: pg.Pool, userId: number, start: string): Promise<Block[]> {
-  const { rows } = await pool.query<BlockRow>(
+export async function periodCategories(
+  pool: pg.Pool,
+  userId: number,
+  start: string,
+): Promise<PeriodCategory[]> {
+  const { rows } = await pool.query<CategoryTotalRow>(
     `SELECT c.name, c.kind, r.currency, count(*)::INT AS records,
             COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'income'), 0)::BIGINT AS income,
             COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'spend'), 0)::BIGINT AS spend,
@@ -120,19 +124,19 @@ export async function periodBlocks(pool: pg.Pool, userId: number, start: string)
       ORDER BY r.currency`,
     [userId, start],
   );
-  const blocks = new Map<
+  const categories = new Map<
     string | null,
-    { name: string | null; kind: BlockKind; records: number; totals: BlockTotal[] }
+    { name: string | null; kind: CategoryKindOrNone; records: number; totals: CategoryTotal[] }
   >();
   for (const row of rows) {
-    const block = blocks.get(row.name) ?? {
+    const category = categories.get(row.name) ?? {
       name: row.name,
       kind: row.kind ?? 'none',
       records: 0,
       totals: [],
     };
-    block.records += row.records;
-    block.totals.push({
+    category.records += row.records;
+    category.totals.push({
       currency: row.currency,
       income: row.income,
       spend: row.spend,
@@ -140,9 +144,9 @@ export async function periodBlocks(pool: pg.Pool, userId: number, start: string)
       carryOver: row.carry_over,
       planned: row.planned,
     });
-    blocks.set(row.name, block);
+    categories.set(row.name, category);
   }
-  return [...blocks.values()].sort(compareBlocks);
+  return [...categories.values()].sort(compareCategories);
 }
 
 export async function periodBalances(
@@ -151,7 +155,7 @@ export async function periodBalances(
   start: string,
 ): Promise<Balance[]> {
   const { rows } = await pool.query<Balance>(
-    `SELECT kind, label, amount_minor AS "amountMinor", currency
+    `SELECT kind, label AS name, amount_minor AS "amountMinor", currency
        FROM balances
       WHERE user_id = $1 AND period_start = $2::date
       ORDER BY kind, label, id`,
@@ -166,8 +170,8 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
     [userId],
   );
   const byFold = new Map(stored.rows.map((category) => [foldName(category.name), category]));
-  // The list offers every sheet block, also one that is not stored yet.
-  for (const name of SHEET_BLOCKS) {
+  // The list offers every sheet category, also one that is not stored yet.
+  for (const name of SHEET_CATEGORIES) {
     const row = byFold.get(name);
     byFold.set(name, {
       name,
@@ -176,8 +180,8 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
       nameUk: row?.nameUk ?? null,
     });
   }
-  const categories = [...byFold.values()].sort(compareBlocks);
-  // A block key only ever carried inside its own block is the import's mark, not a label.
+  const categories = [...byFold.values()].sort(compareCategories);
+  // A category name only ever carried inside its own category is the import's mark, not a label.
   const tags = await pool.query<Label>(
     `SELECT t.name, t.name_uk AS "nameUk" FROM tags AS t
       WHERE t.user_id = $1
@@ -192,7 +196,7 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
              WHERE rt.user_id = $1 AND rt.tag_id = t.id
                AND lower(coalesce(c.name, '')) <> lower(t.name)))
       ORDER BY t.name`,
-    [userId, FLAG_TAGS, SHEET_BLOCKS],
+    [userId, FLAG_TAGS, SHEET_CATEGORIES],
   );
   return { categories, labels: tags.rows };
 }

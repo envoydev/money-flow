@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { aBlock, aPeriod } from '../../../testing/api-fixtures';
+import { aPeriodCategory, aPeriod } from '../../../testing/api-fixtures';
 import { PeriodsApi } from './periods-api';
 
 describe('PeriodsApi', () => {
@@ -26,13 +26,13 @@ describe('PeriodsApi', () => {
     expect(await result).toEqual(body);
   });
 
-  it('reads the blocks and the balances of one period', async () => {
-    const blocks = api.blocks('2026-11-16');
+  it('reads the categories and the balances of one period', async () => {
+    const categories = api.categories('2026-11-16');
     const balances = api.balances('2026-11-16');
 
-    httpMock.expectOne('/api/periods/2026-11-16/blocks').flush([aBlock()]);
+    httpMock.expectOne('/api/periods/2026-11-16/categories').flush([aPeriodCategory()]);
     httpMock.expectOne('/api/periods/2026-11-16/balances').flush([]);
-    expect(await blocks).toEqual([aBlock()]);
+    expect(await categories).toEqual([aPeriodCategory()]);
     expect(await balances).toEqual([]);
   });
 

@@ -21,22 +21,22 @@ const bill = (overrides: Partial<Bill>): Bill => ({
 
 const LATE = bill({
   id: 1,
-  label: 'ZZ-Rent',
+  note: 'ZZ-Rent',
   occurredOn: '2026-12-01',
   amountMinor: 30000,
   status: 'overdue',
 });
-const DUE = bill({ id: 2, label: 'ZZ-Power', occurredOn: '2026-12-20', amountMinor: 7000 });
+const DUE = bill({ id: 2, note: 'ZZ-Power', occurredOn: '2026-12-20', amountMinor: 7000 });
 const ASIDE = bill({
   id: 3,
-  label: 'ZZ-Pot',
+  note: 'ZZ-Pot',
   occurredOn: null,
   amountMinor: 2000,
   status: 'set_aside',
 });
 const DONE = bill({
   id: 4,
-  label: 'ZZ-Water',
+  note: 'ZZ-Water',
   occurredOn: '2026-12-02',
   amountMinor: 1500,
   direction: 'spend',
@@ -184,7 +184,7 @@ describe('BillsPage', () => {
     const put = await vi.waitFor(() => http.expectOne(PAID_URL));
 
     put.flush(PAID_DUE);
-    const added = bill({ id: 9, label: 'ZZ-New', occurredOn: '2026-12-22', amountMinor: 100 });
+    const added = bill({ id: 9, note: 'ZZ-New', occurredOn: '2026-12-22', amountMinor: 100 });
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [PAID_DUE, added] });
     await settle();

@@ -88,7 +88,7 @@ export class AccountsCard {
       kind:
         Object.entries(this.m().balanceKinds).find(([kind]) => kind === balance.kind)?.[1] ??
         balance.kind.replaceAll('_', ' '),
-      label: balance.label ?? '',
+      name: balance.name ?? '',
       amount: money(balance.amountMinor, balance.currency, this.exponents()),
     })),
   );

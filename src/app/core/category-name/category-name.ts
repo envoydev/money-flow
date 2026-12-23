@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { blockTitle } from './category-text';
+import { categoryTitle } from './category-text';
 import { ShownNames } from './shown-names';
 
 /** A category's shown name, without its stored `pot:` or `savings:` prefix. */
@@ -13,5 +13,5 @@ export class CategoryName {
   readonly name = input.required<string | null>();
 
   readonly #nameTexts = inject(ShownNames).texts;
-  protected readonly title = computed(() => blockTitle(this.name(), this.#nameTexts()));
+  protected readonly title = computed(() => categoryTitle(this.name(), this.#nameTexts()));
 }

@@ -13,9 +13,9 @@ export class RecordsApi {
   }
 
   create(input: NewRecord): Promise<MoneyRecord> {
-    const { label, ...rest } = input;
-    const trimmed = label?.trim();
-    const body: NewRecord = trimmed ? { ...rest, label: trimmed } : rest;
+    const { note, ...rest } = input;
+    const trimmed = note?.trim();
+    const body: NewRecord = trimmed ? { ...rest, note: trimmed } : rest;
     return sendApi(this.#http.post<MoneyRecord>(RECORDS_URL, body));
   }
 

@@ -26,7 +26,7 @@ import { PageHeader } from '../../core/page-header/page-header';
 import { focusAfterRender, focusAfterRenderIfLost } from '../../core/focus';
 import { lastValue } from '../../core/last-value';
 import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
-import { blockTitle, categoryText } from '../../core/category-name/category-text';
+import { categoryTitle, categoryText } from '../../core/category-name/category-text';
 import { labelOptions } from '../../core/category-name/label-text';
 import { ShownNames } from '../../core/category-name/shown-names';
 import { NameForm, type NameKind } from './name-form';
@@ -92,7 +92,7 @@ export class CategoriesPage {
 
   protected readonly picking = signal<string | undefined>(undefined);
   protected readonly pickingTitle = computed(() =>
-    blockTitle(this.picking() ?? null, this.#nameTexts()),
+    categoryTitle(this.picking() ?? null, this.#nameTexts()),
   );
   protected readonly pickingKey = computed(() => {
     const name = this.picking();
@@ -160,7 +160,7 @@ export class CategoriesPage {
     try {
       await this.#namesApi.setIcon(name, icon);
       this.reload();
-      this.iconSaved.set(this.m().iconSaved(blockTitle(name, this.#nameTexts())));
+      this.iconSaved.set(this.m().iconSaved(categoryTitle(name, this.#nameTexts())));
       if (this.picking() !== name) return;
       this.picking.set(undefined);
       afterNextRender(
@@ -177,7 +177,9 @@ export class CategoriesPage {
       const text = problemMessage(problem, this.#core());
       if (this.picking() === name) this.iconError.set(text);
       else
-        this.missedError.set(`${this.m().iconsFor(blockTitle(name, this.#nameTexts()))}: ${text}`);
+        this.missedError.set(
+          `${this.m().iconsFor(categoryTitle(name, this.#nameTexts()))}: ${text}`,
+        );
     } finally {
       this.busy.set(false);
     }

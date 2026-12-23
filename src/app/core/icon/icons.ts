@@ -54,7 +54,7 @@ import {
   faWallet,
   type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
-import type { BlockKind } from '../api/api-types';
+import type { CategoryKindOrNone } from '../api/api-types';
 
 const SHEET_ICONS: Readonly<Record<string, IconDefinition>> = {
   income: faMoneyBillWave,
@@ -98,10 +98,10 @@ export function isCategoryIcon(key: string): key is CategoryIconKey {
   return Object.hasOwn(CATEGORY_ICONS, key);
 }
 
-/** The icon of a category: its own for a sheet block, else the picked one, else the one of its kind. */
+/** The icon of a category: its own for a sheet category, else the picked one, else the one of its kind. */
 export function categoryIcon(
   name: string | null,
-  kind: BlockKind | null,
+  kind: CategoryKindOrNone | null,
   picked?: string | null,
 ): IconDefinition {
   if (name === null) return faCircleQuestion;

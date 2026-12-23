@@ -1,5 +1,5 @@
 import {
-  Block,
+  PeriodCategory,
   Category,
   CategoryKind,
   Currency,
@@ -25,7 +25,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     amountMinor: 1250,
     currency: 'USD',
     direction: 'spend',
-    label: null,
+    note: null,
     storageId: null,
     moveId: null,
     unsettledCellId: null,
@@ -72,7 +72,7 @@ export function aPeriod(overrides: Partial<PeriodSummary> = {}): PeriodSummary {
   return { start: '2026-11-16', end: '2026-12-15', records: 1, ...overrides };
 }
 
-export function aBlock(overrides: Partial<Block> = {}): Block {
+export function aPeriodCategory(overrides: Partial<PeriodCategory> = {}): PeriodCategory {
   return { name: 'daily', kind: 'sheet', records: 1, totals: [], ...overrides };
 }
 

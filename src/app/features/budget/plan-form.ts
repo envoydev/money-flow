@@ -17,7 +17,7 @@ import { MatInputModule } from '@angular/material/input';
 import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
 import type { Category } from '../../core/api/api-types';
 import { BudgetApi } from '../../core/api/budget-api';
-import { NO_BLOCK } from '../../core/api/records-query';
+import { NO_NAME } from '../../core/api/records-query';
 import { defaultCurrency } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { type AlertSource, alertAfterChange } from '../../core/form-alert';
@@ -90,7 +90,7 @@ export class PlanForm {
       if (this.#storedCategory(name).length > MAX_NAME) {
         return { kind: 'long', message: m.categoryTooLong(MAX_NAME) };
       }
-      return name === NO_BLOCK ? { kind: 'reserved', message: m.categoryReserved } : undefined;
+      return name === NO_NAME ? { kind: 'reserved', message: m.categoryReserved } : undefined;
     });
     validate(path.amount, ({ value }) => {
       const message = amountErrorText(value(), this.#exponent(), this.#core());
