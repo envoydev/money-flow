@@ -55,6 +55,17 @@ class PrivacyCheckTests(unittest.TestCase):
 
         self.assertEqual(len(self.scan(tree, labels).hits), 5)
 
+    def test_watches_the_bare_name_of_a_list_and_of_an_item_with_a_bracket(self):
+        base = fixtures.temp_dir(self)
+        records = base / "records.jsonl"
+        records.write_text(json.dumps({"label": "ZZ-coffee (120)+", "category": "pot:ZZ-скриня"}) + "\n"
+                           + json.dumps({"label": "ZZ-tea(5), ZZ-bread (7)", "category": "savings:DOLLARS"}) + "\n"
+                           + json.dumps({"label": "ZZ-fuel (ZZ-car)", "category": "pot:ZZ-box"}) + "\n"
+                           + json.dumps({"label": "ab (3)", "category": "daily"}) + "\n"
+                           + json.dumps({"label": "4.05 (ZZ-rate)", "category": "daily"}) + "\n", encoding="utf-8")
+
+        self.assertEqual(privacy_check.bare_names([records]), {"ZZ-coffee", "ZZ-скриня", "ZZ-tea", "ZZ-bread", "ZZ-fuel", "ZZ-box"})
+
     def test_ascii_tool_vocabulary_outside_labels_is_not_watched(self):
         base = fixtures.temp_dir(self)
         records = base / "records.jsonl"

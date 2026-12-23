@@ -11,6 +11,8 @@ from tools.sheets import extract, inventory
 MIN_LENGTH = 4
 PICTURES = {".png", ".ico"}
 ALLOWLIST_FILE = "privacy-allowlist.txt"
+LIST_PREFIX = "pot:"
+BRACKET = re.compile(r"\([^()]*\)")
 BANK_DIR = inventory.PRIVATE_ROOT / "bank"
 # Every other text in private/bank is watched, so a field that the bank adds later is watched too.
 BANK_WORD_FIELDS = {"add", "cashbackType", "currency", "day", "direction", "labels", "permissions", "type"}
@@ -61,6 +63,22 @@ def private_labels(paths: list[Path], block_labels: Path | None = None) -> set[s
 def short_texts(paths: list[Path], block_labels: Path | None = None) -> set[str]:
     """Texts that would match half of the code, so no file is searched for them."""
     return {text for text in _private_texts(paths, block_labels) if len(text) < MIN_LENGTH}
+
+
+def bare_names(paths: list[Path]) -> set[str]:
+    """The names of the lists without their prefix, and of the items without what stands in brackets."""
+    names = set()
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            category, label = item.get("category") or "", item.get("label") or ""
+            if category.startswith(LIST_PREFIX):
+                names.add(category.removeprefix(LIST_PREFIX).strip())
+            if BRACKET.search(label):
+                names.update(part.strip(" +,;\n") for part in BRACKET.split(label))
+    return {name for name in names if len(name) >= MIN_LENGTH and any(char.isalpha() for char in name)}
 
 
 def _bank_leaves(value, field_name: str = ""):
@@ -124,16 +142,17 @@ def main() -> int:
     sources = [analysis / "records.jsonl", analysis / "balances.jsonl"], analysis / extract.LABELS_FILE
     of_bank = bank_texts(BANK_DIR)
     labels = private_labels(*sources)
+    bare = bare_names(sources[0])
     allowlist_path = analysis / ALLOWLIST_FILE
     allowlist = {line.strip() for line in allowlist_path.read_text(encoding="utf-8").splitlines() if line.strip()} if allowlist_path.exists() else set()
     root = inventory.PROJECT_ROOT
-    found = scan(labels, root, committable_files(root), allowlist, whole_words=of_bank)
+    found = scan(labels, root, committable_files(root), allowlist, whole_words=of_bank | bare)
     for file, count in sorted(Counter(file for file, _ in found.hits).items()):
         lines = ", ".join(str(number) for hit_file, number in found.hits if hit_file == file)
         print(f"  {file}: lines {lines} ({count} hits)")
     for file in found.unread:
         print(f"  {file}: not text, so not checked")
-    print(f"private labels watched: {len(labels - allowlist)}, bank texts: {len(of_bank - allowlist)} (too short to watch: {len(short_texts(*sources))})")
+    print(f"private labels watched: {len(labels - allowlist)}, names without a bracket: {len(bare - allowlist)}, bank texts: {len(of_bank - allowlist)} (too short to watch: {len(short_texts(*sources))})")
     print(f"files not checked: {len(found.unread)}, and {found.pictures} pictures")
     print(f"private labels in committable files: {len(found.hits)}")
     return 1 if found.hits or found.unread else 0
