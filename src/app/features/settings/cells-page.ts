@@ -123,6 +123,10 @@ export class CellsPage {
         cursor: page.nextCursor,
         problem: undefined,
       }));
+      this.#keepFocus(
+        ...page.items.map((cell) => `tr.cell[data-cell="${cell.id}"] :is(a, button)`),
+        '#cells-status',
+      );
     } catch (error) {
       this.#report(status, error);
     } finally {

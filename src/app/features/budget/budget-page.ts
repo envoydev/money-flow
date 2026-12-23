@@ -25,6 +25,7 @@ import { Icon } from '../../core/icon/icon';
 import { categoryIcon, moreIcon, overBudgetIcon } from '../../core/icon/icons';
 import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
+import { RefocusHeading } from '../../core/load-failed/refocus-heading';
 import { pickedIcons } from '../../core/icon/picked-icons';
 import { focusAfterRender, focusAfterRenderIfLost } from '../../core/focus';
 import { formatMoney } from '../../core/money';
@@ -64,6 +65,7 @@ type Notice =
     MatMenuModule,
     PageHeader,
     PlanForm,
+    RefocusHeading,
   ],
   templateUrl: './budget-page.html',
   styleUrl: './budget-page.scss',

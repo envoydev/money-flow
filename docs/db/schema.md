@@ -1,21 +1,6 @@
 # money-flow ledger schema
 
-PostgreSQL is the engine. The live schema is the migrations in `server/migrations/`: 0001 ports the tables of `docs/db/schema.sql` (BIGINT identity keys, TIMESTAMPTZ, DATE, BIGINT money), 0002 adds the login columns and the `sessions` table, 0003 adds the currency rows UAH, USD and EUR, 0004 adds storages, their opening amounts, moves and the record links, 0005 adds the nullable `storages.archived_at`, 0006 adds `source_cells.item`, so one cell that lists several items loads as one record per item. 0009 makes category and tag names unique per user in any case, merging case twins into the sheet spelling or the most-used one; 0010 adds `category_plans`; 0011 adds `records.counted`; 0012 adds `records.paid_on`; 0013 adds `savings_goals`; 0014 adds `categories.icon`; 0015 adds `category_kind` and `categories.kind`; 0016 adds `categories.name_uk` and `tags.name_uk`; 0017 adds `records.bank_ref`; 0018 adds `records.came_back`. The server applies them at start under a PostgreSQL advisory lock.
-
-`docs/db/schema.sql` stays the SQLite proposal that the analysis of `private/sheets` (99 workbooks, layout groups L01-L14) produced; the sheet tools test against it. It is a design and holds no data.
-
-Checked by `tools/sheets/tests/test_schema.py` (synthetic rows only) and `sqlite3 -bail :memory: '.read docs/db/schema.sql'`. Every table is `STRICT`, which needs SQLite 3.37 or later.
-
-## Connection-open sequence (SQLite proposal only)
-
-These statements apply to `schema.sql` in SQLite, as the sheet tools use it; the PostgreSQL server needs none of them:
-
-```sql
-PRAGMA foreign_keys = ON;      -- per connection; SQLite leaves it OFF by default
-PRAGMA busy_timeout = 5000;    -- per connection; a contended writer waits, not SQLITE_BUSY
-PRAGMA journal_mode = WAL;     -- persists on the file; an in-memory database reports 'memory'
-PRAGMA synchronous = NORMAL;   -- per connection; the usual balance with WAL
-```
+PostgreSQL is the engine. The live schema is the migrations in `server/migrations/`: 0001 makes the ledger tables (BIGINT identity keys, TIMESTAMPTZ, DATE, BIGINT money), designed from the analysis of `private/sheets` (99 workbooks, layout groups L01-L14), 0002 adds the login columns and the `sessions` table, 0003 adds the currency rows UAH, USD and EUR, 0004 adds storages, their opening amounts, moves and the record links, 0005 adds the nullable `storages.archived_at`, 0006 adds `source_cells.item`, so one cell that lists several items loads as one record per item. 0009 makes category and tag names unique per user in any case, merging case twins into the sheet spelling or the most-used one; 0010 adds `category_plans`; 0011 adds `records.counted`; 0012 adds `records.paid_on`; 0013 adds `savings_goals`; 0014 adds `categories.icon`; 0015 adds `category_kind` and `categories.kind`; 0016 adds `categories.name_uk` and `tags.name_uk`; 0017 adds `records.bank_ref`; 0018 adds `records.came_back`. The server applies them at start under a PostgreSQL advisory lock.
 
 ## Tables
 
@@ -36,8 +21,8 @@ PRAGMA synchronous = NORMAL;   -- per connection; the usual balance with WAL
 
 House columns:
 
-- Every table has `created_at` and `updated_at`, as ISO-8601 UTC text with milliseconds.
-- `users`, `categories`, `tags`, `records`, `record_flags` and `balances` also have `version INTEGER NOT NULL DEFAULT 1`.
+- Every table of 0001 has `created_at` and `updated_at`, both TIMESTAMPTZ.
+- `users`, `categories`, `tags`, `records`, `record_flags` and `balances` also have `version BIGINT NOT NULL DEFAULT 1`.
 - The junction table, the provenance tables and `currencies` do not have `version`, because the app does not edit those rows in place.
 
 Every foreign key states its `ON DELETE` action, either RESTRICT or CASCADE. None uses SET NULL, which on a composite (`user_id`, `id`) key would null the NOT NULL `user_id`. Every foreign key column is the leading column of an index, except `currency` in `category_plans` and `savings_goals`, because a currency row is never deleted.
@@ -46,22 +31,21 @@ Every foreign key states its `ON DELETE` action, either RESTRICT or CASCADE. Non
 
 - A record may reference only its own user's category, and a record-tag link may join only one user's record and tag.
 - Composite foreign keys enforce both rules against UNIQUE (`user_id`, `id`).
-- A record with a NULL `category_id` skips the category check, because SQLite does not enforce a composite FK when any of its columns is NULL.
+- A record with a NULL `category_id` skips the category check, because PostgreSQL does not check a composite FK when any of its columns is NULL (MATCH SIMPLE, the default).
 - `source_files` and `source_cells` carry no `user_id` on purpose: the household keeps one set of workbooks for everyone, so any user's record may cite any workbook cell.
 
 ### Dates
 
-- `occurred_on`, `period_start` and `period_end` are `YYYY-MM-DD` text.
-- A CHECK rejects any other shape, and `date(x) = x` rejects a day that does not exist.
+- `occurred_on`, `period_start` and `period_end` are DATE, so PostgreSQL rejects a day that does not exist.
 - `occurred_on` is NULL for a record with no day (see the decisions below).
 
 ## Money representation - measured
 
-`amount_minor` is an INTEGER count of the currency's minor units. This choice was measured before it was fixed:
+`amount_minor` is a BIGINT count of the currency's minor units. This choice was measured before it was fixed:
 
 - `tools/sheets/money_check.py` converts each extracted amount to minor units at its currency's ISO 4217 exponent, then back.
 - Result: 9 360 amounts (records and balances), 0 that do not convert exactly. Per currency: UAH 8 938, USD 261, EUR 161.
-- A STRICT INTEGER column rejects 12.5 (tested), and no column holds money as REAL or NUMERIC.
+- No column holds money as REAL or NUMERIC.
 
 ## Decisions the data left open - flagged
 
@@ -148,7 +132,7 @@ New family, L11-L14. A month sheet plus four side sheets:
 
 - Login fields: migration 0002 adds `users.username` (lowercase, 3-32 of `a-z 0-9 . _ -`) and `users.password_hash` (scrypt), and the `sessions` table.
 - Migration numbering: the server's own sequence in `server/migrations/`, tracked in `schema_migrations`; the browser app's SQLite migrations are removed.
-- Concurrency: the `version` column is in place; the API has no update route yet, so nothing increments it.
+- Concurrency: the last change wins. Some updates add 1 to `version`, but nothing reads it and no request sends one.
 - Sheets import (`npm run sheets:import`): it loads the extraction for one user in one transaction. A re-run deletes only that user's records and balances that have a `source_cell_id`, removes source cells and files nothing links to any more, and inserts the extraction again; records entered in the app (no `source_cell_id`) stay. Categories and tags are added, never deleted. Cells already linked to another user's rows stop the load.
 - Month of an imported record: the sheet's month. Records and totals group by `period_start`, so a record with no day shows in its sheet's period (16th to 15th). A dated record keeps its sheet period, unless its day is after the period's end: then it moves to the period that holds its day - another sheet's period when one holds it, else one computed from its sheet's start day (`tools/sheets/periods.py`).
 - Known limit: migration 0002 adds `username` and `password_hash` as `NOT NULL` with no backfill, so it fails on a restored pre-0002 database that already holds users. Revisit if such a dump is ever restored: backfill both columns in a migration before 0002 runs.

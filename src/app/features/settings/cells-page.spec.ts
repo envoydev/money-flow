@@ -228,6 +228,30 @@ describe('CellsPage', () => {
     expect(root().textContent).not.toContain('No cells here.');
   });
 
+  it('moves the keyboard to the first new cell when the last Show more leaves', async () => {
+    const more = button('Show more')!;
+    more.focus();
+    more.click();
+    await answer('/api/unsettled?status=open&cursor=5', {
+      items: [aCell({ id: 6 }), aCell({ id: 7 })],
+      nextCursor: null,
+    });
+    await settle();
+
+    expect(more.isConnected).toBe(false);
+    expect(rows()[2]?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('stays quiet when the page is left while Show more loads', async () => {
+    const page = harness.routeDebugElement?.componentInstance as CellsPage;
+    const shown = page.showMore();
+    const next = http.expectOne('/api/unsettled?status=open&cursor=5');
+    harness.fixture.destroy();
+    next.flush({ items: [aCell({ id: 6 })], nextCursor: null });
+
+    await expect(shown).resolves.toBeUndefined();
+  });
+
   it('moves the focus to Undo after a dismiss, and back to the cell after the undo', async () => {
     await dismiss(4);
     await vi.waitFor(() => expect(document.activeElement).toBe(button('Undo')));

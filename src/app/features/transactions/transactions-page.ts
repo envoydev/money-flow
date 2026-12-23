@@ -4,6 +4,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
   TemplateRef,
   computed,
   inject,
@@ -22,9 +24,11 @@ import { injectMoneyNames } from '../../core/api/reference-api';
 import { AddOpener, type AddRequest, type PageAddRequest } from '../../core/add-opener';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { EmptyState } from '../../core/empty-state/empty-state';
+import { focusAfterRenderIfLost } from '../../core/focus';
 import { I18n } from '../../core/i18n/i18n';
 import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
+import { RefocusHeading } from '../../core/load-failed/refocus-heading';
 import { pickedIcons } from '../../core/icon/picked-icons';
 import { Icon } from '../../core/icon/icon';
 import { filtersIcon, searchIcon } from '../../core/icon/icons';
@@ -131,6 +135,7 @@ function addRequestFor(category: string): AddRequest {
     NgTemplateOutlet,
     PageHeader,
     RecordList,
+    RefocusHeading,
     RouterLink,
   ],
   templateUrl: './transactions-page.html',
@@ -138,6 +143,8 @@ function addRequestFor(category: string): AddRequest {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TransactionsPage {
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly #injector = inject(Injector);
   readonly #router = inject(Router);
   readonly #route = inject(ActivatedRoute);
   readonly #query = inject(RecordsQuery);
@@ -481,6 +488,17 @@ export class TransactionsPage {
         ...(month === undefined ? {} : { month }),
       },
     });
+  }
+
+  protected async showMore(): Promise<void> {
+    const shown = this.pages.records().length;
+    await this.pages.showMore();
+    focusAfterRenderIfLost(
+      this.#host.nativeElement,
+      this.#injector,
+      `app-record-list tbody tr:nth-child(${shown + 1}) a`,
+      'app-record-list tbody tr:last-child a',
+    );
   }
 
   protected openFilters(): void {

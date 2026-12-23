@@ -95,7 +95,7 @@
     } @else if (pages.records().length === 0) {
       @if (isFiltered()) {
         <app-empty-state [text]="m().emptyFiltered">
-          <button matButton="outlined" type="button" (click)="clear()">
+          <button matButton="outlined" appRefocusHeading type="button" (click)="clear()">
             {{ m().clearFilters }}
           </button>
         </app-empty-state>
@@ -122,7 +122,7 @@
           type="button"
           disabledInteractive
           [disabled]="pages.loadingMore()"
-          (click)="pages.showMore()"
+          (click)="showMore()"
         >
           {{ m().showMore }}
         </button>
@@ -130,7 +130,7 @@
     }
 
     @if (loaded() && isFiltered() && pages.records().length > 0) {
-      <button class="clear" matButton type="button" (click)="clear()">
+      <button class="clear" matButton appRefocusHeading type="button" (click)="clear()">
         {{ m().clearFilters }}
       </button>
     }
@@ -154,13 +154,15 @@
 
 <ng-template #sheet>
   <div class="sheet" role="group" [attr.aria-label]="m().filters">
-    <h2>{{ m().filters }}</h2>
+    <h2 tabindex="-1">{{ m().filters }}</h2>
     <div class="sheet-fields">
       <ng-container [ngTemplateOutlet]="fields" />
     </div>
     <div class="sheet-actions">
       @if (isFiltered()) {
-        <button matButton type="button" (click)="clear()">{{ m().clearFilters }}</button>
+        <button matButton appRefocusHeading type="button" (click)="clear()">
+          {{ m().clearFilters }}
+        </button>
       }
       <button matButton="filled" type="button" (click)="closeFilters()">{{ m().done }}</button>
     </div>

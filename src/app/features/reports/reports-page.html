@@ -14,6 +14,7 @@
       @if (hasNextYear()) {
         <a
           matIconButton
+          appRefocusHeading
           routerLink="/reports"
           [queryParams]="{ year: year() + 1 }"
           [attr.aria-label]="m().next"
@@ -52,9 +53,13 @@
           <app-load-failed (retry)="lastYear.reload()" />
         } @else if (lastYear.value(); as last) {
           @if (last !== year()) {
-            <a matButton="filled" routerLink="/reports" [queryParams]="{ year: last }">{{
-              m().goToYear(last)
-            }}</a>
+            <a
+              matButton="filled"
+              appRefocusHeading
+              routerLink="/reports"
+              [queryParams]="{ year: last }"
+              >{{ m().goToYear(last) }}</a
+            >
           }
         } @else if (lastYear.status() === 'resolved') {
           <p class="muted">{{ m().nothingYet }}</p>

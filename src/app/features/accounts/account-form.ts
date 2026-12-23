@@ -26,7 +26,7 @@ import {
 import { DEFAULT_CURRENCY, exponentOf } from '../../core/api/reference-api';
 import { StoragesApi } from '../../core/api/storages-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
-import { focusFirstInvalid } from '../../core/focus';
+import { focusAfterRenderIfLost, focusFirstInvalid } from '../../core/focus';
 import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
@@ -151,6 +151,7 @@ export class AccountForm {
       ...model,
       openings: model.openings.filter((_, i) => i !== index),
     }));
+    focusAfterRenderIfLost(this.#host.nativeElement, this.#injector, '.add-opening');
   }
 
   protected onSubmit(event: Event): void {

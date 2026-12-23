@@ -26,6 +26,7 @@ import { Icon } from '../../core/icon/icon';
 import { nextIcon, previousIcon } from '../../core/icon/icons';
 import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
+import { RefocusHeading } from '../../core/load-failed/refocus-heading';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { periodForMonth } from '../../core/period/period';
@@ -41,7 +42,16 @@ const MONTHS_IN_YEAR = 12;
 
 @Component({
   selector: 'app-reports-page',
-  imports: [BarChart, EmptyState, Icon, LoadFailed, MatButtonModule, PageHeader, RouterLink],
+  imports: [
+    BarChart,
+    EmptyState,
+    Icon,
+    LoadFailed,
+    MatButtonModule,
+    PageHeader,
+    RefocusHeading,
+    RouterLink,
+  ],
   templateUrl: './reports-page.html',
   styleUrl: './reports-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

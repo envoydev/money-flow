@@ -298,31 +298,3 @@ def build_total_workbook(path: Path, amounts: list, cached: str | None, second: 
     if second is not None and second[1] is not None:
         set_cached_value(path, "xl/worksheets/sheet1.xml", "E4", second[1])
     return path
-
-
-SCHEMA_FILE = Path(__file__).resolve().parents[3] / "docs" / "db" / "schema.sql"
-
-
-def open_schema_database(path=":memory:"):
-    import sqlite3
-
-    connection = sqlite3.connect(path, isolation_level=None)
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 5000")
-    connection.execute("PRAGMA synchronous = NORMAL")
-    connection.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
-    return connection
-
-
-def seed_schema_rows(connection) -> dict:
-    run = connection.execute
-    run("INSERT INTO users (id, name) VALUES (1, 'ZZ-one'), (2, 'ZZ-two')")
-    run("INSERT INTO categories (id, user_id, name) VALUES (10, 1, 'ZZ-food'), (20, 2, 'ZZ-rent')")
-    run("INSERT INTO tags (id, user_id, name) VALUES (100, 1, 'ZZ-tag'), (200, 2, 'ZZ-other')")
-    run("INSERT INTO source_files (id, path, sha256, layout_group) VALUES (1, 'ZZ/01.xlsx', 'ZZ-hash', 'L01')")
-    run("INSERT INTO source_cells (id, source_file_id, sheet, cell_range, extract_id, kind) VALUES (1, 1, 'ZZ-sheet', 'A3:B3', 'ZZ-1', 'record'), (2, 1, 'ZZ-sheet', 'A4:B4', 'ZZ-2', 'balance')")
-    return {"user": 1, "category": 10, "tag": 100, "cell": 1}
-
-
-RECORD_SQL = ("INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, category_id) "
-              "VALUES (?, ?, NULL, '2020-01-05', '2020-02-04', ?, 'UAH', 'spend', 'ZZ-taxi', ?)")

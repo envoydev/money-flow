@@ -203,6 +203,47 @@ describe('ReportsPage', () => {
     expect(next?.disabled).toBe(true);
   });
 
+  it('moves the keyboard to the title when Next year leaves the page with its last step', async () => {
+    await open('/reports?year=2026');
+    const next = root().querySelector<HTMLAnchorElement>('.years a[aria-label="Next year"]')!;
+    next.focus();
+    next.click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/totals?year=2027').flush({ ...YEAR, year: 2027 });
+    });
+    await settle();
+
+    expect(next.isConnected).toBe(false);
+    expect(document.activeElement).toBe(root().querySelector('h1'));
+  });
+
+  it('moves the keyboard to the title when the link to the last year leaves the page', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2027', ReportsPage);
+    TestBed.tick();
+    flushLists([]);
+    getOne('/api/totals?year=2027').flush({ year: 2027, months: [], totals: [] });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/records?limit=1').flush({
+        items: [aRecord({ id: 1, periodStart: '2026-03-16' })],
+        nextCursor: null,
+      });
+    });
+    await settle();
+    const link = root().querySelector<HTMLAnchorElement>('app-empty-state a')!;
+    link.focus();
+    link.click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      getOne('/api/totals?year=2026').flush(YEAR);
+    });
+    await settle();
+
+    expect(document.activeElement).toBe(root().querySelector('h1'));
+  });
+
   it('tells two categories of the same name apart in the category list', async () => {
     await open('/reports?year=2026', '2026', YEAR, [
       aCategory('ZZ-Cafe'),

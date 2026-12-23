@@ -223,6 +223,37 @@ describe('TransactionsPage', () => {
     expect(TestBed.inject(Router).url).toBe('/transactions?period=2026-11-16');
   });
 
+  it.each([
+    ['under the list', [aRecord({ id: 1 })]],
+    ['in the empty list', []],
+  ])('moves the keyboard to the title when Clear filters %s leaves', async (_where, items) => {
+    records = { items, nextCursor: null };
+    await open('/transactions?category=daily&period=2026-11-16');
+    const clear = button('Clear filters')!;
+    clear.focus();
+    clear.click();
+    await settle();
+
+    expect(clear.isConnected).toBe(false);
+    expect(document.activeElement).toBe(root().querySelector('h1'));
+  });
+
+  it('keeps the keyboard in the filters sheet when its Clear filters leaves', async () => {
+    await open('/transactions?category=daily&period=2026-11-16');
+    root().querySelector<HTMLButtonElement>('.filters-button')?.click();
+    await settle();
+    const sheet = document.querySelector<HTMLElement>('.sheet')!;
+    const clear = [...sheet.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Clear filters',
+    )!;
+    clear.focus();
+    clear.click();
+    await settle();
+
+    expect(clear.isConnected).toBe(false);
+    expect(document.activeElement).toBe(sheet.querySelector('h2'));
+  });
+
   it('keeps the month on Clear filters', async () => {
     await open('/transactions?category=daily&month=2026-10');
 
@@ -387,6 +418,40 @@ describe('TransactionsPage', () => {
 
     expect(listRequests().at(-1)?.params.get('cursor')).toBe('c1');
     expect(root().querySelectorAll('app-record-list tbody tr')).toHaveLength(2);
+  });
+
+  it('moves the keyboard to the first new record when the last Show more leaves', async () => {
+    await open('/transactions?period=2026-11-16');
+    records = { items: [aRecord({ id: 2 }), aRecord({ id: 3 })], nextCursor: null };
+    const more = button('Show more')!;
+    more.focus();
+    more.click();
+    await settle();
+
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement?.getAttribute('href')).toBe('/transactions/2');
+  });
+
+  it('stays quiet when the page is left while Show more loads', async () => {
+    await open('/transactions?period=2026-11-16');
+    const shown = vi.spyOn(harness.routeDebugElement?.componentInstance, 'showMore');
+    button('Show more')!.click();
+    const next = http.expectOne((req) => req.params.get('cursor') === 'c1');
+    harness.fixture.destroy();
+    next.flush({ items: [aRecord({ id: 2 })], nextCursor: null });
+
+    await expect(shown.mock.results[0]?.value).resolves.toBeUndefined();
+  });
+
+  it('leaves the keyboard on Show more while there is more', async () => {
+    await open('/transactions?period=2026-11-16');
+    records = { items: [aRecord({ id: 2 })], nextCursor: 'c2' };
+    const more = button('Show more')!;
+    more.focus();
+    more.click();
+    await settle();
+
+    expect(document.activeElement).toBe(more);
   });
 
   it('keeps Show more focusable while the next page loads, and asks for it once', async () => {

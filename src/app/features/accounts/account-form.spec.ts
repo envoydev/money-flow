@@ -137,9 +137,30 @@ describe('AccountForm', () => {
     const add = [...host.querySelectorAll('button')].find(
       (b) => b.textContent.trim() === 'Add opening amount',
     )!;
-    expect(add.disabled).toBe(true);
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    add.click();
+    await tick();
+    expect(host.querySelectorAll('.opening')).toHaveLength(10);
     await click('Remove');
+    expect(add.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('keeps the keyboard on Add opening after the tenth line and after a removed one', async () => {
+    await create();
+    const add = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Add opening amount',
+    )!;
+    add.focus();
+    for (let i = 0; i < 10; i++) await click('Add opening amount');
     expect(add.disabled).toBe(false);
+
+    const remove = [...host.querySelectorAll('button')].filter(
+      (b) => b.textContent.trim() === 'Remove',
+    );
+    remove.at(-1)!.focus();
+    remove.at(-1)!.click();
+    await tick();
+    await vi.waitFor(() => expect(document.activeElement).toBe(add));
   });
 
   it('shows a taken name in Ukrainian, never the server text', async () => {

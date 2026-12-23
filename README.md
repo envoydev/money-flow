@@ -2,7 +2,7 @@
 
 A personal money tracker for one household. The Angular app talks to a Node HTTPS API in `server/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
 
-- **Sheets analysis:** `tools/sheets` reads the budget workbooks and proposes the ledger schema in `docs/db/schema.sql`; see `docs/db/schema.md`.
+- **Sheets analysis:** `tools/sheets` reads the budget workbooks and extracts their records for the import. `docs/db/schema.md` explains the tables.
 - **Pages:** Home, Transactions, Budget, Bills, Accounts, Savings, Reports and Settings. The Add button is on every page and opens one form: Spend, Income or Move.
 - **Categories and labels:** create them in Settings or while adding a transaction, and pick an icon for your own categories; names that differ only in case (Investment, investment) are one name.
 - **Ukrainian names:** give a category, a label or a saving a second name in Ukrainian, when you create it in Settings or Savings, or later with the pencil in Settings. The Ukrainian view shows it and finds by it; records and the English view keep the first name.

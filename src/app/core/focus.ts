@@ -1,4 +1,4 @@
-import { Injector, afterNextRender } from '@angular/core';
+import { DestroyRef, Injector, afterNextRender } from '@angular/core';
 
 export function focusFirstInvalid(host: HTMLElement, injector: Injector): void {
   afterNextRender(() => host.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), {
@@ -12,6 +12,7 @@ export function focusAfterRender(
   injector: Injector,
   ...selectors: readonly string[]
 ): void {
+  if (injector.get(DestroyRef).destroyed) return;
   afterNextRender(() => focusFirst(host, selectors), { injector });
 }
 
@@ -24,6 +25,8 @@ export function focusAfterRenderIfLost(
   injector: Injector,
   ...selectors: readonly string[]
 ): void {
+  // A page left while its request ran has no next render, and Angular throws on asking for one.
+  if (injector.get(DestroyRef).destroyed) return;
   afterNextRender(
     () => {
       const active = document.activeElement;

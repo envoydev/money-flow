@@ -387,6 +387,18 @@ describe('BudgetPage', () => {
     expect(row('ZZ-Car')).toBeTruthy();
   });
 
+  it('moves the keyboard to the title when Copy plans leaves with the empty month', async () => {
+    await open(EMPTY);
+    const copy = root().querySelector<HTMLButtonElement>('app-empty-state button')!;
+    copy.focus();
+    copy.click();
+    await settle();
+    await copied({ copied: 2, from: '2026-10', budget: NOVEMBER });
+
+    expect(copy.isConnected).toBe(false);
+    expect(document.activeElement).toBe(root().querySelector('h1'));
+  });
+
   it('has the empty status in the page before a copy, and puts the notice into it', async () => {
     await open(EMPTY);
     const status = root().querySelector('[role="status"]');

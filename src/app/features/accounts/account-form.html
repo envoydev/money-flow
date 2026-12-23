@@ -86,7 +86,14 @@
         <button matButton type="button" (click)="removeOpening(i)">{{ m().remove }}</button>
       </div>
     }
-    <button matButton="outlined" type="button" [disabled]="!canAddOpening()" (click)="addOpening()">
+    <button
+      class="add-opening"
+      matButton="outlined"
+      type="button"
+      disabledInteractive
+      [disabled]="!canAddOpening()"
+      (click)="addOpening()"
+    >
       {{ m().addOpening }}
     </button>
     @if (!canAddOpening()) {
