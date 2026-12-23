@@ -92,11 +92,8 @@ export class BillsPage {
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
   readonly #storages = resource({ loader: () => this.#referenceApi.storages() });
-  // Only the Ukrainian view needs them; with none, the stored names show.
-  readonly #names = resource({
-    params: () => (this.#i18n.lang() === 'uk' ? true : undefined),
-    loader: () => this.#namesApi.names(),
-  });
+  // With none, the stored names show.
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
 
   protected readonly m = this.#i18n.text(BILLS_MESSAGES);
   protected readonly selectedTab = signal<TabKey>('all');

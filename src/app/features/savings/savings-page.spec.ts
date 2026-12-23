@@ -119,17 +119,23 @@ describe('SavingsPage', () => {
     await settle();
   }
 
-  /** Only the Ukrainian view asks for the names. */
   async function answerNames(): Promise<void> {
-    if (TestBed.inject(I18n).lang() === 'uk') {
-      await answer('/api/names', { categories: names, labels: [] });
-    }
+    await answer('/api/names', { categories: names, labels: [] });
   }
 
+  /** The page's own save reads the names too, which may hold a new saving. */
   async function reloaded(items: readonly SavingsLine[]): Promise<void> {
     await answer('/api/savings', { items });
     await answer('/api/budget', BUDGET);
     await answerNames();
+    await settle();
+  }
+
+  async function savedElsewhere(items: readonly SavingsLine[]): Promise<void> {
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/periods', PERIODS);
+    await answer('/api/savings', { items });
+    await answer('/api/budget', BUDGET);
     await settle();
   }
 
@@ -239,6 +245,7 @@ describe('SavingsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/budget', BUDGET);
     await answer('/api/savings', { items: [CAR] });
+    await answerNames();
     await settle();
 
     button(card('ZZ-Car'), 'Put in').click();
@@ -369,9 +376,7 @@ describe('SavingsPage', () => {
 
   it('loads the numbers again after a record is saved elsewhere', async () => {
     await open();
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([line({ ...HOLIDAY, savedMinor: 99900 })]);
+    await savedElsewhere([line({ ...HOLIDAY, savedMinor: 99900 })]);
     await until(() => expect(text()).toContain(`999.00 UAH`));
   });
 
@@ -439,10 +444,15 @@ describe('SavingsPage', () => {
     expect(card('ЗЗ-нове').querySelector('h3')?.textContent.trim()).toBe('ЗЗ-нове');
   });
 
-  it('asks for no names in the English view', async () => {
-    await open();
+  it('shows the Ukrainian name of a Cyrillic saving in the English view', async () => {
+    names = [
+      aCategory('savings:ЗЗ-Зразок', 'savings', null, 'ЗЗ-Авто'),
+      aCategory('savings:ZZ-Car', 'savings', null, 'ЗЗ-авто-2'),
+    ];
+    await open([line({ category: 'savings:ЗЗ-Зразок' }), CAR]);
 
-    http.expectNone('/api/names');
+    expect(card('ЗЗ-Авто').querySelector('h3')?.textContent.trim()).toBe('ЗЗ-Авто');
+    expect(card('ZZ-Car').querySelector('h3')?.textContent.trim()).toBe('ZZ-Car');
   });
 
   it('says in Ukrainian that the saving exists already', async () => {
@@ -485,9 +495,7 @@ describe('SavingsPage', () => {
     await settle();
     await type(root(), '#goal-target', '4000');
 
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([{ ...CAR, goal: { targetMinor: 290000, dueOn: '2027-03-21' } }]);
+    await savedElsewhere([{ ...CAR, goal: { targetMinor: 290000, dueOn: '2027-03-21' } }]);
 
     expect(input('goal-target').value).toBe('4000');
   });
@@ -522,6 +530,7 @@ describe('SavingsPage', () => {
 
     await failRead('/api/savings');
     await failRead('/api/budget');
+    await answerNames();
     await settle();
 
     expect(root().querySelector('app-goal-form')?.textContent).toContain('Connection lost');
@@ -537,9 +546,7 @@ describe('SavingsPage', () => {
     await settle();
     await type(root(), '#goal-target', '900');
 
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([line({ category: 'savings:ZZ-New', currency: 'UAH' })]);
+    await savedElsewhere([line({ category: 'savings:ZZ-New', currency: 'UAH' })]);
 
     expect(input('goal-target')?.value).toBe('900');
     await submit(root().querySelector('app-goal-form')!);
@@ -556,9 +563,7 @@ describe('SavingsPage', () => {
     await type(root(), '#goal-target', '4000');
     const field = input('goal-target');
 
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([line({ category: CAR.category, currency: 'EUR' }), CAR]);
+    await savedElsewhere([line({ category: CAR.category, currency: 'EUR' }), CAR]);
 
     expect(input('goal-target')).toBe(field);
     expect(field.value).toBe('4000');
@@ -572,9 +577,7 @@ describe('SavingsPage', () => {
     await type(root(), '#goal-currency', 'USD');
     await type(root(), '#goal-target', '900');
 
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([line({ category: 'savings:ZZ-New', currency: 'UAH' })]);
+    await savedElsewhere([line({ category: 'savings:ZZ-New', currency: 'UAH' })]);
 
     expect(select('goal-currency')?.value).toBe('USD');
     await submit(root().querySelector('app-goal-form')!);
@@ -733,12 +736,8 @@ describe('SavingsPage', () => {
     button(card('ZZ-Car'), 'Change goal').click();
     await settle();
 
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([line({ currency: null })]);
-    TestBed.inject(RecordsChanged).notify();
-    await answer('/api/periods', PERIODS);
-    await reloaded([CAR]);
+    await savedElsewhere([line({ currency: null })]);
+    await savedElsewhere([CAR]);
 
     expect(root().querySelector('app-goal-form')).toBeNull();
   });
@@ -765,6 +764,7 @@ describe('SavingsPage', () => {
       return http.expectOne((req) => req.url === '/api/periods');
     });
     periods.error(new ProgressEvent('error'));
+    await answerNames();
     await settle();
 
     expect(root().querySelector('app-load-failed')).not.toBeNull();
@@ -863,12 +863,15 @@ describe('SavingsPage', () => {
     };
     await remove('ZZ-Car');
     const first = http.match((r) => r.method === 'GET');
-    expect(first).toHaveLength(2);
+    const bodies: Readonly<Record<string, object>> = {
+      '/api/savings': { items: [CAR, LATE] },
+      '/api/budget': BUDGET,
+      '/api/names': { categories: names, labels: [] },
+    };
+    expect(first.map(({ request }) => request.url).sort()).toEqual(Object.keys(bodies).sort());
 
     await remove('ZZ-Late');
-    for (const request of first) {
-      request.flush(request.request.url === '/api/budget' ? BUDGET : { items: [CAR, LATE] });
-    }
+    for (const read of first) read.flush(bodies[read.request.url]!);
 
     await reloaded([{ ...CAR, goal: null }]);
   });

@@ -124,11 +124,8 @@ export class SavingsPage {
     loader: ({ params }) => this.#budgetApi.forDay(params),
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
-  // Only the Ukrainian view needs them; with none, the stored names show.
-  readonly #names = resource({
-    params: () => (this.#i18n.lang() === 'uk' ? true : undefined),
-    loader: () => this.#namesApi.names(),
-  });
+  // With none, the stored names show.
+  readonly #names = resource({ loader: () => this.#namesApi.names() });
 
   protected readonly reload = injectQueuedReload(this.#savings, this.#budget, this.#names);
 

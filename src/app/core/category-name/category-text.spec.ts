@@ -19,7 +19,7 @@ function translated(categories: readonly Category[]): NameTexts {
   const names = categories.flatMap(({ name, nameUk }) =>
     nameUk === null ? [] : [[name, nameUk] as const],
   );
-  return { ...UK, translated: { categories: new Map(names), labels: new Map() } };
+  return { ...UK, translated: { lang: 'uk', categories: new Map(names), labels: new Map() } };
 }
 
 describe('categoryTitle', () => {
@@ -123,6 +123,22 @@ describe('a category with a Ukrainian name', () => {
   it('is found by a text of the other language left in the form', () => {
     expect(categoryFromText('ЗЗ-Авто', [car, daily])).toBe('pot:ZZ-Car');
     expect(categoryFromText('ZZ-Car', [car, daily], translated([car, daily]))).toBe('pot:ZZ-Car');
+  });
+
+  it('is read back from its Ukrainian text in the English view', () => {
+    const machine = aCategory('pot:ЗЗ-Зразок', 'pot', null, 'ЗЗ-Авто');
+    const texts: NameTexts = {
+      ...CORE_MESSAGES.en,
+      translated: {
+        lang: 'en',
+        categories: new Map([[machine.name, 'ЗЗ-Авто']]),
+        labels: new Map(),
+      },
+    };
+
+    expect(categoryText(machine.name, [machine, daily], texts)).toBe('ЗЗ-Авто');
+    expect(categoryText(daily.name, [machine, daily], texts)).toBe('Everyday');
+    expect(categoryFromText('ЗЗ-Авто', [machine, daily], texts)).toBe(machine.name);
   });
 
   it('is not guessed when two have the typed Ukrainian name', () => {

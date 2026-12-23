@@ -11,8 +11,21 @@ function ukrainian(labels: readonly Label[]): NameTexts {
   const names = labels.flatMap(({ name, nameUk }) =>
     nameUk === null ? [] : [[name, nameUk] as const],
   );
-  return { ...CORE_MESSAGES.uk, translated: { categories: new Map(), labels: new Map(names) } };
+  return {
+    ...CORE_MESSAGES.uk,
+    translated: { lang: 'uk', categories: new Map(), labels: new Map(names) },
+  };
 }
+
+/** The English view, where one label has a Cyrillic stored name. */
+const EN_WITH_ONE: NameTexts = {
+  ...CORE_MESSAGES.en,
+  translated: {
+    lang: 'en',
+    categories: new Map(),
+    labels: new Map([['ЗЗ-бензин', 'ЗЗ-пальне']]),
+  },
+};
 
 describe('the text of a label', () => {
   const fuel = aLabel('ZZ-fuel', 'ЗЗ-пальне');
@@ -30,6 +43,13 @@ describe('the text of a label', () => {
     expect(labelText('ZZ-fuel', labels, ukrainian(labels))).toBe('ЗЗ-пальне');
     expect(labelFromText(' ЗЗ-Пальне ', labels, ukrainian(labels))).toBe('ZZ-fuel');
     expect(labelFromText('ЗЗ-пальне', labels, EN)).toBe('ZZ-fuel');
+  });
+
+  it('reads a Ukrainian text back in the English view', () => {
+    const labels = [aLabel('ЗЗ-бензин', 'ЗЗ-пальне'), rent];
+
+    expect(labelText('ЗЗ-бензин', labels, EN_WITH_ONE)).toBe('ЗЗ-пальне');
+    expect(labelFromText('ЗЗ-пальне', labels, EN_WITH_ONE)).toBe('ЗЗ-бензин');
   });
 
   it('leaves a new name as it was typed, and gives a known one its stored spelling', () => {
@@ -80,6 +100,16 @@ describe('the options of a label list', () => {
     expect(labelOptions([...labels].reverse(), EN).map(({ title }) => title)).toEqual([
       'ZZ-c',
       'ZZ-b',
+      'ZZ-a',
+    ]);
+  });
+
+  it('keep that order in the English view when one is shown in Ukrainian', () => {
+    const mixed = [aLabel('ZZ-c'), aLabel('ЗЗ-бензин', 'ЗЗ-пальне'), aLabel('ZZ-a')];
+
+    expect(labelOptions(mixed, EN_WITH_ONE).map(({ title }) => title)).toEqual([
+      'ZZ-c',
+      'ЗЗ-пальне',
       'ZZ-a',
     ]);
   });

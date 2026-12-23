@@ -89,6 +89,8 @@ const LOADED = {
     lostMarks: [],
     billsPaidInSheet: [],
     doubled: [],
+    textsTranslated: 0,
+    textsUntranslated: 0,
   },
 } as const;
 
@@ -275,6 +277,51 @@ describe('importSheets', () => {
     expect(result).toEqual(LOADED);
     const counts = await rowCounts();
     expect([counts['records'], counts['balances'], counts['source_files']]).toEqual([0, 0, 0]);
+  });
+});
+
+describe('the Ukrainian texts of an import', () => {
+  const withNote = (label: string) => {
+    const fixture = anExtraction();
+    fixture.records[0]!.label = label;
+    return extractionOf(fixture);
+  };
+  const texts = async () =>
+    (await pool.query('SELECT original, uk FROM text_translations ORDER BY original')).rows;
+
+  beforeEach(async () => {
+    await importSheets(pool, 'alice', await withNote('ЗЗ-хлеб 2'), { dryRun: false });
+    await pool.query(
+      `INSERT INTO text_translations (user_id, original, uk)
+       SELECT id, 'ЗЗ-хлеб 2', 'ЗЗ-хліб 2' FROM users WHERE username = 'alice'`,
+    );
+  });
+
+  it('translates a known wording with a new number and keeps the known texts', async () => {
+    const result = await importSheets(pool, 'alice', await withNote('ЗЗ-хлеб 5'), {
+      dryRun: false,
+    });
+
+    expect(result).toMatchObject({ counts: { textsTranslated: 1, textsUntranslated: 0 } });
+    expect(await texts()).toEqual([
+      { original: 'ЗЗ-хлеб 2', uk: 'ЗЗ-хліб 2' },
+      { original: 'ЗЗ-хлеб 5', uk: 'ЗЗ-хліб 5' },
+    ]);
+  });
+
+  it('counts the same in a dry run and saves no text', async () => {
+    const result = await importSheets(pool, 'alice', await withNote('ЗЗ-хлеб 5'), {
+      dryRun: true,
+    });
+
+    expect(result).toMatchObject({ counts: { textsTranslated: 1, textsUntranslated: 0 } });
+    expect(await texts()).toHaveLength(1);
+  });
+
+  it('counts a new wording as one with no translation yet', async () => {
+    const result = await importSheets(pool, 'alice', await withNote('ЗЗ-сыр'), { dryRun: false });
+
+    expect(result).toMatchObject({ counts: { textsTranslated: 0, textsUntranslated: 1 } });
   });
 });
 

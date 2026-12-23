@@ -1,8 +1,10 @@
 import type { Category } from '../api/api-types';
 import { CORE_EN, type CoreMessages } from '../core.messages';
+import type { Lang } from '../i18n/i18n';
 
-/** The Ukrainian names by the stored name; both maps are empty in the English view. */
+/** The Ukrainian names to show, by the stored name; the English view holds only those of Cyrillic names. */
 export interface TranslatedNames {
+  readonly lang: Lang;
   readonly categories: ReadonlyMap<string, string>;
   readonly labels: ReadonlyMap<string, string>;
 }
@@ -10,7 +12,11 @@ export interface TranslatedNames {
 /** The app's own texts plus the names the user translated. */
 export type NameTexts = CoreMessages & { readonly translated: TranslatedNames };
 
-export const NO_TRANSLATED_NAMES: TranslatedNames = { categories: new Map(), labels: new Map() };
+export const NO_TRANSLATED_NAMES: TranslatedNames = {
+  lang: 'en',
+  categories: new Map(),
+  labels: new Map(),
+};
 
 const TEXTS_EN: NameTexts = { ...CORE_EN, translated: NO_TRANSLATED_NAMES };
 
@@ -25,7 +31,7 @@ export function savingName(title: string): string {
   return `${SAVINGS_PREFIX}${title}`;
 }
 
-/** The Ukrainian name in the Ukrainian view, else the category's own title. */
+/** The Ukrainian name where the view shows one, else the category's own title. */
 export function categoryTitle(name: string | null, m: NameTexts = TEXTS_EN): string {
   if (name === null) return m.noCategory;
   return m.translated.categories.get(name) ?? ownTitle(name, m);

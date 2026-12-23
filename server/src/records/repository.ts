@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
 import { type CategoryKind, hiddenTagSql } from '../periods/category-kinds.ts';
+import { shownText } from '../translations/shown-text.ts';
 import { lockCell } from '../workbook/repository.ts';
 import {
   CATEGORY_KIND,
@@ -112,8 +113,9 @@ async function canNameStorage(
   return rows[0]?.kind === 'savings';
 }
 
-export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction, label,
+export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction,
   storage_id, move_id, unsettled_cell_id, source_cell_id, counted, came_back, created_at,
+  ${shownText('records')} AS label,
   ${CATEGORY_NAME} AS category, ${CATEGORY_KIND} AS category_kind,
   ARRAY(SELECT t.name FROM ${VISIBLE_TAGS} ORDER BY t.name) AS labels`;
 

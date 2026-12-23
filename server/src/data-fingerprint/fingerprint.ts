@@ -23,6 +23,7 @@ const COUNTED_TABLES = [
   'unsettled_cells',
   'category_plans',
   'savings_goals',
+  'text_translations',
 ] as const;
 
 // An import gives a sheet's rows new ids, so these parts name a row by its cell in the sheet.
@@ -105,6 +106,8 @@ const PARTS: Readonly<Record<string, string>> = {
     UNION ALL
     SELECT 'label', id, to_jsonb(tags) ->> 'name_uk' FROM tags
      ORDER BY kind, id`,
+  'Ukrainian texts': `
+    SELECT user_id, original, uk FROM text_translations ORDER BY user_id, original COLLATE "C"`,
   plans: `
     SELECT user_id, category_id, period_month, currency, amount_minor FROM category_plans ORDER BY id`,
   'savings goals': `
@@ -113,7 +116,10 @@ const PARTS: Readonly<Record<string, string>> = {
 };
 
 /** The parts that read a table added after migration 0011; without the table they have no rows. */
-const PART_TABLES: Readonly<Record<string, string>> = { 'savings goals': 'savings_goals' };
+const PART_TABLES: Readonly<Record<string, string>> = {
+  'savings goals': 'savings_goals',
+  'Ukrainian texts': 'text_translations',
+};
 
 export async function fingerprint(pool: pg.Pool): Promise<Fingerprint> {
   const client = await pool.connect();

@@ -72,6 +72,8 @@ function countLines(counts: ImportCounts, extraction: Extraction): string[] {
       `paid bills kept: ${counts.paidBillsKept}`,
     `marks moved: ${counts.marksMoved}, lost: ${counts.lostMarks.length}, ` +
       `bills paid in the sheet: ${counts.billsPaidInSheet.length}`,
+    `texts translated by known words ${counts.textsTranslated}, ` +
+      `no translation yet ${counts.textsUntranslated}`,
   ];
 }
 

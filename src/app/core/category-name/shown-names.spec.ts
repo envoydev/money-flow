@@ -4,11 +4,12 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { aCategory, aLabel } from '../../../testing/api-fixtures';
 import { NamesApi } from '../api/names-api';
+import type { Names } from '../api/api-types';
 import { Session } from '../auth/session';
 import { I18n } from '../i18n/i18n';
 import { ShownNames } from './shown-names';
 
-const NAMES = {
+const NAMES: Names = {
   categories: [aCategory('ZZ-car', 'custom', null, 'ЗЗ-авто'), aCategory('ZZ-home')],
   labels: [aLabel('ZZ-fuel', 'ЗЗ-пальне'), aLabel('ZZ-rent')],
 };
@@ -31,17 +32,27 @@ describe('ShownNames', () => {
     localStorage.clear();
   });
 
-  async function readNames(): Promise<void> {
+  async function readNames(answer: Names = NAMES): Promise<void> {
     const names = TestBed.inject(NamesApi).names();
-    http.expectOne('/api/names').flush(NAMES);
+    http.expectOne('/api/names').flush(answer);
     await names;
   }
 
-  it('translates nothing in the English view', async () => {
-    await readNames();
+  it('holds only the names with a Cyrillic stored name in the English view', async () => {
+    await readNames({
+      categories: [...NAMES.categories, aCategory('ЗЗ-Зразок', 'custom', null, 'ЗЗ-Авто')],
+      labels: [...NAMES.labels, aLabel('ЗЗ-бензин', 'ЗЗ-пальне'), aLabel('ЗЗ-дім')],
+    });
 
-    expect(shown.texts().translated.categories.size).toBe(0);
-    expect(shown.texts().translated.labels.size).toBe(0);
+    expect([...shown.texts().translated.categories]).toEqual([['ЗЗ-Зразок', 'ЗЗ-Авто']]);
+    expect([...shown.texts().translated.labels]).toEqual([['ЗЗ-бензин', 'ЗЗ-пальне']]);
+    expect(shown.texts().noCategory).toBe('No category');
+  });
+
+  it('says which language it is in', () => {
+    expect(shown.texts().translated.lang).toBe('en');
+    TestBed.inject(I18n).setLang('uk');
+    expect(shown.texts().translated.lang).toBe('uk');
   });
 
   it('holds the names that have a Ukrainian one in the Ukrainian view', async () => {

@@ -3,6 +3,7 @@ import { rollback } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
 import { SHEET_CATEGORIES } from '../periods/category-kinds.ts';
 import { reperiodAppRecords } from '../periods/repository.ts';
+import { translateKnownWordings } from '../translations/known-wordings.ts';
 import { placeCells, type StoredCell } from './cells.ts';
 import { type Double, findBankDoubles, findDoubles } from './doubles.ts';
 import { ExtractionError, toMinor, type ExtractedRecord, type Extraction } from './extraction.ts';
@@ -31,6 +32,9 @@ export interface ImportCounts {
   readonly billsPaidInSheet: readonly { readonly was: number; readonly is: number }[];
   /** The records added in the app that the sheet may now hold as well. */
   readonly doubled: readonly Double[];
+  /** Texts that got their Ukrainian text from a known wording with other numbers. */
+  readonly textsTranslated: number;
+  readonly textsUntranslated: number;
 }
 
 interface PaidBill {
@@ -553,6 +557,7 @@ export async function loadExtraction(
   });
   const cellCounts = await loadCells(client, userId, extraction);
   await reperiodAppRecords(client, userId);
+  const texts = await translateKnownWordings(client, userId);
 
   return {
     records: recordRows.length,
@@ -569,6 +574,8 @@ export async function loadExtraction(
     lostMarks: placed.lost,
     billsPaidInSheet,
     doubled,
+    textsTranslated: texts.translated,
+    textsUntranslated: texts.untranslated,
   };
 }
 

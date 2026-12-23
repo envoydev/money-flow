@@ -12,6 +12,7 @@ import { billsPlugin } from './routes.ts';
 interface Bill {
   id: number;
   status: string;
+  note: string | null;
   paidOn: string | null;
 }
 
@@ -123,6 +124,18 @@ describe('GET /api/bills', () => {
       [today]: 'to_pay',
       [tomorrow]: 'to_pay',
     });
+  });
+
+  it('shows the Ukrainian text of a bill, also when it is paid', async () => {
+    const id = await add('mandatory', 'planned');
+    await pool.query(`UPDATE records SET label = 'ЗЗ-свет' WHERE id = $1`, [id]);
+    await pool.query(
+      `INSERT INTO text_translations (user_id, original, uk) VALUES ($1, 'ЗЗ-свет', 'ЗЗ-світло')`,
+      [alice.id],
+    );
+
+    expect((await bills()).map((bill) => bill.note)).toEqual(['ЗЗ-світло']);
+    expect((await pay(id)).json<Bill>().note).toBe('ЗЗ-світло');
   });
 
   it('calls a bill with no day overdue only after its period', async () => {

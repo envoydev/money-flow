@@ -65,6 +65,7 @@ const COUNTS = 'records 3, balances 1, flags 2, skipped cells 1, total mismatche
 const SETTLE =
   'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 0, paid bills kept: 0';
 const MARKS = 'marks moved: 0, lost: 0, bills paid in the sheet: 0';
+const TEXTS = 'texts translated by known words 0, no translation yet 0';
 
 async function mark(extractId: string, change: string): Promise<number> {
   const { rows } = await pool.query<{ id: number }>(
@@ -98,7 +99,7 @@ describe('sheets:import', () => {
     const dir = await dirFor();
 
     expect(await runSheetsImport(['alice', dir, '--dry-run'], run.deps)).toBe(0);
-    expect(run.out).toEqual([COUNTS, SETTLE, MARKS, 'dry run - nothing saved']);
+    expect(run.out).toEqual([COUNTS, SETTLE, MARKS, TEXTS, 'dry run - nothing saved']);
     expect(await recordCount()).toBe(0);
     expect(await exists(join(dir, 'import-report.md'))).toBe(false);
   });
@@ -112,6 +113,7 @@ describe('sheets:import', () => {
       COUNTS,
       SETTLE,
       MARKS,
+      TEXTS,
       `report written to ${join(dir, 'import-report.md')}`,
     ]);
     expect(run.err).toEqual([]);
@@ -148,6 +150,7 @@ describe('sheets:import', () => {
       'records 2, balances 1, flags 2, skipped cells 1, total mismatches 1 files',
       'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 1, paid bills kept: 0',
       'marks moved: 0, lost: 1, bills paid in the sheet: 0',
+      TEXTS,
     ];
 
     it.each([{ flags: [] }, { flags: ['--dry-run'] }])(
@@ -173,7 +176,7 @@ describe('sheets:import', () => {
 
       expect(await runSheetsImport(['alice', dir, '--accept-lost'], run.deps)).toBe(0);
 
-      expect(run.out.slice(0, 3)).toEqual(lines);
+      expect(run.out.slice(0, lines.length)).toEqual(lines);
       expect(run.err).toEqual(['warning: 1 records lost their marks']);
       expect(await recordCount()).toBe(2);
     });

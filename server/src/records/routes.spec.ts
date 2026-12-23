@@ -850,6 +850,49 @@ async function idsOf(query: string, as: SignedIn = asAlice): Promise<number[]> {
   return (await page(query, as)).items.map((item) => item.id);
 }
 
+async function translate(userId: number, original: string, uk: string): Promise<void> {
+  await pool.query('INSERT INTO text_translations (user_id, original, uk) VALUES ($1, $2, $3)', [
+    userId,
+    original,
+    uk,
+  ]);
+}
+
+describe('the Ukrainian text of a note', () => {
+  const notes = async (as?: SignedIn) => (await page('', as)).items.map((item) => item.note);
+
+  it('takes the place of the stored note, which never changes', async () => {
+    await translate(alice.id, 'ЗЗ-хлеб', 'ЗЗ-хліб');
+    const id = await idOf({ note: 'ЗЗ-хлеб' });
+
+    expect(await notes()).toEqual(['ЗЗ-хліб']);
+    expect((await getOne(id)).json<{ note: string }>().note).toBe('ЗЗ-хліб');
+    const patched = await patch(id, { category: null, labels: ['ZZ-food'] });
+    expect(patched.json<{ note: string }>().note).toBe('ЗЗ-хліб');
+    const { rows } = await pool.query('SELECT label FROM records WHERE id = $1', [id]);
+    expect(rows).toEqual([{ label: 'ЗЗ-хлеб' }]);
+  });
+
+  it('shows again on a record that is deleted and added once more', async () => {
+    await translate(alice.id, 'ЗЗ-хлеб', 'ЗЗ-хліб');
+    await insert(alice.id, { note: 'ЗЗ-хлеб' });
+    await pool.query('DELETE FROM records');
+    await insert(alice.id, { note: 'ЗЗ-хлеб' });
+
+    expect(await notes()).toEqual(['ЗЗ-хліб']);
+  });
+
+  it('belongs to one user, and a note without one stays as it is', async () => {
+    await translate(alice.id, 'ЗЗ-хлеб', 'ЗЗ-хліб');
+    await insert(bob.id, { note: 'ЗЗ-хлеб' });
+    await insert(alice.id, { note: 'ZZ-tea' });
+    await insert(alice.id, { note: null });
+
+    expect(await notes(await signIn(app, bob))).toEqual(['ЗЗ-хлеб']);
+    expect(await notes()).toEqual([null, 'ZZ-tea']);
+  });
+});
+
 describe('searching and filtering the list', () => {
   it('finds a text in the note and in a label, in any case, and only for the own user', async () => {
     const note = await idOf({ note: 'Morning Coffee' });
@@ -882,6 +925,18 @@ describe('searching and filtering the list', () => {
     expect((await idsOf(`?q=${encodeURIComponent('АВТО')}`)).sort()).toEqual(
       [label, category].sort(),
     );
+  });
+
+  it('finds a note by its stored text and by its Ukrainian one, in any case', async () => {
+    await translate(alice.id, 'ЗЗ-хлеб', 'ЗЗ-хліб');
+    const bread = await idOf({ note: 'ЗЗ-хлеб' });
+    await idOf({ note: 'ЗЗ-сир' });
+    await insert(bob.id, { note: 'ЗЗ-хлеб' });
+    const asBob = await signIn(app, bob);
+
+    expect(await idsOf(`?q=${encodeURIComponent('ХЛЕБ')}`)).toEqual([bread]);
+    expect(await idsOf(`?q=${encodeURIComponent('ХЛІБ')}`)).toEqual([bread]);
+    expect(await idsOf(`?q=${encodeURIComponent('ХЛІБ')}`, asBob)).toEqual([]);
   });
 
   it('reads the search signs of SQL as plain text', async () => {

@@ -1,7 +1,7 @@
 import type { Label } from '../api/api-types';
 import { type NameTexts, nameWithUkrainian, sameText } from './category-text';
 
-/** The Ukrainian name in the Ukrainian view, else the stored name. */
+/** The Ukrainian name where the view shows one, else the stored name. */
 export function labelTitle(name: string, m: NameTexts): string {
   return m.translated.labels.get(name) ?? name;
 }
@@ -46,10 +46,10 @@ export interface LabelOption {
   readonly title: string;
 }
 
-/** The labels to pick from; the server orders them by the stored name, which translated titles do not follow. */
+/** The labels to pick from; the server orders them by the stored name, which the titles of the Ukrainian view do not follow. */
 export function labelOptions(labels: readonly Label[], m: NameTexts): readonly LabelOption[] {
   const options = labels.map(({ name }) => ({ value: name, title: labelText(name, labels, m) }));
-  return m.translated.labels.size === 0
-    ? options
-    : options.sort((a, b) => a.title.localeCompare(b.title, 'uk'));
+  return m.translated.lang === 'uk'
+    ? options.sort((a, b) => a.title.localeCompare(b.title, 'uk'))
+    : options;
 }

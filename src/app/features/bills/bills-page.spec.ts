@@ -51,7 +51,7 @@ const PAID_URL = '/api/bills/2/paid';
 describe('BillsPage', () => {
   let harness: RouterTestingHarness;
   let http: HttpTestingController;
-  /** What the Ukrainian view hears when it asks for the names. */
+  /** What the page hears when it asks for the names. */
   let nameAnswer: readonly Category[] | 'fail';
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
@@ -96,9 +96,7 @@ describe('BillsPage', () => {
     current: { start: '2026-11-16', end: '2026-12-15' },
   };
 
-  /** Only the Ukrainian view asks for the names. */
   async function answerNames(): Promise<void> {
-    if (TestBed.inject(I18n).lang() !== 'uk') return;
     const read = await vi.waitFor(() => http.expectOne('/api/names'));
     if (nameAnswer === 'fail') read.flush(null, failure);
     else read.flush({ categories: nameAnswer, labels: [] });
@@ -448,6 +446,7 @@ describe('BillsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: [] });
     http.expectOne('/api/periods?today=2026-12-07').flush(null, failure);
+    await answerNames();
     await settle();
 
     expect(text()).not.toContain('Loading');
@@ -531,6 +530,7 @@ describe('BillsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: [] });
     await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: [] });
+    await answerNames();
     await settle();
 
     root().querySelector<HTMLButtonElement>('app-empty-state button')!.click();
@@ -558,6 +558,7 @@ describe('BillsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: [] });
     await answer('/api/bills?period=2026-11-16&today=2026-12-08', { items: FOUR });
+    await answerNames();
     await settle();
   });
 
@@ -710,10 +711,14 @@ describe('BillsPage', () => {
     expect(root().querySelector('app-load-failed')).toBeNull();
   });
 
-  it('asks for no names in the English view', async () => {
-    await open();
+  it('shows the Ukrainian name of a Cyrillic category in the English view', async () => {
+    nameAnswer = [
+      aCategory('ЗЗ-Зразок', 'custom', null, 'ЗЗ-Авто'),
+      aCategory('ZZ-Rent', 'custom', null, 'ЗЗ-оренда'),
+    ];
+    await open([bill({ id: 5, category: 'ЗЗ-Зразок' }), bill({ id: 6, category: 'ZZ-Rent' })]);
 
-    http.expectNone('/api/names');
+    expect(names()).toEqual(['ЗЗ-Авто', 'ZZ-Rent']);
   });
 
   it('speaks only Ukrainian in uk mode', async () => {

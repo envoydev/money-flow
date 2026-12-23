@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { foldName } from '../names/names.ts';
+import { shownText } from '../translations/shown-text.ts';
 import {
   type CategoryKindOrNone,
   type CategoryKind,
@@ -155,7 +156,7 @@ export async function periodBalances(
   start: string,
 ): Promise<Balance[]> {
   const { rows } = await pool.query<Balance>(
-    `SELECT kind, label AS name, amount_minor AS "amountMinor", currency
+    `SELECT kind, ${shownText('balances')} AS name, amount_minor AS "amountMinor", currency
        FROM balances
       WHERE user_id = $1 AND period_start = $2::date
       ORDER BY kind, label, id`,

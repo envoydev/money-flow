@@ -1,4 +1,5 @@
 import { hiddenTagSql } from '../periods/category-kinds.ts';
+import { shownText } from '../translations/shown-text.ts';
 
 export interface RecordFilter {
   readonly period?: string;
@@ -13,7 +14,7 @@ export interface RecordFilter {
   readonly counted?: boolean;
   readonly cameBack?: boolean;
   readonly planned?: boolean;
-  /** Looked for in the note, in the labels and in the Ukrainian names. */
+  /** Looked for in the note, in the labels and in the Ukrainian text of a note, label or category. */
   readonly text?: string;
   /** Categories whose shown name holds the text; the browser knows the shown names. */
   readonly textCategories?: readonly string[];
@@ -79,6 +80,7 @@ export function filterSql(userId: number, filter: RecordFilter): FilterSql {
     const pattern = bind(likePattern(filter.text));
     const names = bind(filter.textCategories ?? []);
     conditions.push(`(label ILIKE ${pattern}
+      OR ${shownText('records')} ILIKE ${pattern}
       OR EXISTS (SELECT 1 FROM ${VISIBLE_TAGS} AND (t.name ILIKE ${pattern} OR t.name_uk ILIKE ${pattern}))
       OR category_id IN (SELECT c.id FROM categories AS c
                           WHERE c.user_id = $1

@@ -314,6 +314,23 @@ describe('GET /api/periods/:start/balances', () => {
       { kind: 'pot', name: 'ZZ-a', amountMinor: 1000, currency: 'UAH' },
     ]);
   });
+
+  it('shows the Ukrainian name of a balance and keeps the order of the stored names', async () => {
+    await balance(alice.id, NOVEMBER, 'pot', 'ЗЗ-а-отпуск', 100);
+    await balance(alice.id, NOVEMBER, 'pot', 'ЗЗ-б', 200);
+    await pool.query(
+      `INSERT INTO text_translations (user_id, original, uk)
+       VALUES ($1, 'ЗЗ-а-отпуск', 'ЗЗ-відпустка')`,
+      [alice.id],
+    );
+
+    const res = await get('/api/periods/2026-11-16/balances');
+
+    expect(res.json<{ name: string }[]>().map(({ name }) => name)).toEqual([
+      'ЗЗ-відпустка',
+      'ЗЗ-б',
+    ]);
+  });
 });
 
 describe('GET /api/names', () => {

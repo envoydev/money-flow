@@ -146,6 +146,27 @@ describe('fingerprint', () => {
     expect(differingParts(before, await fingerprint(pool)).sort()).toEqual([...parts].sort());
   });
 
+  it('names the Ukrainian texts alone when one of them changes', async () => {
+    await migrate(pool);
+    await pool.query(
+      `INSERT INTO text_translations (user_id, original, uk) VALUES (1, 'ЗЗ-хлеб', 'ЗЗ-хліб')`,
+    );
+    const before = await fingerprint(pool);
+
+    await pool.query(`UPDATE text_translations SET uk = 'ЗЗ-булка'`);
+
+    expect(differingParts(before, await fingerprint(pool))).toEqual(['Ukrainian texts']);
+  });
+
+  it('gives no Ukrainian texts for a database from before migration 0019', async () => {
+    await migrate(pool, { upTo: 18 });
+
+    const parts = await fingerprint(pool);
+
+    expect(parts['rows text_translations']).toBe('0');
+    expect(parts['Ukrainian texts']).toMatch(/^0 /);
+  });
+
   it('names the parts that a mark for money that came back changes', async () => {
     await migrate(pool);
     await pool.query('UPDATE records SET counted = FALSE WHERE id = 1');
