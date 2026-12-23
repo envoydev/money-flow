@@ -1,0 +1,30 @@
+<form novalidate aria-labelledby="name-uk-title" (submit)="onSubmit($event)">
+  <h3 id="name-uk-title">{{ m().nameUkOf(shownAs()) }}</h3>
+  <div class="row">
+    <mat-form-field>
+      <mat-label>{{ m().nameUkField }}</mat-label>
+      <input
+        matInput
+        lang="uk"
+        id="name-uk"
+        autocomplete="off"
+        [attr.aria-describedby]="fieldError() ? 'name-uk-error' : 'name-uk-hint'"
+        [formField]="form.nameUk"
+        (input)="edited.emit()"
+      />
+      <mat-hint id="name-uk-hint">{{ m().nameUkHint }}</mat-hint>
+      @if (fieldError(); as text) {
+        <mat-error id="name-uk-error">{{ text }}</mat-error>
+      }
+    </mat-form-field>
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
+      {{ m().save }}
+    </button>
+    <button matButton="outlined" type="button" (click)="cancelled.emit()">{{ m().cancel }}</button>
+  </div>
+  @if (error(); as text) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+</form>

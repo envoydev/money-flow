@@ -25,7 +25,7 @@ describe('englishLeftIn', () => {
   });
 
   it('leaves out the allowed names and single letters', () => {
-    const root = rootOf('<p>MoneyFlow ZZ-Car x 5 USD</p>');
+    const root = rootOf('<p>Money Flow ZZ-Car x 5 USD</p>');
 
     expect(englishLeftIn(root, ['ZZ-Car'])).toEqual([]);
   });

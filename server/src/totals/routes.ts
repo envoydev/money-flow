@@ -2,7 +2,7 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { isRealDay } from '../http/validation.ts';
+import { DAY_PATTERN, isRealDay } from '../http/validation.ts';
 import { periodTotals, yearTotals } from './repository.ts';
 
 export interface TotalsPluginOptions {
@@ -35,7 +35,7 @@ const periodsSchema = {
     additionalProperties: false,
     required: ['end', 'count'],
     properties: {
-      end: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+      end: { type: 'string', pattern: DAY_PATTERN },
       count: { type: 'string', pattern: '^([1-9]|1[0-9]|2[0-4])$' },
     },
   },

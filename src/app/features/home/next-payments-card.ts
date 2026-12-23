@@ -10,13 +10,13 @@ import { RouterLink } from '@angular/router';
 import { BillsApi, type Bill } from '../../core/api/bills-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { CategoryName } from '../../core/category-name/category-name';
-import { localToday } from '../../core/dates';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { categoryIcon } from '../../core/icon/icons';
 import { NO_PICKED_ICONS, type PickedIcons } from '../../core/icon/picked-icons';
 import { LoadFailed } from '../../core/load-failed/load-failed';
+import { LocalDay } from '../../core/local-day';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { money, shortDay } from './home-sums';
 import { HOME_MESSAGES } from './home.messages';
@@ -48,9 +48,10 @@ export class NextPaymentsCard {
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(HOME_MESSAGES);
 
+  readonly #today = inject(LocalDay).day;
   protected readonly bills = resource({
-    params: () => this.start(),
-    loader: ({ params }) => this.#api.listBills(params, localToday()),
+    params: () => ({ period: this.start(), today: this.#today() }),
+    loader: ({ params }) => this.#api.listBills(params.period, params.today),
   });
 
   protected readonly rows = computed(() =>
@@ -62,7 +63,7 @@ export class NextPaymentsCard {
         id: bill.id,
         title: bill.label,
         category: bill.category,
-        icon: categoryIcon(bill.category, this.icons().get(bill.category ?? '')),
+        icon: categoryIcon(bill.category, bill.categoryKind, this.icons().get(bill.category ?? '')),
         day: bill.occurredOn === null ? '' : shortDay(bill.occurredOn, this.#core()),
         overdue: bill.status === 'overdue',
         amount: money(Math.abs(bill.amountMinor), bill.currency, this.exponents()),

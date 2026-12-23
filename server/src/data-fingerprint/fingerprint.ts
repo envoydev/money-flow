@@ -22,19 +22,21 @@ const COUNTED_TABLES = [
   'sheet_totals',
   'unsettled_cells',
   'category_plans',
+  'savings_goals',
 ] as const;
 
 // An import gives a sheet's rows new ids, so these parts name a row by its cell in the sheet.
 const CELL = `coalesce(sc.extract_id, 'app ' || r.id)`;
 const FROM_CELLS = 'records AS r LEFT JOIN source_cells AS sc ON sc.id = r.source_cell_id';
 
-// Every statement reads only columns that exist since migration 0011, so the same command
-// runs before and after an update.
+// A column added after migration 0011 is read through to_jsonb, which gives NULL where it does not
+// exist yet, so the same command runs before and after an update.
 const PARTS: Readonly<Record<string, string>> = {
   records: `
     SELECT r.id, r.user_id, r.occurred_on, r.period_start, r.period_end, r.amount_minor, r.currency,
            r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
-           r.source_cell_id, extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at
+           r.source_cell_id, extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
+           to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref
       FROM records AS r LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY r.id`,
   'record labels': `
@@ -44,7 +46,8 @@ const PARTS: Readonly<Record<string, string>> = {
   'records by sheet cell': `
     SELECT ${CELL} AS cell, r.user_id, r.occurred_on, r.period_start, r.period_end, r.amount_minor,
            r.currency, r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
-           extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at
+           extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
+           to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref
       FROM ${FROM_CELLS} LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY cell`,
   'labels by sheet cell': `
@@ -87,26 +90,48 @@ const PARTS: Readonly<Record<string, string>> = {
            dismissed_at IS NOT NULL AS dismissed
       FROM unsettled_cells ORDER BY id`,
   'names of categories and labels': `
-    SELECT 'category' AS kind, id, user_id, name FROM categories
+    SELECT 'category' AS kind, id, user_id, name, to_jsonb(categories) ->> 'icon' AS icon
+      FROM categories
     UNION ALL
-    SELECT 'label', id, user_id, name FROM tags
+    SELECT 'label', id, user_id, name, NULL FROM tags
+     ORDER BY kind, id`,
+  'Ukrainian names': `
+    SELECT 'category' AS kind, id, to_jsonb(categories) ->> 'name_uk' AS name_uk FROM categories
+    UNION ALL
+    SELECT 'label', id, to_jsonb(tags) ->> 'name_uk' FROM tags
      ORDER BY kind, id`,
   plans: `
     SELECT user_id, category_id, period_month, currency, amount_minor FROM category_plans ORDER BY id`,
+  'savings goals': `
+    SELECT user_id, category_id, currency, target_minor, due_on FROM savings_goals ORDER BY id`,
   settings: 'SELECT id, name, username, period_start_day FROM users ORDER BY id',
 };
+
+/** The parts that read a table added after migration 0011; without the table they have no rows. */
+const PART_TABLES: Readonly<Record<string, string>> = { 'savings goals': 'savings_goals' };
 
 export async function fingerprint(pool: pg.Pool): Promise<Fingerprint> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const { rows: missing } = await client.query<{ name: string }>(
+      'SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NULL',
+      [COUNTED_TABLES],
+    );
+    const absent = new Set(missing.map(({ name }) => name));
     const parts: Record<string, string> = {};
     for (const table of COUNTED_TABLES) {
+      if (absent.has(table)) {
+        parts[`rows ${table}`] = '0';
+        continue;
+      }
       const { rows } = await client.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`);
       parts[`rows ${table}`] = String(rows[0]?.n);
     }
     for (const [name, sql] of Object.entries(PARTS)) {
-      const { rows } = await client.query<unknown[]>({ text: sql, rowMode: 'array' });
+      const { rows } = absent.has(PART_TABLES[name] ?? '')
+        ? { rows: [] }
+        : await client.query<unknown[]>({ text: sql, rowMode: 'array' });
       const hash = createHash('sha256');
       for (const row of rows) hash.update(`${JSON.stringify(row)}\n`);
       parts[name] = `${rows.length} ${hash.digest('hex')}`;

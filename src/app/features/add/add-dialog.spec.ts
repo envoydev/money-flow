@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CURRENCIES, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
 import { App } from '../../app';
 import { appConfig } from '../../app.config';
 import { AddOpener } from '../../core/add-opener';
@@ -18,7 +18,10 @@ const LIST: PeriodList = {
   current: { start: PERIOD_START, end: '2026-12-15' },
 };
 const BUDGET = { month: '2026-11', period: { start: PERIOD_START, end: '2026-12-15' }, lines: [] };
-const NAMES: Names = { blocks: ['daily', 'savings:Bank savings'], labels: [] };
+const NAMES: Names = {
+  categories: [aCategory('daily', 'sheet'), aCategory('savings:Bank savings', 'savings')],
+  labels: [],
+};
 
 describe('The Add dialog over a page', () => {
   let fixture: ComponentFixture<App>;

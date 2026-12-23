@@ -4,7 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { AppError } from '../http/errors.ts';
-import { MAX_PASSWORD } from './credentials.ts';
+import { MAX_PASSWORD, normalizeUsername } from './credentials.ts';
 import {
   authOf,
   clearSessionCookies,
@@ -42,10 +42,6 @@ const loginSchema = {
     },
   },
 } as const;
-
-export function normalizeUsername(value: string): string {
-  return value.trim().toLowerCase();
-}
 
 function loginRateKey(request: FastifyRequest): string {
   const body = request.body;
@@ -90,7 +86,12 @@ export const authPlugin = fp<AuthPluginOptions>(
           throw invalidCredentials();
         }
         await deleteExpiredSessions(pool, user.id);
-        setSessionCookies(reply, await createSession(pool, user.id));
+        const session = await createSession(pool, user);
+        if (!session) {
+          request.log.warn({ reason: 'password_changed' }, 'login failed');
+          throw invalidCredentials();
+        }
+        setSessionCookies(reply, session);
         request.log.info({ userId: user.id }, 'login succeeded');
         return { user: { id: user.id, username: user.username, name: user.name } };
       },

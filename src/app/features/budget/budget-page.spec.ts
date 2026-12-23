@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatMenuHarness } from '@angular/material/menu/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aPeriod } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aPeriod } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { problemText } from '../../core/api/api-error';
 import type { Budget, BudgetLine } from '../../core/api/budget-api';
@@ -22,11 +22,35 @@ const NOVEMBER: Budget = {
   month: '2026-11',
   period: { start: '2026-11-16', end: '2026-12-15' },
   lines: [
-    { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 15000 },
-    { category: 'ZZ-Food', currency: 'UAH', plannedMinor: 100000, spentMinor: 173600 },
-    { category: 'ZZ-Refund', currency: 'UAH', plannedMinor: 10000, spentMinor: -500 },
-    { category: 'ZZ-Gift', currency: 'UAH', plannedMinor: null, spentMinor: 3000 },
-    { category: null, currency: 'UAH', plannedMinor: null, spentMinor: 1000 },
+    {
+      category: 'ZZ-Car',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 50000,
+      spentMinor: 15000,
+    },
+    {
+      category: 'ZZ-Food',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 100000,
+      spentMinor: 173600,
+    },
+    {
+      category: 'ZZ-Refund',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 10000,
+      spentMinor: -500,
+    },
+    {
+      category: 'ZZ-Gift',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: null,
+      spentMinor: 3000,
+    },
+    { category: null, categoryKind: null, currency: 'UAH', plannedMinor: null, spentMinor: 1000 },
   ],
 };
 
@@ -72,7 +96,7 @@ describe('BudgetPage', () => {
 
   async function open(
     budget: Budget = NOVEMBER,
-    icons: { name: string; icon: string }[] = [],
+    categories = [aCategory('daily', 'sheet'), aCategory('ZZ-Car')],
   ): Promise<void> {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/budget', BudgetPage);
@@ -81,7 +105,10 @@ describe('BudgetPage', () => {
       current: { start: '2026-11-16', end: '2026-12-15' },
     });
     await answer('/api/currencies', { items: CURRENCIES });
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Car'], labels: [], icons });
+    await answer('/api/names', {
+      categories,
+      labels: [],
+    });
     await answer(BUDGET_URL, budget);
     await settle();
   }
@@ -198,7 +225,13 @@ describe('BudgetPage', () => {
     await type(row('ZZ-Gift').querySelector('input'), '500.00');
     await submit(row('ZZ-Gift').querySelector('form'));
 
-    const planned = { category: 'ZZ-Gift', currency: 'UAH', plannedMinor: 50000, spentMinor: 3000 };
+    const planned: BudgetLine = {
+      category: 'ZZ-Gift',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 50000,
+      spentMinor: 3000,
+    };
     await savedPlan(
       { month: '2026-11', category: 'ZZ-Gift', currency: 'UAH', amountMinor: 50000 },
       planned,
@@ -222,7 +255,13 @@ describe('BudgetPage', () => {
     await submit(row('ZZ-Gift').querySelector('form'));
     await savedPlan(
       { month: '2026-11', category: 'ZZ-Gift', currency: 'UAH', amountMinor: 50000 },
-      { category: 'ZZ-Gift', currency: 'UAH', plannedMinor: 50000, spentMinor: 3000 },
+      {
+        category: 'ZZ-Gift',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: 50000,
+        spentMinor: 3000,
+      },
     );
     // The reload is still open, so waiting for a stable page would never end.
     TestBed.tick();
@@ -249,7 +288,7 @@ describe('BudgetPage', () => {
   });
 
   it('shows the icon a user picked for a category', async () => {
-    await open(NOVEMBER, [{ name: 'ZZ-Car', icon: 'car' }]);
+    await open(NOVEMBER, [aCategory('ZZ-Car', 'custom', 'car')]);
 
     expect(row('ZZ-Car').querySelector('.icon-circle path')?.getAttribute('d')).toBe(
       CATEGORY_ICONS['car']?.icon[4],
@@ -265,7 +304,13 @@ describe('BudgetPage', () => {
 
     await savedPlan(
       { month: '2026-11', category: 'ZZ-Car', currency: 'UAH', amountMinor: 0 },
-      { category: 'ZZ-Car', currency: 'UAH', plannedMinor: null, spentMinor: 15000 },
+      {
+        category: 'ZZ-Car',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: null,
+        spentMinor: 15000,
+      },
     );
     await answer(BUDGET_URL, NOVEMBER);
   });
@@ -294,10 +339,19 @@ describe('BudgetPage', () => {
 
     await savedPlan(
       { month: '2026-11', category: 'ZZ-Trip', currency: 'UAH', amountMinor: 12000 },
-      { category: 'ZZ-Trip', currency: 'UAH', plannedMinor: 12000, spentMinor: 0 },
+      {
+        category: 'ZZ-Trip',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: 12000,
+        spentMinor: 0,
+      },
     );
     await answer(BUDGET_URL, NOVEMBER);
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Car', 'ZZ-Trip'], labels: [] });
+    await answer('/api/names', {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car'), aCategory('ZZ-Trip')],
+      labels: [],
+    });
     await settle();
 
     expect(root().querySelector('#new-plan-category')).toBeNull();
@@ -375,7 +429,7 @@ describe('BudgetPage', () => {
     await answer('/api/periods?today=2026-12-07', PERIODS);
     TestBed.tick();
     http.expectOne(BUDGET_URL); // left unanswered: the write below stops it
-    await answer('/api/names', { blocks: ['daily'], labels: [], icons: [] });
+    await answer('/api/names', { categories: [aCategory('daily', 'sheet')], labels: [] });
     root().querySelector<HTMLButtonElement>('app-empty-state button')?.click();
     const post = await vi.waitFor(() => http.expectOne('/api/budget/plans/copy'));
 
@@ -390,7 +444,7 @@ describe('BudgetPage', () => {
     await answer('/api/periods?today=2026-12-07', PERIODS);
     TestBed.tick();
 
-    await answer('/api/names', { blocks: ['daily'], labels: [], icons: [] });
+    await answer('/api/names', { categories: [aCategory('daily', 'sheet')], labels: [] });
     await answer(BUDGET_URL, NOVEMBER);
   });
 
@@ -423,10 +477,21 @@ describe('BudgetPage', () => {
     await answer('/api/periods?today=2026-12-07', PERIODS);
     TestBed.tick();
 
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Car'], labels: [], icons: [] });
+    await answer('/api/names', {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car')],
+      labels: [],
+    });
     await answer(BUDGET_URL, {
       ...NOVEMBER,
-      lines: [{ category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 20000 }],
+      lines: [
+        {
+          category: 'ZZ-Car',
+          categoryKind: 'custom',
+          currency: 'UAH',
+          plannedMinor: 50000,
+          spentMinor: 20000,
+        },
+      ],
     });
     await settle();
 
@@ -542,7 +607,7 @@ describe('BudgetPage', () => {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/budget', BudgetPage);
     await answer('/api/currencies', { items: CURRENCIES });
-    await answer('/api/names', { blocks: [], labels: [], icons: [] });
+    await answer('/api/names', { categories: [], labels: [] });
     http
       .expectOne('/api/periods?today=2026-12-07')
       .flush(null, { status: 500, statusText: 'Error' });
@@ -569,7 +634,7 @@ describe('BudgetPage', () => {
     expectNoEnglish(root(), ALLOWED);
   });
 
-  const NAMES = { blocks: ['daily', 'ZZ-Car'], labels: [], icons: [] };
+  const NAMES = { categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car')], labels: [] };
   const addButton = (): HTMLButtonElement => root().querySelector('.add-plan')!;
   const failure = { status: 500, statusText: 'Server Error' };
 
@@ -671,7 +736,10 @@ describe('BudgetPage', () => {
     await type(root().querySelector('#new-plan-category'), 'ZZ-Trip');
     TestBed.inject(RecordsChanged).notify();
     await answer('/api/periods?today=2026-12-07', PERIODS);
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Car'], labels: [], icons: [] });
+    await answer('/api/names', {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car')],
+      labels: [],
+    });
     await fail(BUDGET_URL);
     await settle();
 
@@ -700,7 +768,13 @@ describe('BudgetPage', () => {
     await submit(root().querySelector('#new-plan-category')?.closest('form'));
     await savedPlan(
       { month: '2026-11', category: 'ZZ-Trip', currency: 'UAH', amountMinor: 12000 },
-      { category: 'ZZ-Trip', currency: 'UAH', plannedMinor: 12000, spentMinor: 0 },
+      {
+        category: 'ZZ-Trip',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: 12000,
+        spentMinor: 0,
+      },
     );
     await answer(BUDGET_URL, NOVEMBER);
     await answer('/api/names', NAMES);
@@ -715,7 +789,10 @@ describe('BudgetPage', () => {
     await settle();
     TestBed.inject(RecordsChanged).notify();
     await answer('/api/periods?today=2026-12-07', PERIODS);
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Car'], labels: [], icons: [] });
+    await answer('/api/names', {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car')],
+      labels: [],
+    });
     await fail(BUDGET_URL);
     await settle();
     await type(root().querySelector('#new-plan-category'), 'ZZ-Trip');
@@ -760,9 +837,13 @@ describe('BudgetPage', () => {
       .closest('form')!
       .dispatchEvent(new Event('submit', { cancelable: true }));
     render();
-    http
-      .expectOne('/api/budget/plans')
-      .flush({ category: 'ZZ-Trip', currency: 'UAH', plannedMinor: 12000, spentMinor: 0 });
+    http.expectOne('/api/budget/plans').flush({
+      category: 'ZZ-Trip',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 12000,
+      spentMinor: 0,
+    });
     const names = await vi.waitFor(() => {
       render();
       expect(root().querySelector('app-plan-form')).toBeNull();
@@ -812,6 +893,7 @@ describe('BudgetPage', () => {
 
   const LINE: BudgetLine = {
     category: 'ZZ-Car',
+    categoryKind: 'custom',
     currency: 'UAH',
     plannedMinor: 60000,
     spentMinor: 0,
@@ -892,7 +974,10 @@ describe('BudgetPage', () => {
 
     await fail('/api/periods?today=2026-12-07');
     await answer(BUDGET_URL, NOVEMBER);
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Car'], labels: [], icons: [] });
+    await answer('/api/names', {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car')],
+      labels: [],
+    });
     await settle();
 
     expect(root().querySelectorAll('app-budget-card').length).toBeGreaterThan(0);
@@ -910,7 +995,10 @@ describe('BudgetPage', () => {
     (await vi.waitFor(() => http.expectOne('/api/budget/plans'))).error(lost());
 
     await answer(BUDGET_URL, NOVEMBER);
-    await answer('/api/names', { blocks: ['daily', 'ZZ-Trip'], labels: [], icons: [] });
+    await answer('/api/names', {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Trip')],
+      labels: [],
+    });
   });
 
   it('reads the budget again when the answer to a copy is lost', async () => {
@@ -919,5 +1007,35 @@ describe('BudgetPage', () => {
     (await vi.waitFor(() => http.expectOne('/api/budget/plans/copy'))).error(lost());
 
     await answer(BUDGET_URL, NOVEMBER);
+  });
+
+  it('plans by the Ukrainian name in the Ukrainian view', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await open(NOVEMBER, [
+      aCategory('ZZ-Car', 'custom', null, 'ЗЗ-авто'),
+      aCategory('ZZ-Trip', 'custom', null, 'ЗЗ-подорож'),
+      aCategory('ZZ-Bus', 'custom', null, 'ЗЗ'),
+      aCategory('ZZ-Bike', 'custom', null, 'ЗЗ'),
+    ]);
+    expect(root().textContent).toContain('ЗЗ-авто');
+    expect(root().textContent).not.toContain('ZZ-Car');
+
+    [...root().querySelectorAll('button')]
+      .find((b) => b.textContent.includes('Додати план'))
+      ?.click();
+    await settle();
+    await type(root().querySelector('#new-plan-category'), 'ЗЗ');
+    await type(root().querySelector('#new-plan-amount'), '120');
+    await submit(root().querySelector('#new-plan-category')?.closest('form'));
+    http.expectNone('/api/budget/plans');
+    expect(root().textContent).toContain('Цю назву мають кілька категорій');
+
+    await type(root().querySelector('#new-plan-category'), 'ЗЗ-подорож');
+    await submit(root().querySelector('#new-plan-category')?.closest('form'));
+
+    const put = await vi.waitFor(() => http.expectOne('/api/budget/plans'));
+    expect(put.request.body).toMatchObject({ category: 'ZZ-Trip' });
+    put.flush(null, { status: 500, statusText: 'Error' });
+    await settle();
   });
 });

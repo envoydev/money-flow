@@ -19,7 +19,7 @@ import { Subject, debounceTime } from 'rxjs';
 import { NamesApi } from '../../core/api/names-api';
 import { NO_BLOCK, RecordsQuery, type SumsFilter } from '../../core/api/records-query';
 import { injectMoneyNames } from '../../core/api/reference-api';
-import { AddOpener, type AddRequest } from '../../core/add-opener';
+import { AddOpener, type AddRequest, type PageAddRequest } from '../../core/add-opener';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
@@ -31,7 +31,9 @@ import { filtersIcon, searchIcon } from '../../core/icon/icons';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { MONTH_PATTERN, isDay } from '../../core/dates';
-import { blockTitle, categoryText } from '../../core/category-name/category-text';
+import { blockTitle, categoryText, ownTitle } from '../../core/category-name/category-text';
+import { labelOptions, labelText, labelTitle } from '../../core/category-name/label-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { RecordList } from '../../core/record-list/record-list';
 import { injectRecordPages } from '../../core/record-list/record-pages';
@@ -112,10 +114,9 @@ function withChosen(
 /** Add from a filtered list starts with the category the list shows. */
 function addRequestFor(category: string): AddRequest {
   if (category === 'income') return { tab: 'income' };
-  if (category.startsWith('savings:')) return { tab: 'move', saving: category };
   if (category === '' || category === NO_BLOCK || category === 'carry_over')
     return { tab: 'spend' };
-  return { tab: 'spend', category };
+  return { tab: 'spend', fromList: category };
 }
 
 @Component({
@@ -176,6 +177,7 @@ export class TransactionsPage {
     };
   });
 
+  readonly #nameTexts = inject(ShownNames).texts;
   readonly #namesApi = inject(NamesApi);
   readonly #names = resource({ loader: () => this.#namesApi.names() });
   readonly #lastNames = lastValue(this.#names);
@@ -185,9 +187,13 @@ export class TransactionsPage {
     () => {
       const text = this.#address().text.toLowerCase();
       if (text === '') return [];
-      return (this.#lastNames()?.blocks ?? []).filter((name) =>
-        blockTitle(name, this.#core()).toLowerCase().includes(text),
-      );
+      return (this.#lastNames()?.categories ?? [])
+        .map(({ name }) => name)
+        .filter((name) =>
+          [blockTitle(name, this.#nameTexts()), ownTitle(name, this.#nameTexts())].some((title) =>
+            title.toLowerCase().includes(text),
+          ),
+        );
     },
     // Names read again with the same matches must not ask for the list a second time.
     { equal: (a, b) => a.length === b.length && a.every((name, i) => name === b[i]) },
@@ -221,14 +227,14 @@ export class TransactionsPage {
   });
 
   protected readonly categories = computed(() => {
-    const names = this.#lastNames()?.blocks ?? [];
-    return [...names, NO_BLOCK].map((name) => ({
-      value: name,
-      title:
-        name === NO_BLOCK
-          ? blockTitle(null, this.#core())
-          : categoryText(name, names, this.#core()),
-    }));
+    const categories = this.#lastNames()?.categories ?? [];
+    return [
+      ...categories.map(({ name }) => ({
+        value: name,
+        title: categoryText(name, categories, this.#nameTexts()),
+      })),
+      { value: NO_BLOCK, title: blockTitle(null, this.#nameTexts()) },
+    ];
   });
   protected readonly icons = computed(() => pickedIcons(this.#lastNames()));
   protected readonly labels = computed(() => this.#lastNames()?.labels ?? []);
@@ -281,7 +287,15 @@ export class TransactionsPage {
     () => this.#address().text !== '' && this.#address().period === undefined,
   );
   protected readonly category = computed(() => this.#address().category);
-  protected readonly addRequest = computed(() => addRequestFor(this.#address().category));
+  protected readonly addRequest = computed<PageAddRequest>(() => {
+    const { category, account } = this.#address();
+    return {
+      ...addRequestFor(category),
+      ...(account === undefined ? {} : { account }),
+      // A search in all dates shows no period, so the form starts on today.
+      ...(this.allDates() ? { period: undefined } : {}),
+    };
+  });
   protected readonly values = computed(() => {
     const a = this.#address();
     return {
@@ -297,8 +311,8 @@ export class TransactionsPage {
     const m = this.m();
     const value = this.values();
     const all = { value: '', title: m.all };
-    const names = this.#lastNames()?.blocks ?? [];
-    const labels = this.labels().map((name) => ({ value: name, title: name }));
+    const categories = this.#lastNames()?.categories ?? [];
+    const labels = labelOptions(this.labels(), this.#nameTexts());
     return [
       {
         name: 'category',
@@ -307,7 +321,11 @@ export class TransactionsPage {
         options: [
           all,
           ...withChosen(this.categories(), value.category, () =>
-            categoryText(value.category, [...names, value.category], this.#core()),
+            categoryText(
+              value.category,
+              [...categories, { name: value.category, kind: 'custom', icon: null, nameUk: null }],
+              this.#nameTexts(),
+            ),
           ),
         ],
       },
@@ -324,7 +342,10 @@ export class TransactionsPage {
         name: 'label',
         title: m.label,
         value: value.label,
-        options: [all, ...withChosen(labels, value.label, () => value.label)],
+        options: [
+          all,
+          ...withChosen(labels, value.label, () => labelTitle(value.label, this.#nameTexts())),
+        ],
       },
       {
         name: 'type',
@@ -384,7 +405,8 @@ export class TransactionsPage {
       return {
         key: `${row.label ?? ''} ${row.currency}`,
         label: row.label,
-        name: row.label ?? m.noLabel,
+        name:
+          row.label === null ? m.noLabel : labelText(row.label, this.labels(), this.#nameTexts()),
         count: row.count,
         amounts: parts.join(' · '),
         active: row.label !== null && row.label === this.#address().label,
@@ -459,7 +481,7 @@ export class TransactionsPage {
   }
 
   protected add(): void {
-    this.#addOpener.open({ tab: 'spend' });
+    this.#addOpener.openFromPage();
   }
 
   /** A new search looks in every date; the period switch narrows it again. */

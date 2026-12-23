@@ -9,12 +9,21 @@ import { provideRouter } from '@angular/router';
 import { expectNoEnglish } from '../../../testing/no-english';
 import type { Names } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
+import { aCategory, aLabel } from '../../../testing/api-fixtures';
 import { CATEGORY_ICONS } from '../../core/icon/icons';
 import { RecordsChanged } from '../../core/records-changed';
 import { CategoriesPage } from './categories-page';
 import { CATEGORIES_MESSAGES } from './settings.messages';
 
-const NAMES: Names = { blocks: ['daily', 'ZZ-Car'], labels: ['ZZ-fuel'], icons: [] };
+const NAMES: Names = {
+  categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car')],
+  labels: [aLabel('ZZ-fuel')],
+};
+
+const withIcon = (icon: string): Names => ({
+  ...NAMES,
+  categories: [aCategory('daily', 'sheet'), aCategory('ZZ-Car', 'custom', icon)],
+});
 
 describe('CategoriesPage', () => {
   let fixture: ComponentFixture<CategoriesPage>;
@@ -56,7 +65,11 @@ describe('CategoriesPage', () => {
     await settle();
   }
 
-  async function create(lang: 'en' | 'uk' = 'en', names: Names = NAMES): Promise<void> {
+  async function create(
+    lang: 'en' | 'uk' = 'en',
+    names: Names = NAMES,
+    answered = true,
+  ): Promise<void> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
@@ -64,7 +77,7 @@ describe('CategoriesPage', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(CategoriesPage);
     fixture.detectChanges();
-    await flushNames(names);
+    if (answered) await flushNames(names);
   }
 
   afterEach(() => {
@@ -73,13 +86,31 @@ describe('CategoriesPage', () => {
   });
 
   it('tells a saving and a spending category of the same name apart', async () => {
-    await create('en', { ...NAMES, blocks: ['pot:ZZ-Car', 'savings:ZZ-Car'] });
+    await create('en', {
+      ...NAMES,
+      categories: [aCategory('pot:ZZ-Car', 'pot'), aCategory('savings:ZZ-Car', 'savings')],
+    });
 
     const links = [...root().querySelectorAll<HTMLAnchorElement>('.category-card a')];
     expect(links.map((a) => a.textContent.trim())).toEqual([
       'ZZ-Car (spending)',
       'ZZ-Car (savings)',
     ]);
+  });
+
+  it('lets the user pick an icon for a plain category only, by its kind', async () => {
+    await create('en', {
+      ...NAMES,
+      categories: [
+        aCategory('daily', 'sheet'),
+        aCategory('ZZ-Cafe', 'pot'),
+        aCategory('ZZ-Bank', 'savings'),
+        aCategory('ZZ-Car'),
+      ],
+    });
+
+    const titles = [...root().querySelectorAll('button[aria-label^="Choose an icon for"]')];
+    expect(titles.map((b) => b.getAttribute('aria-label'))).toEqual(['Choose an icon for ZZ-Car']);
   });
 
   it('links back to Settings', async () => {
@@ -93,8 +124,10 @@ describe('CategoriesPage', () => {
   it('keeps the empty status messages readable to a screen reader', async () => {
     await create();
 
-    const regions = [...root().querySelectorAll<HTMLElement>('.icon-status, .status')];
-    expect(regions).toHaveLength(3);
+    const regions = [
+      ...root().querySelectorAll<HTMLElement>('.icon-status, .status, .name-status'),
+    ];
+    expect(regions).toHaveLength(5);
     expect(regions.map((region) => getComputedStyle(region).display)).not.toContain('none');
   });
 
@@ -118,7 +151,7 @@ describe('CategoriesPage', () => {
     expect(req.request.body).toEqual({ name: 'ZZ-Trip' });
     req.flush({ name: 'ZZ-Trip', created: true }, { status: 201, statusText: 'Created' });
     await settle();
-    await flushNames({ ...NAMES, blocks: [...NAMES.blocks, 'ZZ-Trip'] });
+    await flushNames({ ...NAMES, categories: [...NAMES.categories, aCategory('ZZ-Trip')] });
 
     expect(status('category')).toBe('Added.');
     expect(field('category').value).toBe('');
@@ -194,7 +227,7 @@ describe('CategoriesPage', () => {
     expect(req.request.body).toEqual({ name: 'ZZ-Car', icon: 'car' });
     req.flush({ name: 'ZZ-Car', icon: 'car' });
     await settle();
-    await flushNames({ ...NAMES, icons: [{ name: 'ZZ-Car', icon: 'car' }] });
+    await flushNames(withIcon('car'));
 
     expect(root().querySelector('.icon-status')?.textContent.trim()).toBe(
       'The icon of ZZ-Car is saved.',
@@ -203,7 +236,7 @@ describe('CategoriesPage', () => {
   });
 
   it('marks the current icon as selected and sends null for the default icon', async () => {
-    await create('en', { ...NAMES, icons: [{ name: 'ZZ-Car', icon: 'bus' }] });
+    await create('en', withIcon('bus'));
     pickButton('ZZ-Car')!.click();
     await settle();
 
@@ -275,7 +308,392 @@ describe('CategoriesPage', () => {
     expectNoEnglish(root(), ['ZZ-Car', 'ZZ-fuel']);
   });
 
-  const twoOwn: Names = { ...NAMES, blocks: ['ZZ-Car', 'ZZ-Trip'] };
+  it('shows the Ukrainian names in the Ukrainian view, two of one name told apart', async () => {
+    await create('uk', {
+      categories: [
+        aCategory('ZZ-Car', 'custom', null, 'ЗЗ-авто'),
+        aCategory('ZZ-Bus', 'custom', null, 'ЗЗ-авто'),
+        aCategory('daily', 'sheet', null, 'ЗЗ-щодня'),
+      ],
+      labels: [aLabel('ZZ-fuel', 'ЗЗ-пальне')],
+    });
+
+    const links = [...root().querySelectorAll<HTMLAnchorElement>('.category-card a')];
+    expect(links.map((a) => a.textContent.trim())).toEqual([
+      'ЗЗ-авто (ZZ-Car)',
+      'ЗЗ-авто (ZZ-Bus)',
+      'ЗЗ-щодня',
+    ]);
+    expect(root().querySelector('.chips .chip')?.textContent.trim()).toBe('ЗЗ-пальне');
+  });
+
+  describe('Ukrainian names', () => {
+    const own: Names = {
+      categories: [
+        aCategory('daily', 'sheet'),
+        aCategory('ZZ-Car', 'custom', null, 'ЗЗ-авто'),
+        aCategory('savings:ZZ-Trip', 'savings', null, 'ЗЗ-подорож'),
+      ],
+      labels: [aLabel('ZZ-fuel', 'ЗЗ-пальне'), aLabel('ZZ-rent')],
+    };
+    const ukField = (kind: string): HTMLInputElement | null =>
+      root().querySelector(`#new-${kind}-uk`);
+    const editButton = (kind: string, name: string): HTMLButtonElement | null =>
+      root().querySelector(`button.edit-uk[data-kind="${kind}"][data-name="${name}"]`);
+    const editor = (): HTMLElement | null => root().querySelector('app-name-uk-form');
+    const editorField = (): HTMLInputElement => editor()!.querySelector('input')!;
+
+    async function addWithUk(kind: string, text: string, textUk: string): Promise<void> {
+      expect(ukField(kind)).not.toBeNull();
+      ukField(kind)!.value = textUk;
+      ukField(kind)!.dispatchEvent(new Event('input'));
+      await add(kind, text);
+    }
+
+    async function openEditor(kind: string, name: string): Promise<void> {
+      expect(editButton(kind, name)).not.toBeNull();
+      editButton(kind, name)!.click();
+      await settle();
+    }
+
+    async function save(text: string): Promise<TestRequest> {
+      editorField().value = text;
+      editorField().dispatchEvent(new Event('input'));
+      editor()!
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { cancelable: true }));
+      fixture.detectChanges();
+      return vi.waitFor(() => http.expectOne((req) => req.method === 'PATCH'));
+    }
+
+    it('sends the one typed beside a new label, and empties both fields', async () => {
+      await create('en', own);
+      await addWithUk('label', 'ZZ-Bus', ' ЗЗ-Автобус ');
+
+      const req = http.expectOne('/api/labels');
+      expect(req.request.body).toEqual({ name: 'ZZ-Bus', nameUk: 'ЗЗ-Автобус' });
+      req.flush({ name: 'ZZ-Bus', created: true });
+      await settle();
+      await flushNames(own);
+
+      expect(field('label').value).toBe('');
+      expect(ukField('label')!.value).toBe('');
+      expect(status('label')).toBe('Added.');
+    });
+
+    it('sends none for an empty field', async () => {
+      await create('en', own);
+      await addWithUk('category', 'ZZ-Bus', '  ');
+
+      const req = http.expectOne('/api/categories');
+      expect(req.request.body).toEqual({ name: 'ZZ-Bus' });
+      req.flush({ name: 'ZZ-Bus', created: true });
+      await settle();
+      await flushNames(own);
+    });
+
+    it('refuses 61 characters beside a new name', async () => {
+      await create('en', own);
+      await addWithUk('category', 'ZZ-Bus', 'Я'.repeat(61));
+
+      http.expectNone('/api/categories');
+      expect(root().querySelector('#new-category-uk-error')?.textContent).toContain('60');
+    });
+
+    it('makes no second name of a typed Ukrainian name, and says what it kept', async () => {
+      await create('uk', own);
+      await addWithUk('label', 'зз-Пальне', 'ЗЗ-інше');
+
+      const req = http.expectOne('/api/labels');
+      expect(req.request.body).toMatchObject({ name: 'ZZ-fuel' });
+      req.flush({ name: 'ZZ-fuel', created: false });
+      await settle();
+      await flushNames(own);
+
+      expect(status('label')).toBe('Уже є як ЗЗ-пальне. Назву українською не змінено.');
+    });
+
+    it('makes no second category of the shown title of a workbook one', async () => {
+      await create('uk', own);
+      await add('category', 'щоденні витрати');
+
+      const req = http.expectOne('/api/categories');
+      expect(req.request.body).toEqual({ name: 'daily' });
+      req.flush({ name: 'daily', created: false });
+      await settle();
+      await flushNames(own);
+
+      expect(status('category')).toBe('Уже є як Щоденні витрати.');
+    });
+
+    it('adds a category with the title of money set aside, but not with its Ukrainian name', async () => {
+      const names = {
+        ...own,
+        categories: [
+          aCategory('pot:ZZ-Bus', 'pot', null, 'ЗЗ-бус'),
+          aCategory('pot:ZZ-Bike', 'pot'),
+        ],
+      };
+      await create('en', names);
+      const sent = async (typed: string): Promise<unknown> => {
+        await add('category', typed);
+        const req = http.expectOne('/api/categories');
+        const body: unknown = req.request.body;
+        req.flush({ name: typed, created: true });
+        await settle();
+        await flushNames(names);
+        return body;
+      };
+
+      expect(await sent('ZZ-Bike')).toEqual({ name: 'ZZ-Bike' });
+      expect(await sent('ZZ-Bus')).toEqual({ name: 'ZZ-Bus' });
+      expect(await sent('зз-бус')).toEqual({ name: 'pot:ZZ-Bus' });
+    });
+
+    it('refuses a shared name that was typed before the names came', async () => {
+      await create('uk', own, false);
+      http.expectOne('/api/names').flush(null, { status: 500, statusText: 'Server Error' });
+      await settle();
+
+      await add('label', 'ЗЗ');
+      http
+        .expectOne('/api/names')
+        .flush({ ...own, labels: [aLabel('ZZ-a', 'ЗЗ'), aLabel('ZZ-b', 'ЗЗ')] });
+      await vi.waitFor(async () => {
+        await settle();
+        expect(root().querySelector('#new-label-error')?.textContent).toContain('кілька разів');
+      });
+      http.expectNone('/api/labels');
+    });
+
+    it('refuses a new name that two have as their Ukrainian name', async () => {
+      await create('uk', { ...own, labels: [aLabel('ZZ-a', 'ЗЗ'), aLabel('ZZ-b', 'ЗЗ')] });
+      await add('label', 'ЗЗ');
+
+      http.expectNone('/api/labels');
+      expect(root().querySelector('#new-label-error')?.textContent).toContain('кілька разів');
+    });
+
+    it('reads the names first when a name is added before they came', async () => {
+      await create('uk', own, false);
+      http.expectOne('/api/names').flush(null, { status: 500, statusText: 'Server Error' });
+      await settle();
+
+      await add('label', 'ЗЗ-пальне');
+      http.expectNone('/api/labels');
+      http.expectOne('/api/names').flush(own);
+      const req = await vi.waitFor(() => http.expectOne('/api/labels'));
+
+      expect(req.request.body).toEqual({ name: 'ZZ-fuel' });
+      req.flush({ name: 'ZZ-fuel', created: false });
+      await settle();
+      await flushNames(own);
+    });
+
+    it('takes the Ukrainian name of a saving for a new category', async () => {
+      await create('uk', own);
+      await add('category', 'ЗЗ-подорож');
+
+      const req = http.expectOne('/api/categories');
+      expect(req.request.body).toEqual({ name: 'ЗЗ-подорож' });
+      req.flush({ name: 'ЗЗ-подорож', created: true });
+      await settle();
+      await flushNames(own);
+    });
+
+    it('changes the one of a label, then says so and returns the focus', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-fuel');
+      expect(editorField().value).toBe('ЗЗ-пальне');
+      expect(document.activeElement).toBe(editorField());
+
+      const patch = await save('ЗЗ-бензин');
+      expect(patch.request.url).toBe('/api/labels');
+      expect(patch.request.body).toEqual({ name: 'ZZ-fuel', nameUk: 'ЗЗ-бензин' });
+      patch.flush({ name: 'ZZ-fuel', nameUk: 'ЗЗ-бензин' });
+      await flushNames(own);
+
+      expect(editor()).toBeNull();
+      expect(document.activeElement).toBe(editButton('label', 'ZZ-fuel'));
+      expect(root().textContent).toContain('The Ukrainian name is saved.');
+    });
+
+    it.each(['ЗЗ-а', 'ЗЗ-м', 'ЗЗ-я'])(
+      'keeps the focus when the new name %s moves the label in the list',
+      async (nameUk) => {
+        const list = (fuel: string): Names => ({
+          ...own,
+          labels: [
+            aLabel('ZZ-bus', 'ЗЗ-б'),
+            aLabel('ZZ-fuel', fuel),
+            aLabel('ZZ-gift', 'ЗЗ-к'),
+            aLabel('ZZ-rent', 'ЗЗ-т'),
+          ],
+        });
+        await create('uk', list('ЗЗ-в'));
+        await openEditor('label', 'ZZ-fuel');
+
+        (await save(nameUk)).flush({ name: 'ZZ-fuel', nameUk });
+        await flushNames(list(nameUk));
+
+        expect(document.activeElement).toBe(editButton('label', 'ZZ-fuel'));
+      },
+    );
+
+    it.each(['ЗЗ-а', 'ЗЗ-я'])(
+      'keeps the focus for %s when an older read of the list ends after the save',
+      async (nameUk) => {
+        const list = (fuel: string): Names => ({
+          ...own,
+          labels: [aLabel('ZZ-bus', 'ЗЗ-б'), aLabel('ZZ-fuel', fuel), aLabel('ZZ-rent', 'ЗЗ-т')],
+        });
+        await create('uk', list('ЗЗ-в'));
+        await openEditor('label', 'ZZ-fuel');
+        TestBed.inject(RecordsChanged).notify();
+        await pump();
+        const older = http.expectOne('/api/names');
+        (await save(nameUk)).flush({ name: 'ZZ-fuel', nameUk });
+        await pump();
+        expect(document.activeElement).toBe(editButton('label', 'ZZ-fuel'));
+
+        older.flush(list('ЗЗ-в'));
+        await flushNames(list(nameUk));
+
+        expect(document.activeElement).toBe(editButton('label', 'ZZ-fuel'));
+      },
+    );
+
+    it('moves no focus on a later read when the one after the save failed', async () => {
+      await create('uk', own);
+      await openEditor('label', 'ZZ-fuel');
+      (await save('ЗЗ-я')).flush({ name: 'ZZ-fuel', nameUk: 'ЗЗ-я' });
+      await pump();
+      http.expectOne('/api/names').flush(null, { status: 500, statusText: 'Server Error' });
+      await settle();
+      (document.activeElement as HTMLElement).blur();
+
+      TestBed.inject(RecordsChanged).notify();
+      await flushNames({ ...own, labels: [aLabel('ZZ-fuel', 'ЗЗ-я'), aLabel('ZZ-rent')] });
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('hides a refused save when the text changes', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-rent');
+      (await save('ЗЗ')).flush(null, { status: 500, statusText: 'Server Error' });
+      await vi.waitFor(async () => {
+        await settle();
+        expect(editor()!.querySelector('[role="alert"]')).not.toBeNull();
+      });
+
+      editorField().value = 'ЗЗ-інше';
+      editorField().dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+
+      expect(editor()!.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('takes the one of a workbook category away', async () => {
+      await create('en', own);
+      await openEditor('category', 'daily');
+
+      const patch = await save('');
+      expect(patch.request.url).toBe('/api/categories');
+      expect(patch.request.body).toEqual({ name: 'daily', nameUk: null });
+      patch.flush({ name: 'daily', icon: null, nameUk: null });
+      await flushNames(own);
+
+      expect(root().textContent).toContain('The Ukrainian name is removed.');
+    });
+
+    it('returns the focus on Cancel', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-rent');
+
+      editor()!.querySelector<HTMLButtonElement>('button[type="button"]')!.click();
+      await settle();
+
+      expect(editor()).toBeNull();
+      expect(document.activeElement).toBe(editButton('label', 'ZZ-rent'));
+    });
+
+    it('shows a refused save in the open form, and reads no list', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-rent');
+
+      (await save('ЗЗ')).flush(
+        { error: { code: 'not_found', message: 'm', reason: 'label_missing' } },
+        { status: 404, statusText: 'Not Found' },
+      );
+      await vi.waitFor(async () => {
+        await settle();
+        expect(editor()!.querySelector('[role="alert"]')?.textContent).toContain(
+          'That label no longer exists.',
+        );
+      });
+      http.expectNone('/api/names');
+    });
+
+    it('shows no error of one name in the form of another', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-rent');
+      const patch = await save('ЗЗ');
+      await openEditor('category', 'ZZ-Car');
+
+      patch.flush(null, { status: 500, statusText: 'Server Error' });
+      await vi.waitFor(async () => {
+        await settle();
+        expect(root().querySelector('.name-missed')?.textContent).toContain('ZZ-rent');
+      });
+
+      expect(editor()!.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('leaves the form of another name open when a save ends', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-rent');
+      const patch = await save('ЗЗ');
+      await openEditor('category', 'ZZ-Car');
+
+      patch.flush({ name: 'ZZ-rent', nameUk: 'ЗЗ' });
+      await flushNames(own);
+
+      expect(editorField().value).toBe('ЗЗ-авто');
+    });
+
+    it('reads the list again when the answer to a save is lost', async () => {
+      await create('en', own);
+      await openEditor('label', 'ZZ-rent');
+
+      (await save('ЗЗ')).error(new ProgressEvent('error'));
+      await flushNames(own);
+
+      expect(editor()!.querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    it('is never open together with the icon picker', async () => {
+      await create('en', own);
+      await openEditor('category', 'ZZ-Car');
+      pickButton('ZZ-Car')!.click();
+      await settle();
+      expect(editor()).toBeNull();
+      expect(options().length).toBeGreaterThan(0);
+
+      await openEditor('category', 'ZZ-Car');
+      expect(options()).toHaveLength(0);
+      expect(editor()).not.toBeNull();
+    });
+
+    it('speaks only Ukrainian in the Ukrainian view, the open form included', async () => {
+      await create('uk', own);
+      await openEditor('label', 'ZZ-rent');
+
+      expectNoEnglish(root(), ['ZZ-rent']);
+    });
+  });
+
+  const twoOwn: Names = { ...NAMES, categories: [aCategory('ZZ-Car'), aCategory('ZZ-Trip')] };
 
   async function saveThenOpenAnother(): Promise<TestRequest> {
     await create('en', twoOwn);
@@ -367,7 +785,10 @@ describe('CategoriesPage', () => {
     (await pick('ZZ-Car', 'Paw')).error(new ProgressEvent('error'));
     await settle();
 
-    await flushNames({ ...twoOwn, icons: [{ name: 'ZZ-Car', icon: 'paw' }] });
+    await flushNames({
+      ...NAMES,
+      categories: [aCategory('ZZ-Car', 'custom', 'paw'), aCategory('ZZ-Trip')],
+    });
 
     expect(option('Paw').getAttribute('aria-selected')).toBe('true');
     expect(root().querySelector('.picker .icon-error')).not.toBeNull();
@@ -422,7 +843,7 @@ describe('CategoriesPage', () => {
   });
 
   it('keeps the grid, the open picker, its mark and the focus when a later read fails', async () => {
-    await create('en', { ...NAMES, icons: [{ name: 'ZZ-Car', icon: 'bus' }] });
+    await create('en', withIcon('bus'));
     pickButton('ZZ-Car')!.click();
     await settle();
     const list = root().querySelector<HTMLElement>('[role="listbox"]')!;
@@ -447,7 +868,7 @@ describe('CategoriesPage', () => {
     await create();
     TestBed.inject(RecordsChanged).notify();
 
-    await flushNames({ ...NAMES, labels: ['ZZ-new'] });
+    await flushNames({ ...NAMES, labels: [aLabel('ZZ-new')] });
 
     expect(root().querySelector('.chip')?.textContent.trim()).toBe('ZZ-new');
   });

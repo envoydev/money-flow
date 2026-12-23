@@ -6,5 +6,7 @@ export type PickedIcons = ReadonlyMap<string, string>;
 export const NO_PICKED_ICONS: PickedIcons = new Map();
 
 export function pickedIcons(names: Names | undefined): PickedIcons {
-  return new Map(names?.icons?.map(({ name, icon }) => [name, icon]));
+  return new Map(
+    names?.categories.flatMap(({ name, icon }) => (icon === null ? [] : [[name, icon] as const])),
+  );
 }

@@ -17,6 +17,8 @@ export function loadTestEnv(): Record<string, string> {
   for (const [key, value] of Object.entries(parsed)) {
     if (value !== undefined) env[key] = value;
   }
+  const database = process.env['MONEY_FLOW_TEST_DATABASE'];
+  if (database) env['PGDATABASE'] = database;
   return env;
 }
 

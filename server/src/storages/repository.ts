@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { rollback } from '../db/transaction.ts';
+import { inTransaction } from '../db/transaction.ts';
 
 export const STORAGE_KINDS = [
   'wallet',
@@ -93,16 +93,13 @@ export async function createStorage(
   userId: number,
   input: NewStorage,
 ): Promise<CreateStorageResult> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+  return inTransaction(pool, async (client) => {
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
     const counted = await client.query<{ n: number }>(
       'SELECT count(*)::bigint AS n FROM storages WHERE user_id = $1',
       [userId],
     );
     if ((counted.rows[0]?.n ?? 0) >= MAX_STORAGES) {
-      await client.query('ROLLBACK');
       return { ok: false, reason: 'limit' };
     }
     const inserted = await client.query<{ id: number }>(
@@ -124,18 +121,12 @@ export async function createStorage(
         ],
       );
     }
-    await client.query('COMMIT');
     const balances = [...input.openings].sort((a, b) => a.currency.localeCompare(b.currency));
     return {
       ok: true,
       storage: { id, name: input.name, kind: input.kind, archived: false, balances },
     };
-  } catch (error) {
-    await rollback(client);
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 export interface StorageChange {

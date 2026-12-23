@@ -57,6 +57,7 @@ export class SpendingCard {
     const spent = blocks
       .map((block) => ({
         name: block.name,
+        kind: block.kind,
         minor: block.totals.find((total) => total.currency === currency)?.spend ?? 0,
       }))
       .filter((row) => row.minor > 0)
@@ -65,7 +66,7 @@ export class SpendingCard {
     return spent.slice(0, ROWS).map((row) => ({
       key: row.name ?? NO_BLOCK,
       name: row.name,
-      icon: categoryIcon(row.name, this.icons().get(row.name ?? '')),
+      icon: categoryIcon(row.name, row.kind, this.icons().get(row.name ?? '')),
       amount: money(row.minor, currency, this.exponents()),
       percent: percentOf(row.minor, whole),
     }));

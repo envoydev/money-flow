@@ -3,10 +3,17 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aPeriod, aRecord, aTotal } from '../../../testing/api-fixtures';
+import {
+  CURRENCIES,
+  aCategory,
+  aLabel,
+  aPeriod,
+  aRecord,
+  aTotal,
+} from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { problemMessage, problemText } from '../../core/api/api-error';
-import type { YearTotals } from '../../core/api/api-types';
+import type { Category, YearTotals } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
 import { ReportsPage } from './reports-page';
@@ -79,7 +86,7 @@ describe('ReportsPage', () => {
     [...root().querySelectorAll('[role="alert"]')].map((a) => a.textContent).join(' ');
 
   function flushLists(
-    blocks: string[] = ['daily', 'mandatory'],
+    categories = [aCategory('daily', 'sheet'), aCategory('mandatory', 'sheet')],
     failing: readonly string[] = [],
   ): void {
     for (const url of failing) {
@@ -94,20 +101,20 @@ describe('ReportsPage', () => {
           current: { start: '2027-01-16', end: '2027-02-15' },
         }),
       );
-    http.match('/api/names').forEach((r) => r.flush({ blocks, labels: [] }));
+    http.match('/api/names').forEach((r) => r.flush({ categories, labels: [] }));
   }
 
   async function open(
     url: string,
     year = '2026',
     body: YearTotals = YEAR,
-    blocks?: string[],
+    categories?: Category[],
     failing?: readonly string[],
   ): Promise<void> {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(url, ReportsPage);
     TestBed.tick();
-    flushLists(blocks, failing);
+    flushLists(categories, failing);
     getOne(`/api/totals?year=${year}`).flush(body);
     await settle();
   }
@@ -197,7 +204,10 @@ describe('ReportsPage', () => {
   });
 
   it('tells two categories of the same name apart in the category list', async () => {
-    await open('/reports?year=2026', '2026', YEAR, ['ZZ-Cafe', 'pot:ZZ-Cafe']);
+    await open('/reports?year=2026', '2026', YEAR, [
+      aCategory('ZZ-Cafe'),
+      aCategory('pot:ZZ-Cafe', 'pot'),
+    ]);
 
     const options = [...root().querySelectorAll('select option')].map((o) => o.textContent.trim());
     expect(options).toContain('ZZ-Cafe');
@@ -302,7 +312,7 @@ describe('ReportsPage', () => {
     press(/Try again/).click();
     await vi.waitFor(() => {
       TestBed.tick();
-      getOne('/api/names').flush({ blocks: ['daily'], labels: [] });
+      getOne('/api/names').flush({ categories: [aCategory('daily', 'sheet')], labels: [] });
     });
     await settle();
 
@@ -438,12 +448,15 @@ describe('ReportsPage', () => {
   });
 
   it('reads the category names again after a record is saved', async () => {
-    await open('/reports?year=2026', '2026', YEAR, ['daily']);
+    await open('/reports?year=2026', '2026', YEAR, [aCategory('daily', 'sheet')]);
 
     TestBed.inject(RecordsChanged).notify();
     TestBed.tick();
     getOne('/api/totals?year=2026').flush(YEAR);
-    getOne('/api/names').flush({ blocks: ['daily', 'ZZ-New'], labels: [] });
+    getOne('/api/names').flush({
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-New')],
+      labels: [],
+    });
     flushLists();
     await settle();
 
@@ -460,5 +473,38 @@ describe('ReportsPage', () => {
     flushLists();
     getOne('/api/totals?year=2026').flush(YEAR);
     await settle();
+  });
+
+  it('names a category and a label by their Ukrainian names in the Ukrainian view', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/reports?year=2026', ReportsPage);
+    TestBed.tick();
+    getOne('/api/names').flush({
+      categories: [aCategory('ZZ-Car', 'custom', null, 'ЗЗ-авто')],
+      labels: [aLabel('ZZ-fuel', 'ЗЗ-пальне')],
+    });
+    flushLists();
+    getOne('/api/totals?year=2026').flush(YEAR);
+    await settle();
+
+    const select = root().querySelector<HTMLSelectElement>('.picker select')!;
+    expect([...select.options].map((o) => o.text.trim())).toContain('ЗЗ-авто');
+    select.value = 'ZZ-Car';
+    select.dispatchEvent(new Event('change'));
+    TestBed.tick();
+    const sums = { ...YEAR.totals[0]!, currency: 'UAH', count: 1 };
+    http
+      .expectOne((req) => req.url === '/api/records/labels')
+      .flush({
+        items: [
+          { ...sums, label: 'ZZ-fuel' },
+          { ...sums, label: null },
+        ],
+      });
+    await settle();
+
+    const names = [...root().querySelectorAll('[aria-labelledby="category-title"] tbody th')];
+    expect(names.map((n) => n.textContent.trim())).toEqual(['ЗЗ-пальне', 'Без мітки']);
   });
 });

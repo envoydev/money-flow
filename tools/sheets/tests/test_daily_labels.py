@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from tools.sheets import daily_labels, extract
+from tools.sheets import daily_labels, extract, inventory
 from tools.sheets.tests import fixtures
 
 HEADER = "| Text in the sheet | Rows | Suggested labels | Your labels |"
@@ -379,8 +379,9 @@ class DailyLabelTests(unittest.TestCase):
         output = io.StringIO()
 
         with mock.patch.object(extract, "ANALYSIS_DIR", self.folder), \
+                mock.patch.multiple(inventory, SHEETS_ROOT=self.folder / "sheets", INVENTORY_DIR=self.folder / "inventory"), \
                 mock.patch.object(extract, "extract", return_value=extraction), redirect_stdout(output):
-            exit_code = extract.main()
+            exit_code = extract.main(["--without-rules"])
 
         written = [json.loads(line) for line in (self.folder / "records.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(exit_code, 0)

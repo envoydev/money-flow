@@ -223,7 +223,7 @@ describe('LoginPage', () => {
 
   it('holds the brand panel with the name and one sentence', () => {
     const panel = required('.brand-panel');
-    expect(panel.querySelector('.brand-name')?.textContent.trim()).toBe('MoneyFlow');
+    expect(panel.querySelector('.brand-name')?.textContent.trim()).toBe('Money Flow');
     expect(panel.querySelector('.brand-line')?.textContent.trim()).toBe(
       'Your money in one calm place.',
     );

@@ -2,7 +2,7 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { ID_PATTERN, isRealDay } from '../http/validation.ts';
+import { DAY_PATTERN, ID_PATTERN, isRealDay } from '../http/validation.ts';
 import {
   CELL_STATUSES,
   type CellStatus,
@@ -17,7 +17,6 @@ export interface WorkbookPluginOptions {
 }
 
 const PAGE_SIZE = 50;
-const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 
 const checkSchema = {
   params: {

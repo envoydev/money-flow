@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { foldName } from '../names/names.ts';
+import { type CategoryKind, SHEET_BLOCKS } from '../periods/blocks.ts';
 import type { ExtractedRecord, Extraction } from './extraction.ts';
 import { countedInSheet, minorUnits } from './repository.ts';
 
@@ -13,6 +14,8 @@ export interface ImportedRecord {
   readonly direction: string;
   readonly label: string | null;
   readonly category: string | null;
+  /** What the category is in the database, or what the sheet marks the record as; null when it marks nothing. */
+  readonly categoryKind: CategoryKind | null;
   readonly tags: readonly string[];
   readonly counted: boolean;
   /** The user set this record's block, labels and counted mark in the app, so those may differ from the sheet. */
@@ -51,6 +54,7 @@ export const RECORD_FIELDS = [
   'direction',
   'label',
   'category',
+  'category kind',
   'tags',
   'counted',
 ] as const;
@@ -146,6 +150,7 @@ function recordDifferences(expected: ImportedRecord, found: ImportedRecord): Rec
     direction: expected.direction === found.direction,
     label: expected.label === found.label,
     category: foldName(expected.category ?? '') === foldName(found.category ?? ''),
+    'category kind': expected.categoryKind === null || expected.categoryKind === found.categoryKind,
     tags: sameSet(expected.tags.map(foldName), found.tags.map(foldName)),
     counted: expected.counted === found.counted,
   };
@@ -270,6 +275,13 @@ function byTag(records: readonly ImportedRecord[]): Grouped[] {
   );
 }
 
+/** The kind the sheet marks a record with; a sheet block's tags hold the user's own labels too. */
+function markedKind({ category, tags }: ExtractedRecord): CategoryKind | null {
+  if (SHEET_BLOCKS.some((name) => name === category)) return null;
+  if (tags.includes('savings')) return 'savings';
+  return tags.includes('pot') ? 'pot' : null;
+}
+
 function expectedOf(
   extraction: Extraction,
   exponents: ReadonlyMap<string, number>,
@@ -285,6 +297,7 @@ function expectedOf(
       direction: r.direction,
       label: r.label,
       category: r.category,
+      categoryKind: markedKind(r),
       tags: r.tags,
       counted: countedInSheet(r),
     })),
@@ -314,7 +327,13 @@ export function compareImport(
     const sheet = sheetRecords.get(r.extractId);
     if (sheet === undefined) return r;
     return r.classifiedByYou
-      ? { ...r, category: sheet.category, tags: sheet.tags, counted: sheet.counted }
+      ? {
+          ...r,
+          category: sheet.category,
+          categoryKind: sheet.categoryKind,
+          tags: sheet.tags,
+          counted: sheet.counted,
+        }
       : inSheetSpelling(r, sheet);
   });
   const records = compareById('record', expected.records, asSheet, recordDifferences);
@@ -347,6 +366,17 @@ export function compareImport(
   };
 }
 
+/** The first line of a failed check: counts only, never a label or an amount. */
+export function failureSummary(report: CheckReport): string {
+  const of = (kind: Difference['kind']): number =>
+    report.differences.filter((difference) => difference.kind === kind).length;
+  return (
+    `check did not pass (${of('record')} records, ${of('balance')} balances, ${of('flag')} flags, ` +
+    `${report.categoryTotals.differing.length} category totals and ` +
+    `${report.tagTotals.differing.length} label totals differ)`
+  );
+}
+
 export async function readExponents(client: pg.ClientBase): Promise<Map<string, number>> {
   const { rows } = await client.query<{ code: string; exponent: number }>(
     'SELECT code, exponent FROM currencies',
@@ -360,7 +390,7 @@ export async function readImported(client: pg.ClientBase, userId: number): Promi
     `SELECT c.extract_id AS "extractId", r.occurred_on AS "occurredOn",
             r.period_start AS "periodStart", r.period_end AS "periodEnd",
             r.amount_minor AS "amountMinor", r.currency, r.direction, r.label, r.counted,
-            cat.name AS category,
+            cat.name AS category, cat.kind AS "categoryKind",
             COALESCE(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags,
             r.user_classified_at IS NOT NULL AS "classifiedByYou",
             r.paid_on IS NOT NULL AS "paidByYou"
@@ -370,7 +400,7 @@ export async function readImported(client: pg.ClientBase, userId: number): Promi
      LEFT JOIN record_tags rt ON rt.record_id = r.id
      LEFT JOIN tags t ON t.id = rt.tag_id
      WHERE r.user_id = $1
-     GROUP BY r.id, c.extract_id, cat.name`,
+     GROUP BY r.id, c.extract_id, cat.name, cat.kind`,
     [userId],
   );
   const { rows: balances } = await client.query<ImportedBalance>(
@@ -398,4 +428,13 @@ export async function readImported(client: pg.ClientBase, userId: number): Promi
     [userId],
   );
   return { records, balances, flags, tagsWithNoRecord: unused.map((row) => row.name) };
+}
+
+/** Compares what the open transaction holds for the user with the extraction. */
+export async function checkLoaded(
+  client: pg.ClientBase,
+  userId: number,
+  extraction: Extraction,
+): Promise<CheckReport> {
+  return compareImport(extraction, await readImported(client, userId), await readExponents(client));
 }

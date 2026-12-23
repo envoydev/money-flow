@@ -30,6 +30,8 @@ import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { periodForMonth } from '../../core/period/period';
 import { categoryText } from '../../core/category-name/category-text';
+import { labelTitle } from '../../core/category-name/label-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { REPORTS_MESSAGES } from './reports.messages';
@@ -69,6 +71,7 @@ export class ReportsPage {
     loader: ({ params }) => this.#totalsApi.year(params),
   });
   readonly #names = resource({ loader: () => this.#namesApi.names() });
+  readonly #nameTexts = inject(ShownNames).texts;
 
   /** Largest money moving first, as on Home; two currencies are never added. */
   protected readonly currencyCodes = computed(() => {
@@ -92,9 +95,9 @@ export class ReportsPage {
     () => this.totals.hasValue() && this.currencyCodes().length === 0,
   );
   protected readonly categories = computed(() =>
-    (this.#names.hasValue() ? this.#names.value().blocks : []).map((name, _index, all) => ({
+    (this.#names.hasValue() ? this.#names.value().categories : []).map(({ name }, _index, all) => ({
       name,
-      title: categoryText(name, all, this.#core()),
+      title: categoryText(name, all, this.#nameTexts()),
     })),
   );
   protected readonly category = signal('');
@@ -178,7 +181,8 @@ export class ReportsPage {
     (this.labelSums.hasValue() ? this.labelSums.value() : [])
       .filter((sums) => sums.currency === this.currency())
       .map((sums) => ({
-        name: sums.label ?? this.m().noLabel,
+        key: sums.label,
+        name: sums.label === null ? this.m().noLabel : labelTitle(sums.label, this.#nameTexts()),
         count: sums.count,
         incomeText: this.#format(sums.incomeMinor),
         spendText: this.#format(sums.spendMinor),

@@ -29,7 +29,7 @@ import type { Classification, Direction, MoneyRecord, Storage } from '../../core
 import { NamesApi } from '../../core/api/names-api';
 import { RecordsApi } from '../../core/api/records-api';
 import { NO_BLOCK } from '../../core/api/records-query';
-import { ReferenceApi } from '../../core/api/reference-api';
+import { ReferenceApi, exponentOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { formatDay } from '../../core/dates';
 import { flowOf } from '../../core/flow';
@@ -42,11 +42,14 @@ import { LoadFailed } from '../../core/load-failed/load-failed';
 import { amountErrorText, formatMinor, formatMoney, parseAmount } from '../../core/money';
 import { BackLink } from '../../core/page-header/back-link';
 import { periodTitle } from '../../core/period/period';
+import { positiveId } from '../../core/positive-id';
 import {
   categoryFromText,
   categoryText,
+  isSharedTitle,
   withoutSavings,
 } from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { lastValue } from '../../core/last-value';
 import { RecordsChanged, injectReloadOnChange } from '../../core/records-changed';
 import { TRANSACTION_MESSAGES } from './transaction.messages';
@@ -112,11 +115,6 @@ function problemOf(error: unknown): ApiProblem | undefined {
   return error instanceof Error && isApiProblem(error.cause) ? error.cause : undefined;
 }
 
-function positiveId(raw: string | null | undefined): number | null {
-  if (raw === null || raw === undefined || !/^[1-9]\d{0,15}$/.test(raw)) return null;
-  return Number(raw);
-}
-
 function listBefore(router: Router): UrlTree | undefined {
   const url = router.currentNavigation()?.previousNavigation?.finalUrl;
   return url && router.serializeUrl(url).split('?', 1)[0] === LIST_PATH ? url : undefined;
@@ -160,10 +158,11 @@ export class TransactionPage {
   readonly #storages = resource({ loader: () => this.#reference.storages() });
   readonly #names = resource({ loader: () => this.#namesApi.names() });
   readonly #record = resource({
-    params: () => this.#recordId() ?? undefined,
+    params: () => this.#recordId(),
     loader: ({ params }) => this.#records.get(params),
   });
   readonly #lastNames = lastValue(this.#names);
+  readonly #nameTexts = inject(ShownNames).texts;
 
   protected readonly labelNames = computed(() => this.#lastNames()?.labels ?? []);
   readonly #loaded = computed(() => (this.#record.hasValue() ? this.#record.value() : undefined));
@@ -177,7 +176,7 @@ export class TransactionPage {
   );
 
   protected readonly notFound = computed(
-    () => this.#recordId() === null || problemOf(this.#record.error())?.code === 'not_found',
+    () => this.#recordId() === undefined || problemOf(this.#record.error())?.code === 'not_found',
   );
   protected readonly failed = computed(() =>
     this.#lastNames() === undefined
@@ -186,17 +185,17 @@ export class TransactionPage {
   );
 
   readonly #categories = computed(() => {
-    const names = this.#lastNames()?.blocks ?? [];
-    return this.#loaded()?.direction === 'transfer' ? names : withoutSavings(names);
+    const categories = this.#lastNames()?.categories ?? [];
+    return this.#loaded()?.direction === 'transfer' ? categories : withoutSavings(categories);
   });
   protected readonly categoryTexts = computed(() =>
-    this.#categories().map((name) => categoryText(name, this.#categories(), this.core())),
+    this.#categories().map(({ name }) => categoryText(name, this.#categories(), this.#nameTexts())),
   );
 
   readonly #exponent = computed(() => {
     const record = this.#loaded();
     if (record === undefined || !this.#currencies.hasValue()) return undefined;
-    return this.#currencies.value().items.find((c) => c.code === record.currency)?.exponent;
+    return exponentOf(this.#currencies.value().items, record.currency);
   });
 
   /** The record with what the page needs to draw it; undefined until everything has loaded. */
@@ -225,7 +224,9 @@ export class TransactionPage {
       period: periodTitle(record.periodStart, core),
       note: record.label ?? '',
       category:
-        record.category === null ? '' : categoryText(record.category, this.#categories(), core),
+        record.category === null
+          ? ''
+          : categoryText(record.category, this.#categories(), this.#nameTexts()),
       account: stored?.name ?? m.noAccount,
       hasAccount: DIRECTIONS_WITH_ACCOUNT.includes(record.direction),
       accounts: storages.filter((s: Storage) => !s.archived || s.id === record.storageId),
@@ -306,9 +307,17 @@ export class TransactionPage {
       focusAfterRender(this.#host.nativeElement, this.#injector, '#transaction-labels');
       return;
     }
-    const category = categoryFromText(this.#model().category, this.#categories(), this.core());
+    const category = categoryFromText(
+      this.#model().category,
+      this.#categories(),
+      this.#nameTexts(),
+    );
     if (category === NO_BLOCK) {
       this.error.set(this.m().notCategoryName(NO_BLOCK));
+      return;
+    }
+    if (isSharedTitle(this.#model().category, this.#categories(), this.#nameTexts())) {
+      this.error.set(this.core().sharedCategory);
       return;
     }
     const correcting = this.lockedText() === '';

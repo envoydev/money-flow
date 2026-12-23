@@ -10,9 +10,13 @@ export const SHEET_BLOCKS = [
   'cash_ledger',
 ] as const;
 
-export type BlockKind = 'sheet' | 'pot' | 'savings' | 'custom' | 'none';
+/** What a category is, as PostgreSQL computes it from the name (`categories.kind`). */
+export type CategoryKind = 'sheet' | 'pot' | 'savings' | 'custom';
 
-const SHEET_NAMES: ReadonlySet<string> = new Set(SHEET_BLOCKS);
+/** What the name of a new category starts with to be of that kind; `category_kind` reads it. */
+export const KIND_PREFIXES = { savings: 'savings:', pot: 'pot:' } as const;
+
+export type BlockKind = CategoryKind | 'none';
 
 /** The flags the sheets import tags a record with; never a label of the user's own. */
 export const FLAG_TAGS = ['pot', 'savings', 'not_counted'] as const;
@@ -34,20 +38,16 @@ export function hiddenTagSql(tagName: string, categoryName: string): string {
 
 const KIND_RANK: Record<BlockKind, number> = { sheet: 0, pot: 1, savings: 2, custom: 3, none: 4 };
 
-export function blockKind(name: string | null): BlockKind {
-  if (name === null) return 'none';
-  if (SHEET_NAMES.has(name)) return 'sheet';
-  if (name === 'pot' || name.startsWith('pot:')) return 'pot';
-  if (name.startsWith('savings:')) return 'savings';
-  return 'custom';
+interface NamedKind {
+  readonly name: string | null;
+  readonly kind: BlockKind;
 }
 
 /** The sheet blocks in workbook order, then pots, savings and other blocks by name, then no block. */
-export function compareBlocks(a: string | null, b: string | null): number {
-  const kindA = blockKind(a);
-  const kindB = blockKind(b);
-  if (kindA !== kindB) return KIND_RANK[kindA] - KIND_RANK[kindB];
-  if (a === null || b === null) return 0;
-  if (kindA === 'sheet') return SHEET_BLOCKS.indexOf(a as never) - SHEET_BLOCKS.indexOf(b as never);
-  return a < b ? -1 : a > b ? 1 : 0;
+export function compareBlocks(a: NamedKind, b: NamedKind): number {
+  if (a.kind !== b.kind) return KIND_RANK[a.kind] - KIND_RANK[b.kind];
+  if (a.name === null || b.name === null) return 0;
+  if (a.kind === 'sheet')
+    return SHEET_BLOCKS.indexOf(a.name as never) - SHEET_BLOCKS.indexOf(b.name as never);
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }

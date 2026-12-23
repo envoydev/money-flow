@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import { aCategory } from '../../../testing/api-fixtures';
 import { CORE_MESSAGES } from '../core.messages';
-import { blockTitle, categoryFromText, categoryText, withoutSavings } from './category-text';
+import type { Category } from '../api/api-types';
+import {
+  NO_TRANSLATED_NAMES,
+  type NameTexts,
+  blockTitle,
+  categoryFromText,
+  categoryText,
+  isSharedTitle,
+  nameWithUkrainian,
+  withoutSavings,
+} from './category-text';
 
-const UK = CORE_MESSAGES.uk;
+const UK: NameTexts = { ...CORE_MESSAGES.uk, translated: NO_TRANSLATED_NAMES };
+
+function translated(categories: readonly Category[]): NameTexts {
+  const names = categories.flatMap(({ name, nameUk }) =>
+    nameUk === null ? [] : [[name, nameUk] as const],
+  );
+  return { ...UK, translated: { categories: new Map(names), labels: new Map() } };
+}
 
 describe('blockTitle', () => {
   it.each([
@@ -39,8 +57,105 @@ describe('blockTitle in Ukrainian', () => {
   });
 });
 
+describe('a category with a Ukrainian name', () => {
+  const car = aCategory('pot:ZZ-Car', 'pot', null, 'ЗЗ-Авто');
+  const daily = aCategory('daily', 'sheet', null, 'ЗЗ-Щодня');
+
+  it('is shown by it, in place of its own title', () => {
+    expect(blockTitle('pot:ZZ-Car', translated([car]))).toBe('ЗЗ-Авто');
+    expect(blockTitle('daily', translated([daily]))).toBe('ЗЗ-Щодня');
+    expect(blockTitle('pot:ZZ-Home', translated([car]))).toBe('ZZ-Home');
+  });
+
+  it('is read back from it, in any case', () => {
+    const texts = translated([car, daily]);
+
+    expect(categoryText('pot:ZZ-Car', [car, daily], texts)).toBe('ЗЗ-Авто');
+    expect(categoryFromText(' зз-авто ', [car, daily], texts)).toBe('pot:ZZ-Car');
+    expect(categoryFromText('ЗЗ-Щодня', [car, daily], texts)).toBe('daily');
+  });
+
+  it.each<[string, readonly Category[]]>([
+    [
+      'two lists of money set aside',
+      [aCategory('pot:ZZ-a', 'pot', null, 'ЗЗ'), aCategory('pot:ZZ-b', 'pot', null, 'ЗЗ')],
+    ],
+    [
+      'a saving and a list',
+      [aCategory('savings:ZZ-a', 'savings', null, 'ЗЗ'), aCategory('pot:ZZ-a', 'pot', null, 'ЗЗ')],
+    ],
+    [
+      'two savings',
+      [
+        aCategory('savings:ZZ-a', 'savings', null, 'ЗЗ'),
+        aCategory('savings:ZZ-b', 'savings', null, 'ЗЗ'),
+      ],
+    ],
+    [
+      'two plain categories',
+      [aCategory('ZZ-a', 'custom', null, 'ЗЗ'), aCategory('ZZ-b', 'custom', null, 'ЗЗ')],
+    ],
+    ['a category that is called so', [aCategory('ЗЗ'), aCategory('ZZ-b', 'custom', null, 'ЗЗ')]],
+    [
+      'a translated category that is called so',
+      [aCategory('ЗЗ', 'custom', null, 'ЗЗ-інше'), aCategory('ZZ-b', 'custom', null, 'ЗЗ')],
+    ],
+    [
+      'a list whose own title is so',
+      [aCategory('pot:ЗЗ', 'pot'), aCategory('pot:ZZ-b', 'pot', null, 'ЗЗ')],
+    ],
+  ])('keeps %s with one Ukrainian name apart, and reads each back', (_what, categories) => {
+    const texts = translated(categories);
+    const shown = categories.map(({ name }) => categoryText(name, categories, texts));
+
+    expect(new Set(shown).size).toBe(categories.length);
+    expect(shown.map((text) => categoryFromText(text, categories, texts))).toEqual(
+      categories.map(({ name }) => name),
+    );
+  });
+
+  it('shows the stored title in brackets beside a Ukrainian name that two have', () => {
+    const both = [aCategory('ZZ-a', 'custom', null, 'ЗЗ'), aCategory('ZZ-b', 'custom', null, 'ЗЗ')];
+
+    expect(categoryText('ZZ-b', both, translated(both))).toBe('ЗЗ (ZZ-b)');
+  });
+
+  it('is found by a text of the other language left in the form', () => {
+    expect(categoryFromText('ЗЗ-Авто', [car, daily])).toBe('pot:ZZ-Car');
+    expect(categoryFromText('ZZ-Car', [car, daily], translated([car, daily]))).toBe('pot:ZZ-Car');
+  });
+
+  it('is not guessed when two have the typed Ukrainian name', () => {
+    const both = [aCategory('ZZ-a', 'custom', null, 'ЗЗ'), aCategory('ZZ-b', 'custom', null, 'ЗЗ')];
+
+    expect(categoryFromText('ЗЗ', both, translated(both))).toBe('ЗЗ');
+    expect(nameWithUkrainian('ЗЗ', both)).toBeUndefined();
+    expect(nameWithUkrainian(' зз-авто', [car, ...both])).toBe('pot:ZZ-Car');
+    expect(nameWithUkrainian('', both)).toBeUndefined();
+  });
+
+  it('is shared when two have the typed title and the text tells neither apart', () => {
+    const both = [aCategory('ZZ-a', 'custom', null, 'ЗЗ'), aCategory('ZZ-b', 'custom', null, 'ЗЗ')];
+    const all = [...both, car, aCategory('pot:ZZ-c', 'pot'), aCategory('savings:ZZ-c', 'savings')];
+    const texts = translated(all);
+
+    expect(isSharedTitle(' зз ', all, texts)).toBe(true);
+    expect(isSharedTitle('ЗЗ', all)).toBe(true);
+    expect(isSharedTitle('ZZ-c', all)).toBe(true);
+    for (const text of ['ЗЗ (ZZ-a)', 'ZZ-a', 'ЗЗ-авто', 'ЗЗ-нова', '']) {
+      expect(isSharedTitle(text, all, texts)).toBe(false);
+    }
+  });
+});
+
 describe('the text of a category field', () => {
-  const names = withoutSavings(['daily', 'pot:Cafe', 'pot:Gifts', 'Gifts', 'savings:bank']);
+  const names = withoutSavings([
+    aCategory('daily', 'sheet'),
+    aCategory('pot:Cafe', 'pot'),
+    aCategory('pot:Gifts', 'pot'),
+    aCategory('Gifts'),
+    aCategory('savings:bank', 'savings'),
+  ]);
 
   it('shows the title and reads it back as the stored name, in any case', () => {
     expect(categoryText('daily', names)).toBe('Everyday');
@@ -55,13 +170,29 @@ describe('the text of a category field', () => {
     expect(categoryText('pot:Gifts', names)).toBe('Gifts (spending)');
     expect(categoryText('pot:Gifts', names, UK)).toBe('Gifts (витрати)');
     expect(categoryFromText('gifts (spending)', names)).toBe('pot:Gifts');
-    const both = ['pot:Car', 'savings:Car'];
+    const both = [aCategory('pot:Car', 'pot'), aCategory('savings:Car', 'savings')];
     expect(categoryText('savings:Car', both)).toBe('Car (savings)');
     expect(categoryText('savings:Car', both, UK)).toBe('Car (заощадження)');
     expect(categoryFromText('Car (savings)', both)).toBe('savings:Car');
     expect(categoryText('Gifts', names)).toBe('Gifts');
     expect(categoryFromText('Gifts', names)).toBe('Gifts');
     expect(categoryFromText('pot:Gifts', names)).toBe('pot:Gifts');
+  });
+
+  it('tells a saving from a list by its kind, not its name', () => {
+    const bank = aCategory('ZZ-Bank', 'savings');
+    const list = aCategory('zz-bank', 'pot');
+
+    expect(withoutSavings([list, bank])).toEqual([list]);
+    expect(categoryText('ZZ-Bank', [list, bank])).toBe('ZZ-Bank (savings)');
+    expect(categoryText('zz-bank', [list, bank])).toBe('zz-bank (spending)');
+  });
+
+  it('keeps the plain name of the bare list pot when another category has its title', () => {
+    const both = [aCategory('pot', 'pot'), aCategory('pot:Set aside', 'pot')];
+
+    expect(categoryText('pot', both)).toBe('pot');
+    expect(categoryText('pot:Set aside', both)).toBe('Set aside (spending)');
   });
 
   it('never reads a new name as a saving, and keeps an unknown name as it is', () => {

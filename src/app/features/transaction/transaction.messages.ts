@@ -21,6 +21,8 @@ export const TRANSACTION_MESSAGES = translations({
       'This is one side of a move, so its amount, day, note and account stay as they are. To change them, delete the move and add it again.',
     lockedSheet:
       'This transaction comes from a sheet, so its amount, day, note and account stay as they are. Change it in the sheet and import again.',
+    sheetNoDelete: (counted: string) =>
+      `A transaction from a sheet cannot be deleted here. To leave it out of the totals, turn off '${counted}' and save.`,
     countsBothSides: 'This changes both sides of the move.',
     errorPrefix: CORE_MESSAGES.en.errorPrefix,
     save: 'Save',
@@ -52,6 +54,8 @@ export const TRANSACTION_MESSAGES = translations({
       'Це одна сторона переказу, тож її сума, день, нотатка й рахунок не змінюються. Щоб їх змінити, видаліть переказ і додайте його знову.',
     lockedSheet:
       'Ця операція із таблиці, тож її сума, день, нотатка й рахунок не змінюються. Змініть її в таблиці й імпортуйте ще раз.',
+    sheetNoDelete: (counted: string) =>
+      `Операцію з таблиці тут не можна видалити. Щоб не враховувати її в підсумках, зніміть позначку «${counted}» і збережіть.`,
     countsBothSides: 'Це змінює обидві сторони переказу.',
     errorPrefix: CORE_MESSAGES.uk.errorPrefix,
     save: 'Зберегти',

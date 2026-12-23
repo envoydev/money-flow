@@ -1,4 +1,3 @@
-import argparse
 import json
 import re
 import shutil
@@ -15,7 +14,6 @@ LAYOUTS_FILE = "layouts.json"
 SAMPLES_DIRNAME = "layout-samples"
 CANDIDATES_FILE = "label-candidates.txt"
 APPROVED_FILE = "label-approved.txt"
-NEAR_IDENTICAL_SIMILARITY = 0.8
 GROUP_SIMILARITY = 0.8
 TEXT_TYPES = ("s", "inlineStr", "str")
 MONTH_NAMES = (
@@ -50,19 +48,9 @@ class Group:
 class LayoutResult:
     versions: list[Version] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
-    near_identical: list[tuple[str, str, float]] = field(default_factory=list)
     samples: dict = field(default_factory=dict)
     candidates: list[tuple[str, str, str]] = field(default_factory=list)
     approved_labels: dict[str, int] = field(default_factory=dict)
-
-
-@dataclass
-class DocReport:
-    missing_files: list[str] = field(default_factory=list)
-    repeated_files: list[str] = field(default_factory=list)
-    missing_groups: list[str] = field(default_factory=list)
-    files_total: int = 0
-    groups_total: int = 0
 
 
 def chronological_key(relative: str) -> tuple:
@@ -219,12 +207,13 @@ def _group_differences(group: Group, versions: dict[str, Version]) -> dict:
     return differences
 
 
-def _load_workbooks(inventory_dir: Path) -> dict[str, dict]:
+def _load_workbooks(inventory_dir: Path) -> tuple[dict[str, dict], dict[str, str]]:
     manifest = json.loads((inventory_dir / "manifest.json").read_text(encoding="utf-8"))
-    loaded = {}
+    loaded, hashes = {}, {}
     for entry in manifest["files"]:
         loaded[entry["file"]] = json.loads(inventory.workbook_file(inventory_dir, entry["file"]).read_text(encoding="utf-8"))
-    return loaded
+        hashes[entry["file"]] = entry["sha256"]
+    return loaded, hashes
 
 
 def _header_texts(version_workbooks: list[dict], title: str) -> set[tuple[str, str]]:
@@ -282,7 +271,7 @@ def _escape_field(text: str) -> str:
     return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n")
 
 
-def _write_outputs(result: LayoutResult, workbooks: dict, out_dir: Path) -> None:
+def _write_outputs(result: LayoutResult, workbooks: dict, hashes: dict[str, str], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     samples_dir = out_dir / SAMPLES_DIRNAME
     shutil.rmtree(samples_dir, ignore_errors=True)
@@ -297,11 +286,7 @@ def _write_outputs(result: LayoutResult, workbooks: dict, out_dir: Path) -> None
         )
     layouts = {
         "groups": [{"id": group.id, "variants": group.variants, "files": group.files} for group in result.groups],
-        "versions": [
-            {"id": version.id, "files": version.files, "fingerprint": sorted(map(list, version.fingerprint))}
-            for version in result.versions
-        ],
-        "near_identical": result.near_identical,
+        "workbooks": hashes,
     }
     (out_dir / LAYOUTS_FILE).write_text(json.dumps(layouts, ensure_ascii=False, indent=1), encoding="utf-8")
     representative = _representatives(result)
@@ -347,7 +332,7 @@ def _approve_recurring_labels(result: LayoutResult, workbooks: dict, min_variant
 
 
 def build_layouts(inventory_dir: Path, out_dir: Path, recurring_min_variants: int = 5) -> LayoutResult:
-    workbooks = _load_workbooks(inventory_dir)
+    workbooks, hashes = _load_workbooks(inventory_dir)
     groups: dict[frozenset, list[str]] = defaultdict(list)
     for name in sorted(workbooks, key=chronological_key):
         groups[workbook_fingerprint(workbooks[name])].append(name)
@@ -359,40 +344,12 @@ def build_layouts(inventory_dir: Path, out_dir: Path, recurring_min_variants: in
             for index, (fingerprint, files) in enumerate(ordered, start=1)
         ]
     )
-    for index, first in enumerate(result.versions):
-        for second in result.versions[index + 1 :]:
-            similarity = _similarity(first.fingerprint, second.fingerprint)
-            if similarity >= NEAR_IDENTICAL_SIMILARITY:
-                result.near_identical.append((first.id, second.id, round(similarity, 3)))
     result.groups = group_versions(result.versions)
     for version in result.versions:
         result.samples[version.id] = _sample(version, workbooks, result.candidates)
     _approve_recurring_labels(result, workbooks, recurring_min_variants)
-    _write_outputs(result, workbooks, out_dir)
+    _write_outputs(result, workbooks, hashes, out_dir)
     return result
-
-
-def _named_count(text: str, name: str) -> int:
-    return len(re.findall(rf"(?<![\w/]){re.escape(name)}(?!\w)", text))
-
-
-def check_doc(out_dir: Path, doc: Path) -> DocReport:
-    layouts = json.loads((out_dir / LAYOUTS_FILE).read_text(encoding="utf-8"))
-    text = doc.read_text(encoding="utf-8")
-    headings = {line[3:].split()[0] for line in text.splitlines() if line.startswith("## ") and line[3:].split()}
-    report = DocReport()
-    for group in layouts["groups"]:
-        report.groups_total += 1
-        if group["id"] not in headings:
-            report.missing_groups.append(group["id"])
-        for file in group["files"]:
-            report.files_total += 1
-            count = _named_count(text, file)
-            if count == 0:
-                report.missing_files.append(file)
-            elif count > 1:
-                report.repeated_files.append(file)
-    return report
 
 
 def _print_layouts(result: LayoutResult) -> None:
@@ -402,31 +359,11 @@ def _print_layouts(result: LayoutResult) -> None:
     print(f"groups (80% similar): {len(result.groups)}")
     for group in result.groups:
         print(f"  {group.id}: {len(group.variants)} variants, {len(group.files)} files - {group.files[0]} .. {group.files[-1]}")
-    print(f"near-identical pairs: {len(result.near_identical)}")
     print(f"row labels approved (recurring): {len(result.approved_labels)}")
     print(f"label candidates held back: {len(result.candidates)}")
 
 
-def _print_doc_report(report: DocReport) -> int:
-    named_once = report.files_total - len(report.missing_files) - len(report.repeated_files)
-    documented = report.groups_total - len(report.missing_groups)
-    print(f"every manifest file named once: {named_once}/{report.files_total}")
-    print(f"groups documented: {documented}/{report.groups_total}")
-    for file in report.missing_files:
-        print(f"  not named: {file}")
-    for file in report.repeated_files:
-        print(f"  named more than once: {file}")
-    for group_id in report.missing_groups:
-        print(f"  no section: {group_id}")
-    return 0 if named_once == report.files_total and documented == report.groups_total else 1
-
-
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--check-doc", type=Path)
-    arguments = parser.parse_args()
-    if arguments.check_doc:
-        return _print_doc_report(check_doc(inventory.ANALYSIS_DIR, arguments.check_doc))
     _print_layouts(build_layouts(inventory.INVENTORY_DIR, inventory.ANALYSIS_DIR))
     return 0
 

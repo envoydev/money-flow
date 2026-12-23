@@ -85,6 +85,7 @@ describe('POST /api/records', () => {
       unsettledCellId: null,
       fromSheet: false,
       category: null,
+      categoryKind: null,
       labels: [],
       counted: true,
       createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
@@ -234,6 +235,21 @@ describe('DELETE /api/records/:id', () => {
     });
     expect(res.statusCode).toBe(204);
     expect((await page()).items).toEqual([]);
+  });
+
+  it('keeps a record from a sheet, because the next import would bring it back', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'daily');
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/api/records/${id}`,
+      cookies: asAlice.cookies,
+      headers: asAlice.headers,
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.reason).toBe('sheet_record');
+    expect((await page()).items).toMatchObject([{ id, fromSheet: true }]);
   });
 
   it('answers 404 for another user record and leaves it in place', async () => {
@@ -455,6 +471,19 @@ describe('blocks and labels', () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ category: 'ZZ-daily', labels: ['ZZ-bread', 'ZZ-food'] });
+  });
+
+  it.each([
+    ['daily', 'sheet'],
+    ['pot:ZZ-cafe', 'pot'],
+    ['savings:ZZ-car', 'savings'],
+    ['ZZ-custom', 'custom'],
+    [null, null],
+  ])('sends the category %j with its kind %j', async (category, categoryKind) => {
+    const res = await create({ ...valid, category });
+
+    expect(res.json()).toMatchObject({ category, categoryKind });
+    expect((await getOne(res.json().id)).json()).toMatchObject({ category, categoryKind });
   });
 
   it('leaves out the mark the import put on a sheet block', async () => {
@@ -776,6 +805,18 @@ describe('searching and filtering the list', () => {
     );
   });
 
+  it('also finds the Ukrainian name of a label and of a category, in any case', async () => {
+    const label = await idOf({ labels: ['ZZ-Fuel'] });
+    const category = await idOf({ category: 'ZZ-Car' });
+    await idOf({ labels: ['ZZ-Tea'], category: 'ZZ-Home' });
+    await pool.query(`UPDATE tags SET name_uk = 'ЗЗ-Пальне для авто' WHERE name = 'ZZ-Fuel'`);
+    await pool.query(`UPDATE categories SET name_uk = 'ЗЗ-Авто' WHERE name = 'ZZ-Car'`);
+
+    expect((await idsOf(`?q=${encodeURIComponent('АВТО')}`)).sort()).toEqual(
+      [label, category].sort(),
+    );
+  });
+
   it('reads the search signs of SQL as plain text', async () => {
     const percent = await idOf({ label: '100% cotton' });
     await idOf({ label: '1000 cotton' });
@@ -1056,6 +1097,17 @@ describe('a savings move and its account', () => {
 
     expect(await balanceOf(storages[0].storageId)).toBe(-100);
     expect(await balanceOf(storages[1].storageId)).toBe(100);
+  });
+
+  it('refuses an account on a transfer into a new category that is no saving, and stores no category', async () => {
+    const bank = await storageOf(alice.id, 'Bank');
+
+    const res = await create({ ...putIn, category: 'pot:ZZ-new', storageId: bank });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.reason).toBe('storage_needs_direction');
+    const stored = await pool.query("SELECT 1 FROM categories WHERE name = 'pot:ZZ-new'");
+    expect(stored.rowCount).toBe(0);
   });
 
   it('refuses an account on a transfer that is in no savings', async () => {

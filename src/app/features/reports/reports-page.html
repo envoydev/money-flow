@@ -157,7 +157,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (item of labels(); track item.name) {
+                @for (item of labels(); track item.key) {
                   <tr>
                     <th scope="row">{{ item.name }}</th>
                     <td class="num">{{ item.count }}</td>

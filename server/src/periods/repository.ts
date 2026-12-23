@@ -1,7 +1,13 @@
 import type pg from 'pg';
-import { rollback } from '../db/transaction.ts';
+import { inTransaction } from '../db/transaction.ts';
 import { foldName } from '../names/names.ts';
-import { type BlockKind, blockKind, compareBlocks, FLAG_TAGS, SHEET_BLOCKS } from './blocks.ts';
+import {
+  type BlockKind,
+  type CategoryKind,
+  compareBlocks,
+  FLAG_TAGS,
+  SHEET_BLOCKS,
+} from './blocks.ts';
 
 export interface PeriodRange {
   readonly start: string;
@@ -40,10 +46,23 @@ export interface Balance {
   readonly currency: string;
 }
 
+export interface Category {
+  readonly name: string;
+  readonly kind: CategoryKind;
+  /** Null while the user picked none. */
+  readonly icon: string | null;
+  /** The Ukrainian text of the name; null while it has none. */
+  readonly nameUk: string | null;
+}
+
+export interface Label {
+  readonly name: string;
+  readonly nameUk: string | null;
+}
+
 export interface Names {
-  readonly blocks: readonly string[];
-  readonly labels: readonly string[];
-  readonly icons: readonly { readonly name: string; readonly icon: string }[];
+  readonly categories: readonly Category[];
+  readonly labels: readonly Label[];
 }
 
 export interface StartDayChange {
@@ -76,6 +95,7 @@ export async function listPeriods(
 
 interface BlockRow {
   name: string | null;
+  kind: CategoryKind | null;
   currency: string;
   records: number;
   income: number;
@@ -87,7 +107,7 @@ interface BlockRow {
 
 export async function periodBlocks(pool: pg.Pool, userId: number, start: string): Promise<Block[]> {
   const { rows } = await pool.query<BlockRow>(
-    `SELECT c.name, r.currency, count(*)::INT AS records,
+    `SELECT c.name, c.kind, r.currency, count(*)::INT AS records,
             COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'income'), 0)::BIGINT AS income,
             COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'spend'), 0)::BIGINT AS spend,
             COALESCE(sum(r.amount_minor) FILTER (WHERE r.counted AND r.direction = 'transfer'), 0)::BIGINT AS transfer,
@@ -96,13 +116,21 @@ export async function periodBlocks(pool: pg.Pool, userId: number, start: string)
        FROM records AS r
        LEFT JOIN categories AS c ON c.user_id = r.user_id AND c.id = r.category_id
       WHERE r.user_id = $1 AND r.period_start = $2::date
-      GROUP BY c.name, r.currency
+      GROUP BY c.name, c.kind, r.currency
       ORDER BY r.currency`,
     [userId, start],
   );
-  const blocks = new Map<string | null, { records: number; totals: BlockTotal[] }>();
+  const blocks = new Map<
+    string | null,
+    { name: string | null; kind: BlockKind; records: number; totals: BlockTotal[] }
+  >();
   for (const row of rows) {
-    const block = blocks.get(row.name) ?? { records: 0, totals: [] };
+    const block = blocks.get(row.name) ?? {
+      name: row.name,
+      kind: row.kind ?? 'none',
+      records: 0,
+      totals: [],
+    };
     block.records += row.records;
     block.totals.push({
       currency: row.currency,
@@ -114,9 +142,7 @@ export async function periodBlocks(pool: pg.Pool, userId: number, start: string)
     });
     blocks.set(row.name, block);
   }
-  return [...blocks.entries()]
-    .sort(([a], [b]) => compareBlocks(a, b))
-    .map(([name, block]) => ({ name, kind: blockKind(name), ...block }));
+  return [...blocks.values()].sort(compareBlocks);
 }
 
 export async function periodBalances(
@@ -135,18 +161,25 @@ export async function periodBalances(
 }
 
 export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
-  const categories = await pool.query<{ name: string; icon: string | null }>(
-    'SELECT name, icon FROM categories WHERE user_id = $1 ORDER BY name',
+  const stored = await pool.query<Category>(
+    'SELECT name, kind, icon, name_uk AS "nameUk" FROM categories WHERE user_id = $1',
     [userId],
   );
-  const byFold = new Map<string, string>(SHEET_BLOCKS.map((name) => [foldName(name), name]));
-  for (const { name } of categories.rows) {
-    if (!byFold.has(foldName(name))) byFold.set(foldName(name), name);
+  const byFold = new Map(stored.rows.map((category) => [foldName(category.name), category]));
+  // The list offers every sheet block, also one that is not stored yet.
+  for (const name of SHEET_BLOCKS) {
+    const row = byFold.get(name);
+    byFold.set(name, {
+      name,
+      kind: 'sheet',
+      icon: row?.icon ?? null,
+      nameUk: row?.nameUk ?? null,
+    });
   }
-  const blocks = [...byFold.values()].sort(compareBlocks);
+  const categories = [...byFold.values()].sort(compareBlocks);
   // A block key only ever carried inside its own block is the import's mark, not a label.
-  const tags = await pool.query<{ name: string }>(
-    `SELECT t.name FROM tags AS t
+  const tags = await pool.query<Label>(
+    `SELECT t.name, t.name_uk AS "nameUk" FROM tags AS t
       WHERE t.user_id = $1
         AND NOT lower(t.name) = ANY($2::text[])
         AND NOT (
@@ -161,10 +194,7 @@ export async function listNames(pool: pg.Pool, userId: number): Promise<Names> {
       ORDER BY t.name`,
     [userId, FLAG_TAGS, SHEET_BLOCKS],
   );
-  const icons = categories.rows.flatMap(({ name, icon }) =>
-    icon === null ? [] : [{ name, icon }],
-  );
-  return { blocks, labels: tags.rows.map((row) => row.name), icons };
+  return { categories, labels: tags.rows };
 }
 
 export async function periodStartDay(pool: pg.Pool, userId: number): Promise<number> {
@@ -200,21 +230,13 @@ export async function changeStartDay(
   userId: number,
   day: number,
 ): Promise<StartDayChange> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+  return inTransaction(pool, async (client) => {
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
     await client.query('UPDATE users SET period_start_day = $2, updated_at = now() WHERE id = $1', [
       userId,
       day,
     ]);
     const recordsMoved = await reperiodAppRecords(client, userId);
-    await client.query('COMMIT');
     return { periodStartDay: day, recordsMoved };
-  } catch (error) {
-    await rollback(client);
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }

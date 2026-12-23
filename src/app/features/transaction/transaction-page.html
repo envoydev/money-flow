@@ -160,7 +160,9 @@
     </form>
 
     <div class="delete">
-      @if (confirming()) {
+      @if (view.record.fromSheet) {
+        <p class="hint">{{ m().sheetNoDelete(core().countInTotals) }}</p>
+      } @else if (confirming()) {
         <p id="transaction-delete-question">{{ view.confirmText }}</p>
         <button
           #confirmButton

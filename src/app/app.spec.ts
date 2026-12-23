@@ -71,7 +71,7 @@ describe('App', () => {
       '/api/storages': { items: [] },
       '/api/records/summary': { count: 0, totals: [] },
       '/api/totals/periods': { items: [] },
-      '/api/names': { blocks: [], labels: [], icons: [] },
+      '/api/names': { categories: [], labels: [] },
       '/api/budget': HOME_BUDGET,
       '/api/bills': { items: [] },
       '/api/records': { items: [], nextCursor: null },
@@ -309,7 +309,28 @@ describe('App', () => {
     await flushPageLoads({
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [] },
-      '/api/names': { blocks: [], labels: [] },
+      '/api/names': { categories: [], labels: [] },
+    });
+    await flushPageLoads({ '/api/budget': HOME_BUDGET });
+    TestBed.inject(AddOpener).close();
+  });
+
+  it('opens the Add form of the phone bar with the period the page shows', async () => {
+    const router = await openSignedIn('/');
+    await router.navigateByUrl('/?period=2000-01-16');
+    await flushHomeLoads();
+    await settle();
+    fixture.detectChanges();
+
+    root().querySelector<HTMLButtonElement>('nav.bottom-bar button.add')?.click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2000-01-16' });
+    await vi.waitFor(() => expect(document.querySelector('app-add-dialog')).not.toBeNull());
+    await flushPageLoads({
+      '/api/periods': LIST,
+      '/api/currencies': { items: CURRENCIES },
+      '/api/storages': { items: [] },
+      '/api/names': { categories: [], labels: [] },
     });
     await flushPageLoads({ '/api/budget': HOME_BUDGET });
     TestBed.inject(AddOpener).close();
@@ -416,7 +437,7 @@ describe('App', () => {
     for (const part of ['aside', 'nav.bottom-bar']) {
       const element = root().querySelector<HTMLElement>(part);
       expect(element).not.toBeNull();
-      expectNoEnglish(element!, ['Ada Lovelace', 'MoneyFlow']);
+      expectNoEnglish(element!, ['Ada Lovelace', 'Money Flow']);
     }
     localStorage.clear();
   });
@@ -723,9 +744,9 @@ describe('App', () => {
       fixture.detectChanges();
       expect(shownText()).toContain(PAGE_TEXT);
       expect(shownText()).not.toContain('Accounts');
-      expect(shownText()).toContain('MoneyFlow');
+      expect(shownText()).toContain('Money Flow');
       expect(document.activeElement).toBe(heading());
-      expect(heading()?.textContent).toBe('MoneyFlow');
+      expect(heading()?.textContent).toBe('Money Flow');
     });
   }
 

@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type pg from 'pg';
+import { normalizeUsername } from '../auth/credentials.ts';
 import { rollback } from '../db/transaction.ts';
 import { errorLabel } from '../http/logged-error.ts';
 import { pgErrorOf } from '../http/validation.ts';
@@ -161,7 +162,7 @@ export async function runSheetsCheck(
   deps: SheetsCheckDeps,
 ): Promise<number> {
   const [rawUsername, dir, ...rest] = argv;
-  const username = (rawUsername ?? '').trim().toLowerCase();
+  const username = normalizeUsername(rawUsername ?? '');
   if (!username || !dir || rest.length > 0) {
     deps.err(USAGE);
     return 1;

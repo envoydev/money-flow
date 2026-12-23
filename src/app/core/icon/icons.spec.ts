@@ -4,24 +4,24 @@ import { CATEGORY_ICONS, categoryIcon } from './icons';
 
 describe('categoryIcon', () => {
   it('shows the icon a user picked for their own category or pot', () => {
-    expect(categoryIcon('ZZ-cafe', 'mug-hot')).toBe(faMugHot);
-    expect(categoryIcon('pot:ZZ-cafe', 'mug-hot')).toBe(faMugHot);
+    expect(categoryIcon('ZZ-cafe', 'custom', 'mug-hot')).toBe(faMugHot);
+    expect(categoryIcon('ZZ-list', 'pot', 'mug-hot')).toBe(faMugHot);
   });
 
   it.each(['no-such-icon', 'constructor', null, undefined])(
     'shows the default for the key %j',
     (key) => {
-      expect(categoryIcon('ZZ-cafe', key)).toBe(faTag);
-      expect(categoryIcon('pot:ZZ-cafe', key)).toBe(faPiggyBank);
+      expect(categoryIcon('ZZ-cafe', 'custom', key)).toBe(faTag);
+      expect(categoryIcon('ZZ-list', 'pot', key)).toBe(faPiggyBank);
     },
   );
 
   it('shows the default for a category named after a built-in property', () => {
-    expect(categoryIcon('constructor')).toBe(faTag);
+    expect(categoryIcon('constructor', 'custom')).toBe(faTag);
   });
 
   it('keeps the icon of a workbook category', () => {
-    expect(categoryIcon('daily', 'mug-hot')).toBe(faCartShopping);
+    expect(categoryIcon('daily', 'sheet', 'mug-hot')).toBe(faCartShopping);
   });
 
   it('offers only keys the server accepts', () => {

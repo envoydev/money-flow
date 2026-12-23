@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { CATEGORY_NAME, filterSql, type RecordFilter, VISIBLE_TAGS } from './filter.ts';
+import { CATEGORY_KIND, filterSql, type RecordFilter, VISIBLE_TAGS } from './filter.ts';
 
 export interface Sums {
   readonly incomeMinor: number;
@@ -29,15 +29,18 @@ const MAX_LABEL_LINES = 100;
 
 /** The columns SUM_COLUMNS reads, from `records`. */
 export const SUM_SOURCE = `currency, direction, counted, move_id, amount_minor,
-  coalesce(${CATEGORY_NAME}, '') LIKE 'savings:%' AS in_savings`;
+  ${CATEGORY_KIND} IS NOT DISTINCT FROM 'savings' AS in_savings`;
 
 const sumOf = (condition: string, name: string, sign = ''): string =>
   `COALESCE(${sign}sum(amount_minor) FILTER (WHERE counted AND ${condition}), 0)::BIGINT AS "${name}"`;
 
+export const INCOME_COLUMN = sumOf("direction = 'income'", 'incomeMinor');
+export const SPEND_COLUMN = sumOf("direction = 'spend'", 'spendMinor');
+
 /** Counted sums by what the money did; a leg of a move is in none, because the other leg takes it back. */
 export const SUM_COLUMNS = [
-  sumOf("direction = 'income'", 'incomeMinor'),
-  sumOf("direction = 'spend'", 'spendMinor'),
+  INCOME_COLUMN,
+  SPEND_COLUMN,
   sumOf(
     "direction = 'transfer' AND in_savings AND move_id IS NULL AND amount_minor > 0",
     'savedMinor',

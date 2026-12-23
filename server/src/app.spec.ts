@@ -19,7 +19,7 @@ beforeAll(async () => {
   await resetDatabase(pool);
   await migrate(pool);
   staticDir = await mkdtemp(join(tmpdir(), 'mf-static-'));
-  await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>MoneyFlow</title>');
+  await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Money Flow</title>');
   await writeFile(join(staticDir, 'main-abc.js'), 'console.log(1);');
 });
 
@@ -82,7 +82,7 @@ describe('buildApp with a static dir', () => {
   it.each(['/', '/records'])('serves index.html for %s with no-cache', async (url) => {
     const res = await (await start({ staticDir })).inject({ method: 'GET', url, headers: html });
     expect(res.statusCode).toBe(200);
-    expect(res.body).toContain('<title>MoneyFlow</title>');
+    expect(res.body).toContain('<title>Money Flow</title>');
     expect(res.headers['cache-control']).toBe('no-cache');
   });
 

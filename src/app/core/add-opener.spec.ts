@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { AddOpener } from './add-opener';
@@ -30,5 +31,19 @@ describe('AddOpener', () => {
     opener.open();
 
     expect(opener.request()).not.toBe(first);
+  });
+
+  it('keeps the newer page request when the older page takes its own back', () => {
+    const opener = TestBed.inject(AddOpener);
+    const removeOld = opener.offer(signal({ period: '2026-10-16' }));
+    const removeNew = opener.offer(signal({ period: '2026-11-16' }));
+
+    removeOld();
+    opener.openFromPage();
+    expect(opener.request()).toEqual({ tab: 'spend', period: '2026-11-16' });
+
+    removeNew();
+    opener.openFromPage();
+    expect(opener.request()).toEqual({ tab: 'spend' });
   });
 });

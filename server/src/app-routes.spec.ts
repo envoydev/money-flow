@@ -43,6 +43,7 @@ describe('buildApp registers the API routes behind the session guard', () => {
     ['PUT', '/api/savings/goals'],
     ['DELETE', '/api/savings/goals?category=savings:x&currency=UAH'],
     ['PATCH', '/api/categories'],
+    ['PATCH', '/api/labels'],
   ] as const)('answers %s %s without a session with 401', async (method, url) => {
     app = await buildApp({ pool, staticDir: null });
     await app.ready();

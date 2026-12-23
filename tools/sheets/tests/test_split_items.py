@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from tools.sheets import extract, split_items
+from tools.sheets import extract, inventory, split_items
 from tools.sheets.tests import fixtures
 
 SOURCE = {"file": "ZZ-2026/ZZ-march.xlsx", "sheet": "ZZ-sheet", "range": "G2:I2"}
@@ -116,8 +116,9 @@ class SplitItemsTests(unittest.TestCase):
         output = io.StringIO()
 
         with mock.patch.object(extract, "ANALYSIS_DIR", folder), \
+                mock.patch.multiple(inventory, SHEETS_ROOT=folder / "sheets", INVENTORY_DIR=folder / "inventory"), \
                 mock.patch.object(extract, "extract", return_value=extraction), redirect_stdout(output):
-            extract.main()
+            extract.main(["--without-rules"])
 
         written = [json.loads(line) for line in (folder / "records.jsonl").read_text(encoding="utf-8").splitlines()]
         flags = [json.loads(line) for line in (folder / "unknowns.jsonl").read_text(encoding="utf-8").splitlines()]

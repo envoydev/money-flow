@@ -258,6 +258,22 @@ describe('POST /api/savings', () => {
     ]);
   });
 
+  it('stores the Ukrainian name of a new saving as it was typed, with no kind in it', async () => {
+    const res = await send('POST', '/api/savings', { name: 'ZZ-Car', nameUk: ' ЗЗ-Авто ' });
+
+    expect(res.statusCode).toBe(201);
+    const { rows } = await pool.query('SELECT name, name_uk FROM categories');
+    expect(rows).toEqual([{ name: 'savings:ZZ-Car', name_uk: 'ЗЗ-Авто' }]);
+  });
+
+  it('refuses a Ukrainian name above 60 characters and makes no saving', async () => {
+    const res = await send('POST', '/api/savings', { name: 'ZZ-Car', nameUk: 'ї'.repeat(61) });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatchObject({ reason: 'name_too_long', params: { max: 60 } });
+    expect((await pool.query('SELECT 1 FROM categories')).rowCount).toBe(0);
+  });
+
   it.each([
     ['  ', 'name_blank'],
     ['x'.repeat(53), 'name_too_long'],

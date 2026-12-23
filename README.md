@@ -1,10 +1,11 @@
-# MoneyFlow
+# Money Flow
 
 A personal money tracker for one household. The Angular app talks to a Node HTTPS API in `server/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
 
 - **Sheets analysis:** `tools/sheets` reads the budget workbooks and proposes the ledger schema in `docs/db/schema.sql`; see `docs/db/schema.md`.
 - **Pages:** Home, Transactions, Budget, Bills, Accounts, Savings, Reports and Settings. The Add button is on every page and opens one form: Spend, Income or Move.
 - **Categories and labels:** create them in Settings or while adding a transaction, and pick an icon for your own categories; names that differ only in case (Investment, investment) are one name.
+- **Ukrainian names:** give a category, a label or a saving a second name in Ukrainian, when you create it in Settings or Savings, or later with the pencil in Settings. The Ukrainian view shows it and finds by it; records and the English view keep the first name.
 - **Budget:** plan a spend per category, month and currency, or copy last month's plans; the Add form shows what was planned, spent and left for the category.
 - **Bills:** what is to pay, overdue and paid in the period. 'Mark as paid' turns a bill into a spend, and Undo turns it back.
 - **Savings:** what each saving and each sum set aside for spending holds, with a target amount and a date when you set them. Money put into a saving leaves the account you name.
@@ -30,42 +31,48 @@ docker compose up -d --build
 curl --cacert private/secrets/tls/ca.crt https://localhost:8443/api/health
 ```
 
-The health check answers `{"status":"ok"}`. Both scripts write only git-ignored files under `private/secrets/` and never overwrite an existing file:
+The health check answers `{"status":"ok"}`. Both scripts write only git-ignored files. They never overwrite a password or the home CA; `make-certs.sh` makes a new server key and certificate each time, valid for 825 days:
 
-| File                           | Used by           | Holds                                                                        |
-| ------------------------------ | ----------------- | ---------------------------------------------------------------------------- |
-| `private/secrets/database.env` | `compose.db.yaml` | `POSTGRES_PASSWORD` (the superuser) and `APP_DB_PASSWORD` (the app's role)   |
-| `private/secrets/app.env`      | `compose.yaml`    | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD` (the app's role) |
-| `private/secrets/tls/`         | `compose.yaml`    | the home CA and the server certificate                                       |
-| `private/secrets/seed.env`     | `compose.yaml`    | `SEED_USERNAME` and `SEED_PASSWORD` (the first user, see below)              |
+| File                   | Used by           | Holds                                                                                                                                              |
+| ---------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.alfred/.secrets`     | `compose.db.yaml` | `PG_SUPER_USER_PASSWORD` (the superuser) and `PG_PASSWORD` (the app's role)                                                                        |
+| `.alfred/.secrets`     | `compose.yaml`    | `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USER` and `PG_PASSWORD` (the app's role); `SEED_USERNAME` and `SEED_PASSWORD` (the first user, see below) |
+| `private/secrets/tls/` | `compose.yaml`    | the home CA and the server certificate                                                                                                             |
 
-`database.env.example`, `app.env.example` and `seed.env.example` in `docker/env-examples/` show each file's keys with placeholder values. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes, run it again and then `docker compose restart money-flow`.
+`docker/env-examples/secrets.example` shows the keys of `.alfred/.secrets` with placeholder values. Each Compose file includes its services from `docker/`, where every key it takes is named, so other keys in the file never reach a container. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes or the certificate expires, run it again and then `docker compose restart money-flow`.
 
-`APP_DB_PASSWORD` in `database.env` and `PGPASSWORD` in `app.env` must stay equal. To change the app's password, edit both, rerun the init script (below), then `docker compose up -d --force-recreate`.
+To change the app's password, edit `PG_PASSWORD`, run `docker compose -f compose.db.yaml up -d --wait --force-recreate`, rerun the init script (below), then `docker compose up -d --force-recreate`.
 
 Both Compose files read these optional variables, for a second copy of the stack next to the real one:
 
-| Variable                | Default              |
-| ----------------------- | -------------------- |
-| `MONEY_FLOW_SECRETS`    | `./private/secrets`  |
-| `MONEY_FLOW_DB_VOLUME`  | `home-postgres-data` |
-| `MONEY_FLOW_DB_NETWORK` | `money-flow-db`      |
-| `MONEY_FLOW_PORT`       | `8443`               |
-| `MONEY_FLOW_IMAGE`      | `money-flow:local`   |
-| `MONEY_FLOW_SEED_DIR`   | `./private/analysis` |
+| Variable                  | Default              |
+| ------------------------- | -------------------- |
+| `MONEY_FLOW_SECRETS`      | `./private/secrets`  |
+| `MONEY_FLOW_SECRETS_FILE` | `.alfred/.secrets`   |
+| `MONEY_FLOW_DB_VOLUME`    | `home-postgres-data` |
+| `MONEY_FLOW_DB_NETWORK`   | `money-flow-db`      |
+| `MONEY_FLOW_PORT`         | `8443`               |
+| `MONEY_FLOW_IMAGE`        | `money-flow:local`   |
+| `MONEY_FLOW_SEED_DIR`     | `./private/analysis` |
 
-`make-secrets.sh` and `make-certs.sh` also honour `MONEY_FLOW_SECRETS`.
+`MONEY_FLOW_SECRETS` is the folder that holds `tls/`; `make-certs.sh` honours it too, and `make-secrets.sh` honours `MONEY_FLOW_SECRETS_FILE`.
 
 ### The first start
 
-On its first start, the app creates the user from `private/secrets/seed.env` and imports the whole history from `private/analysis/` (mounted read-only at `/seed`; run the sheets pipeline first, see Running the sheets tools below). It does this only while the database has no user at all, in one transaction, and it keeps nothing unless the record-by-record check (`sheets:check`) passes; a failure stops the start and the log names the step. Every later start skips it, so records you edit in the app are never replaced.
+On its first start, the app creates the user from `SEED_USERNAME` and `SEED_PASSWORD` and imports the whole history from `private/analysis/` (mounted read-only at `/seed`; run the sheets pipeline first, see Running the sheets tools below). It does this only while the database has no user at all, in one transaction, and it keeps nothing unless the record-by-record check (`sheets:check`) passes; a failure stops the start and the log names the step. Every later start skips it, so records you edit in the app are never replaced.
 
-`make-secrets.sh` writes `private/secrets/seed.env` only when `MONEY_FLOW_SEED_USERNAME` is set, with a random 24-character password. Copy that password into your password manager: the app has no password change. Without `seed.env` the app starts with no user.
+`make-secrets.sh` adds the two keys only when `MONEY_FLOW_SEED_USERNAME` is set, with a random 24-character password. Copy that password into your password manager. After the first start you can delete both lines: the app uses them only while the database has no user. Without them a new database starts with no user.
 
 Create any other user (the command asks for the password twice; 12 to 256 characters):
 
 ```bash
 docker compose exec -it money-flow npm run user:add -- <username>
+```
+
+If a password is known to someone else, or a phone that is signed in is lost, set a new password. The command asks for it twice and signs that user out on every device:
+
+```bash
+docker compose exec -it money-flow npm run user:password -- <username>
 ```
 
 Then open `https://localhost:8443` on the Mac, or `https://<mac-name>.local:8443` on a phone in the same network.
@@ -84,9 +91,47 @@ The server certificate is signed by the home CA in `private/secrets/tls/ca.crt`.
 - Before a rebuild that may change the schema, take a dump and keep the old image. The dump holds all your records, so it goes outside the repository:
 
 ```bash
-mkdir -p ~/money-flow-backups
-docker compose -f compose.db.yaml exec -T postgres pg_dump -U postgres -Fc money_flow > ~/money-flow-backups/money_flow-$(date +%F).dump
+mkdir -p ~/money-flow-backups && chmod 700 ~/money-flow-backups
+docker compose -f compose.db.yaml exec -T postgres pg_dump -U postgres -Fc money_flow > ~/money-flow-backups/money_flow-$(date +%F-%H%M).dump
 docker tag money-flow:local money-flow:prev
+```
+
+- To go back to a dump, restore it into a new database, look at it, then swap the two names. The present data stays in `money_flow_old` until you remove it. Stop the app first; put the name of your dump in the third command:
+
+```bash
+docker compose stop money-flow
+docker compose -f compose.db.yaml exec -T postgres createdb -U postgres -O money_flow money_flow_restore
+docker compose -f compose.db.yaml exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d money_flow_restore < ~/money-flow-backups/money_flow-<date>.dump
+docker compose run --rm -e PGDATABASE=money_flow_restore -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --save /backups/restored.json
+```
+
+- The last command prints the row count of each part. If you saved a fingerprint with the same version of the app when you took the dump, use `--compare` with that file instead: it must print `0 differences`.
+- A dump also holds the passwords and the sign-ins of its day. End the old sign-ins, then swap the databases:
+
+```bash
+docker compose -f compose.db.yaml exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -d money_flow_restore -c 'DELETE FROM sessions'
+docker compose -f compose.db.yaml exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE money_flow RENAME TO money_flow_old' \
+  -c 'ALTER DATABASE money_flow_restore RENAME TO money_flow' \
+  -c 'REVOKE ALL ON DATABASE money_flow FROM PUBLIC'
+```
+
+- If you changed a password after the dump, the old one works again now. Set the new one before you start the app:
+
+```bash
+docker compose run --rm money-flow npm run user:password -- <username>
+```
+
+- Start the app:
+
+```bash
+docker compose up -d --wait
+```
+
+- To undo an update, start the image that you kept instead. The new image would apply its schema changes to the restored data again:
+
+```bash
+MONEY_FLOW_IMAGE=money-flow:prev docker compose up -d --no-build --wait
 ```
 
 - To prove that a rebuild lost nothing, compare the data before and after it. `data:fingerprint` reads row counts, checksums, period totals and account balances, and prints `0 differences` when they are the same. It never replaces a saved file. Stop the app first, so that nothing writes between the two runs:
@@ -118,7 +163,7 @@ docker exec "$old_db" psql -U postgres -d money_flow -At -c \
   | tee ~/money-flow-backups/before-split-counts.txt
 ```
 
-2. Write the new env files. Secret files made before `private/` existed are in `secrets/`: move them to `private/secrets/` first (all but the `*.example` files). `make-secrets.sh` copies the passwords from the old `private/secrets/postgres-superuser-password` and `private/secrets/money-flow-db.env`, which the volume was created with. Keep the old files until step 5 passes.
+2. Put the passwords that the volume was created with into `.alfred/.secrets` by hand: the content of the old `postgres-superuser-password` as `PG_SUPER_USER_PASSWORD`, and `PGPASSWORD` from the old `money-flow-db.env` as `PG_PASSWORD`. Then let the script add the other keys. Keep the old files until step 5 passes.
 
 ```bash
 bash docker/make-secrets.sh
@@ -171,9 +216,18 @@ docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sh
 
 - It prints `records N, balances N, flags N, skipped cells N, total mismatches N files`. An unknown username loads nothing and says so.
 - Every extracted record and balance loads. A record the extraction was unsure about gets a flag. Cells with no record and files whose totals do not match their records are listed in `private/analysis/import-report.md`, which is git-ignored and is written only after a real run.
-- The load is all or nothing, in one transaction.
+- The load is all or nothing, in one transaction. It is saved only when every loaded record, balance and total matches the extraction.
 - A record with no day shows in its sheet's month and counts in the month and year totals.
-- A second run replaces only that user's imported records and balances; records entered in the app stay. The category, the labels and the counted mark you set on an imported record stay. A bill you marked as paid stays paid, unless its row changed in the sheet. An imported record you deleted in the app comes back; run `sheets:check` before the import, it lists such records.
+- A second run replaces only that user's imported records and balances; records entered in the app stay. The category, the labels and the counted mark you set on an imported record stay, and a bill you marked as paid stays paid. They follow the record when its row moves in the sheet. The app does not delete an imported record, because the next import would bring it back: turn off 'Include in totals' on it instead.
+- A bill you paid in the app that the sheet now calls paid keeps the sheet's version. The import names the record, so that you can look at its day.
+
+The import saves nothing and exits 1 in these cases. A dry run stops in the same way:
+
+| Message                     | What to do                                                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check did not pass`        | Run the sheets pipeline again, then the import. No flag skips this check.                                                                                                                                                      |
+| `would lose their marks`    | The named records changed in the sheet or left it. Open them in the app, note what you set, then add `--accept-lost`.                                                                                                          |
+| `you added may count twice` | You added a record for a cell that the sheet can now read, or `bank:add` added a payment that you also wrote in the sheet. If it is the same purchase, delete your record in the app and import again. Else add `--keep-both`. |
 
 ## Development server
 
@@ -187,7 +241,7 @@ Open `http://localhost:4200/`. The dev server sends `/api` to `https://localhost
 
 ## Server tests
 
-The server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `private/.env.test` naming it. They drop and re-create only the `money_flow_test` database:
+The server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `private/.env.test` naming it. They drop and re-create only the `money_flow_test` database. `MONEY_FLOW_TEST_DATABASE=<name>_test` makes them use another database on the same container:
 
 ```bash
 npm --prefix server test
@@ -236,9 +290,23 @@ tools/sheets/.venv/bin/pip install -r tools/sheets/requirements.txt
 tools/sheets/.venv/bin/python -m unittest discover -s tools/sheets/tests -t .
 ```
 
+After you add or change a workbook in `private/sheets/`, run the steps in this order. `extract` stops when a workbook is newer than the last `inventory`:
+
+```bash
+tools/sheets/.venv/bin/python -m tools.sheets.inventory
+tools/sheets/.venv/bin/python -m tools.sheets.layouts
+tools/sheets/.venv/bin/python -m tools.sheets.extract
+tools/sheets/.venv/bin/python -m tools.sheets.reconcile
+tools/sheets/.venv/bin/python -m tools.sheets.money_check
+```
+
+`extract` also stops when one of its three rule files is missing from `private/analysis/`: `label-rules.json`, `daily-unlabelled.md` or `list-flows.json`. Put the file back, because an extraction without it loses labels or counts moves as spending. With no rule files at all, as for a new set of sheets, run it with `--without-rules`.
+
+When a rule in `private/analysis/list-flows.json` names a cell, it also holds the amount of that cell. If a row moved, `extract` stops and names the cell. A new cell rule can be written without its amount: `-m tools.sheets.list_flows` adds it from the last extraction. It needs an extraction that holds the cell, so run `extract` before you write the rule.
+
 ## Credits
 
-Design: based on [Finance Management System - Animated Dashboard UI (Responsive)](https://www.figma.com/community/file/1603017449693839865/finance-management-system-animated-dashboard-ui-responsive) by [Khalil Bhatti](https://www.figma.com/@itskhalil), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The layout, colours and texts are changed for MoneyFlow; the logo, photos and illustrations are not used.
+Design: based on [Finance Management System - Animated Dashboard UI (Responsive)](https://www.figma.com/community/file/1603017449693839865/finance-management-system-animated-dashboard-ui-responsive) by [Khalil Bhatti](https://www.figma.com/@itskhalil), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The layout, colours and texts are changed for Money Flow; the logo, photos and illustrations are not used.
 
 Icons: Font Awesome Free, CC BY 4.0. Font: Manrope, SIL Open Font License 1.1.
 

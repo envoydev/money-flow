@@ -248,10 +248,11 @@
     @if (moveKept()) {
       <app-move-tab
         [shown]="moveOpen()"
-        [request]="request()"
+        [request]="asked()"
         [accounts]="accounts()"
         [currencies]="currencies()"
-        [categories]="categoryNames()"
+        [categories]="categories()"
+        [startDay]="startDay()"
         (saved)="saved.emit($event)"
       />
     }

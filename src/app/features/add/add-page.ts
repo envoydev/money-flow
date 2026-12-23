@@ -10,14 +10,11 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AddRequest } from '../../core/add-opener';
+import { positiveId } from '../../core/positive-id';
 import { AddForm } from './add-form';
 import { DiscardAsk } from './discard-ask';
 
 const CELLS_URL = '/settings/cells';
-
-function positiveId(raw: string | null | undefined): number | undefined {
-  return raw !== null && raw !== undefined && /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : undefined;
-}
 
 /** The `/add` address: the same form as the dialog, filled from the query (`tab`, `category`, `account`, `cell`, `period`). */
 @Component({

@@ -31,13 +31,20 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { AddRequest, AddTab } from '../../core/add-opener';
 import { ApiProblem, asApiProblem, problemMessage } from '../../core/api/api-error';
-import { Currency, Direction, MoneyRecord, NewRecord, Storage } from '../../core/api/api-types';
+import {
+  Category,
+  Currency,
+  Direction,
+  MoneyRecord,
+  NewRecord,
+  Storage,
+} from '../../core/api/api-types';
 import { BudgetApi } from '../../core/api/budget-api';
 import { NamesApi } from '../../core/api/names-api';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { RecordsApi } from '../../core/api/records-api';
 import { NO_BLOCK } from '../../core/api/records-query';
-import { ReferenceApi } from '../../core/api/reference-api';
+import { ReferenceApi, defaultCurrency, exponentOf } from '../../core/api/reference-api';
 import { WorkbookApi } from '../../core/api/workbook-api';
 import { Session } from '../../core/auth/session';
 import { spentPercent } from '../../core/budget';
@@ -49,48 +56,50 @@ import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { categoryIcon } from '../../core/icon/icons';
-import { pickedIcons } from '../../core/icon/picked-icons';
 import { LabelsField } from '../../core/labels-field/labels-field';
 import { LastUsed } from '../../core/last-used';
 import { LoadFailed } from '../../core/load-failed/load-failed';
+import { recordDay } from '../../core/period/period';
 import { amountErrorText, formatAmount, formatMoney, parseAmount } from '../../core/money';
 import {
-  blockTitle,
+  MAX_NAME,
   categoryFromText,
   categoryText,
+  isSharedTitle,
+  isTitledPot,
   withoutSavings,
 } from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { ProgressRow } from '../../core/progress/progress-row';
 import { RecordsChanged } from '../../core/records-changed';
 import { AddDraft, AddDraftStore, AddKind } from './add-draft';
 import { ADD_MESSAGES } from './add.messages';
 import { budgetHint } from './budget-hint';
 import { MoreOptions } from './more-options';
-import { MoveTab } from './move-tab';
+import { MoveTab, heldCurrency } from './move-tab';
 
-const DEFAULT_CURRENCY = 'UAH';
 const DEFAULT_CATEGORY = 'daily';
 const INCOME_CATEGORY = 'income';
+const INCOME: Category = { name: INCOME_CATEGORY, kind: 'sheet', icon: null, nameUk: null };
 const CARRY_OVER_CATEGORY = 'carry_over';
 const TILE_COUNT = 5;
 const MAX_NOTE_LENGTH = 200;
-const MAX_CATEGORY_LENGTH = 60;
 
 interface Start {
   readonly currencies: readonly Currency[];
   readonly accounts: readonly Storage[];
-  readonly categories: readonly string[];
+  readonly categories: readonly Category[];
   readonly occurredOn: string;
   readonly amount: string;
 }
 
 /** Savings and pots are reached through Move or Other, never as a quick tile. */
-function isTileCategory(name: string): boolean {
+function isTileCategory(category: Category): boolean {
   return (
-    name !== INCOME_CATEGORY &&
-    name !== CARRY_OVER_CATEGORY &&
-    !name.startsWith('savings:') &&
-    !name.startsWith('pot:')
+    category.name !== INCOME_CATEGORY &&
+    category.name !== CARRY_OVER_CATEGORY &&
+    category.kind !== 'savings' &&
+    !isTitledPot(category)
   );
 }
 
@@ -148,6 +157,7 @@ export class AddForm {
   readonly #currencies = resource({ loader: () => this.#reference.currencies() });
   readonly #storages = resource({ loader: () => this.#reference.storages() });
   readonly #names = resource({ loader: () => this.#namesApi.names() });
+  readonly #nameTexts = inject(ShownNames).texts;
   readonly #periods = resource({
     params: () => {
       const { period } = this.request();
@@ -169,6 +179,25 @@ export class AddForm {
       this.#cell.error() !== undefined,
   );
 
+  /** A boolean, so names read again do not start the form afresh. */
+  readonly #listIsSaving = computed(() => {
+    const { fromList } = this.request();
+    return (
+      this.#names.hasValue() &&
+      this.#names
+        .value()
+        .categories.some(({ name, kind }) => name === fromList && kind === 'savings')
+    );
+  });
+  /** The request with the category of the list in its place: only the names tell whether it is a saving. */
+  protected readonly asked = computed<AddRequest>(() => {
+    const { fromList, ...request } = this.request();
+    if (fromList === undefined) return this.request();
+    return this.#listIsSaving()
+      ? { ...request, tab: 'move', saving: fromList }
+      : { ...request, category: fromList };
+  });
+
   readonly #start = computed<Start | undefined>(() => {
     if (!this.#currencies.hasValue() || !this.#storages.hasValue() || !this.#names.hasValue()) {
       return undefined;
@@ -182,24 +211,19 @@ export class AddForm {
       if (!this.#cell.hasValue()) return undefined;
       const cell = this.#cell.value();
       if (cell.periodStart !== null && isDay(cell.periodStart)) occurredOn = cell.periodStart;
-      const currency = currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? currencies[0];
+      const exponent = exponentOf(currencies, defaultCurrency(currencies.map((c) => c.code)));
       const seen = cell.seen?.trim() ?? '';
-      if (currency !== undefined && seen !== '' && parseAmount(seen, currency.exponent).ok) {
+      if (exponent !== undefined && seen !== '' && parseAmount(seen, exponent).ok) {
         amount = seen;
       }
     } else if (period !== undefined && isDay(period)) {
       if (!this.#periods.hasValue()) return undefined;
-      const list = this.#periods.value();
-      const end =
-        list.periods.find((candidate) => candidate.start === period)?.end ??
-        (list.current.start === period ? list.current.end : undefined);
-      const inPeriod = end !== undefined && period <= today && today <= end;
-      occurredOn = inPeriod ? today : period;
+      occurredOn = recordDay(this.#periods.value(), period, today);
     }
     return {
       currencies,
       accounts: this.#storages.value().items.filter((storage) => !storage.archived),
-      categories: this.#names.value().blocks,
+      categories: this.#names.value().categories,
       occurredOn,
       amount,
     };
@@ -212,7 +236,7 @@ export class AddForm {
   /** The category the form filled in by itself; any other one is the user's. */
   readonly #givenCategory = linkedSignal<{ start: Start | undefined; request: AddRequest }, string>(
     {
-      source: () => ({ start: this.#start(), request: this.request() }),
+      source: () => ({ start: this.#start(), request: this.asked() }),
       computation: ({ start, request }) =>
         start === undefined
           ? ''
@@ -225,7 +249,7 @@ export class AddForm {
   );
 
   readonly #model = linkedSignal<{ start: Start | undefined; request: AddRequest }, AddDraft>({
-    source: () => ({ start: this.#start(), request: this.request() }),
+    source: () => ({ start: this.#start(), request: this.asked() }),
     computation: ({ start, request }) => {
       const kind: AddKind = request.tab === 'income' ? 'income' : 'spend';
       if (start === undefined) return this.#blank(kind);
@@ -237,8 +261,12 @@ export class AddForm {
         amount: start.amount,
         refund: false,
         currency:
-          (start.currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? start.currencies[0])
-            ?.code ?? '',
+          start.currencies.find((c) => c.code === request.currency)?.code ??
+          heldCurrency(
+            start.accounts,
+            String(request.account),
+            defaultCurrency(start.currencies.map((c) => c.code)),
+          ),
         note: '',
         category: untracked(this.#givenCategory),
         accountId: account === undefined ? '' : String(account.id),
@@ -251,9 +279,7 @@ export class AddForm {
     },
   });
 
-  readonly #exponent = computed(
-    () => this.currencies().find((c) => c.code === this.#model().currency)?.exponent ?? 0,
-  );
+  readonly #exponent = computed(() => exponentOf(this.currencies(), this.#model().currency) ?? 0);
 
   protected readonly form = form(this.#model, (path) => {
     validate(path.occurredOn, ({ value }) =>
@@ -278,8 +304,11 @@ export class AddForm {
       if (category === '' && this.#otherOpened()) {
         return { kind: 'category', message: this.m().categoryHint };
       }
-      return category.length > MAX_CATEGORY_LENGTH
-        ? { kind: 'category', message: this.m().categoryTooLong(MAX_CATEGORY_LENGTH) }
+      if (isSharedTitle(category, this.#spendCategories(), this.#nameTexts())) {
+        return { kind: 'category', message: this.#core().sharedCategory };
+      }
+      return this.#storedCategory(category).length > MAX_NAME
+        ? { kind: 'category', message: this.m().categoryTooLong(MAX_NAME) }
         : undefined;
     });
   });
@@ -292,10 +321,13 @@ export class AddForm {
   protected readonly ready = computed(() => this.#start() !== undefined);
   protected readonly currencies = computed(() => this.#start()?.currencies ?? []);
   protected readonly accounts = computed(() => this.#start()?.accounts ?? []);
-  protected readonly categoryNames = computed(() => this.#start()?.categories ?? []);
-  readonly #spendNames = computed(() => withoutSavings(this.categoryNames()));
+  protected readonly categories = computed(() => this.#start()?.categories ?? []);
+  protected readonly startDay = computed(() => this.#start()?.occurredOn ?? '');
+  readonly #spendCategories = computed(() => withoutSavings(this.categories()));
   protected readonly categoryTexts = computed(() =>
-    this.#spendNames().map((name) => categoryText(name, this.#spendNames(), this.#core())),
+    this.#spendCategories().map(({ name }) =>
+      categoryText(name, this.#spendCategories(), this.#nameTexts()),
+    ),
   );
   protected readonly labelNames = computed(() =>
     this.#names.hasValue() ? this.#names.value().labels : [],
@@ -307,24 +339,24 @@ export class AddForm {
   protected readonly leftOver = computed(() => this.#model().leftOver);
   protected readonly currencyCode = computed(() => this.#model().currency);
   /** Opened from the start when it holds a mark the request already set. */
-  protected readonly moreOpen = linkedSignal(() => this.request().notPaid === true);
+  protected readonly moreOpen = linkedSignal(() => this.asked().notPaid === true);
   readonly #otherOpened = signal(false);
 
   /** A workbook cell is settled by a spend or an income record, never by a move. */
   readonly #moveAllowed = computed(() => this.request().cellId === undefined);
   protected readonly moveOpen = linkedSignal(
-    () => this.request().tab === 'move' && this.#moveAllowed(),
+    () => this.asked().tab === 'move' && this.#moveAllowed(),
   );
   protected readonly activeTab = computed<AddTab>(() => (this.moveOpen() ? 'move' : this.kind()));
   /** As the Move tab below: the labels box holds typed text that is in no model. */
   protected readonly spendKept = linkedSignal<{ request: AddRequest; open: boolean }, boolean>({
-    source: () => ({ request: this.request(), open: !this.moveOpen() }),
+    source: () => ({ request: this.asked(), open: !this.moveOpen() }),
     computation: ({ request, open }, previous) =>
       open || (previous?.source.request === request && previous.value),
   });
   /** Once opened, the Move tab stays in the page until the next request, so its text is kept. */
   protected readonly moveKept = linkedSignal<{ request: AddRequest; open: boolean }, boolean>({
-    source: () => ({ request: this.request(), open: this.moveOpen() }),
+    source: () => ({ request: this.asked(), open: this.moveOpen() }),
     computation: ({ request, open }, previous) =>
       open || (previous?.source.request === request && previous.value),
   });
@@ -340,18 +372,18 @@ export class AddForm {
   });
 
   protected readonly tiles = computed(() => {
-    const core = this.#core();
-    const icons = pickedIcons(this.#names.hasValue() ? this.#names.value() : undefined);
-    const names =
-      this.kind() === 'income' ? [INCOME_CATEGORY] : this.categoryNames().filter(isTileCategory);
-    const preferred = [this.request().category, this.#used().category, DEFAULT_CATEGORY].filter(
-      (name): name is string => name !== undefined && names.includes(name),
+    const names = this.#nameTexts();
+    const offered = this.kind() === 'income' ? [INCOME] : this.categories().filter(isTileCategory);
+    const preferred = [this.asked().category, this.#used().category, DEFAULT_CATEGORY].flatMap(
+      (wanted) => offered.filter(({ name }) => name === wanted),
     );
-    return [...new Set([...preferred, ...names])].slice(0, TILE_COUNT).map((name) => ({
-      name,
-      title: blockTitle(name, core),
-      icon: categoryIcon(name, icons.get(name)),
-    }));
+    return [...new Set([...preferred, ...offered])]
+      .slice(0, TILE_COUNT)
+      .map(({ name, kind, icon }) => ({
+        name,
+        title: categoryText(name, offered, names),
+        icon: categoryIcon(name, kind, icon),
+      }));
   });
 
   protected readonly otherActive = computed(() => {
@@ -500,19 +532,20 @@ export class AddForm {
     };
   }
 
-  #defaultCategory(kind: AddKind, categories: readonly string[], requested?: string): string {
+  #defaultCategory(kind: AddKind, categories: readonly Category[], requested?: string): string {
     if (requested !== undefined) return this.#fieldText(requested, categories);
     if (kind === 'income') return INCOME_CATEGORY;
     const used = this.#used().category;
-    if (used !== undefined && categories.includes(used)) return this.#fieldText(used, categories);
-    return categories.includes(DEFAULT_CATEGORY) ? DEFAULT_CATEGORY : '';
+    if (used !== undefined && categories.some(({ name }) => name === used))
+      return this.#fieldText(used, categories);
+    return categories.some(({ name }) => name === DEFAULT_CATEGORY) ? DEFAULT_CATEGORY : '';
   }
 
   /** A tile holds the stored name; any other category stands in the text field under its page name. */
-  #fieldText(name: string, categories: readonly string[]): string {
+  #fieldText(name: string, categories: readonly Category[]): string {
     if (name === INCOME_CATEGORY) return name;
-    if (isTileCategory(name) && categories.includes(name)) return name;
-    return categoryText(name, withoutSavings(categories), untracked(this.#core));
+    if (categories.some((listed) => listed.name === name && isTileCategory(listed))) return name;
+    return categoryText(name, withoutSavings(categories), untracked(this.#nameTexts));
   }
 
   /** The draft a 401 left behind, read once: it is cleared from storage on read. */
@@ -539,7 +572,7 @@ export class AddForm {
   #selectKind(kind: AddKind): void {
     if (kind === this.kind()) return;
     this.#otherOpened.set(false);
-    const category = this.#defaultCategory(kind, this.categoryNames());
+    const category = this.#defaultCategory(kind, this.categories());
     this.#givenCategory.set(category);
     this.#model.update((model) => ({
       ...model,
@@ -635,7 +668,7 @@ export class AddForm {
   }
 
   #storedCategory(text: string): string {
-    return categoryFromText(text, this.#spendNames(), this.#core());
+    return categoryFromText(text, this.#spendCategories(), this.#nameTexts());
   }
 
   #direction(model: AddDraft): Direction {

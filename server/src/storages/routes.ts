@@ -2,7 +2,13 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError, type Reason, type ReasonParams } from '../http/errors.ts';
-import { ID_PATTERN, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import {
+  FOREIGN_KEY_VIOLATION,
+  ID_PATTERN,
+  MAX_AMOUNT,
+  pgErrorOf,
+  UNIQUE_VIOLATION,
+} from '../http/validation.ts';
 import {
   createStorage,
   deleteStorage,
@@ -20,8 +26,6 @@ export interface StoragesPluginOptions {
 
 const MAX_NAME = 100;
 const MAX_OPENINGS = 10;
-const UNIQUE_VIOLATION = '23505';
-const FOREIGN_KEY_VIOLATION = '23503';
 const RESTRICT_VIOLATION = '23001';
 const NAME_TAKEN = 'A storage with this name already exists.';
 

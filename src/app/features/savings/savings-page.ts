@@ -13,14 +13,16 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { AddOpener } from '../../core/add-opener';
 import { asApiProblem, problemMessage } from '../../core/api/api-error';
+import { NamesApi } from '../../core/api/names-api';
 import { exponentsOf, ReferenceApi } from '../../core/api/reference-api';
 import { BudgetApi } from '../../core/api/budget-api';
 import { SavingsApi, type SavingsLine } from '../../core/api/savings-api';
 import { CategoryName } from '../../core/category-name/category-name';
 import { CORE_MESSAGES } from '../../core/core.messages';
-import { formatDay, localToday } from '../../core/dates';
+import { formatDay } from '../../core/dates';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
+import { LocalDay } from '../../core/local-day';
 import { focusAfterRender } from '../../core/focus';
 import { Icon } from '../../core/icon/icon';
 import { lastValue } from '../../core/last-value';
@@ -30,6 +32,7 @@ import { LoadFailed } from '../../core/load-failed/load-failed';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { blockTitle } from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
 import { goalPercent, monthlyNeed } from './goal';
@@ -101,11 +104,14 @@ export class SavingsPage {
   readonly #savingsApi = inject(SavingsApi);
   readonly #budgetApi = inject(BudgetApi);
   readonly #referenceApi = inject(ReferenceApi);
+  readonly #namesApi = inject(NamesApi);
   readonly #addOpener = inject(AddOpener);
   readonly #injector = inject(Injector);
+  readonly #today = inject(LocalDay).day;
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
+  readonly #nameTexts = inject(ShownNames).texts;
   readonly #selection = injectPeriodSelection();
 
   protected readonly m = this.#i18n.text(SAVINGS_MESSAGES);
@@ -118,8 +124,13 @@ export class SavingsPage {
     loader: ({ params }) => this.#budgetApi.forDay(params),
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
+  // Only the Ukrainian view needs them; with none, the stored names show.
+  readonly #names = resource({
+    params: () => (this.#i18n.lang() === 'uk' ? true : undefined),
+    loader: () => this.#namesApi.names(),
+  });
 
-  protected readonly reload = injectQueuedReload(this.#savings, this.#budget);
+  protected readonly reload = injectQueuedReload(this.#savings, this.#budget, this.#names);
 
   protected readonly overBudgetIcon = overBudgetIcon;
   protected readonly adding = signal(false);
@@ -204,8 +215,10 @@ export class SavingsPage {
 
   protected move({ category, currency }: SavingRow, takeOut: boolean): void {
     this.error.set('');
+    const period = this.#selection.elsewhere();
     this.#addOpener.open({
       tab: 'move',
+      ...(period === undefined ? {} : { period }),
       saving: category,
       ...(currency === null ? {} : { currency }),
       ...(takeOut ? { takeOut } : {}),
@@ -276,13 +289,13 @@ export class SavingsPage {
     const goal = line.goal;
     const core = this.#core();
     const m = this.m();
-    const today = localToday();
+    const today = this.#today();
     const showMoney = currency !== null;
     return {
       key: lineKey(line),
       trackId,
       category: line.category,
-      title: blockTitle(line.category, core),
+      title: blockTitle(line.category, this.#nameTexts()),
       currency,
       savedText: showMoney && saved !== null ? this.#money(saved, currency) : null,
       depositsText: showMoney ? this.#money(Math.abs(line.depositsMinor), currency) : null,

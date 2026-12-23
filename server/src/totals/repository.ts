@@ -1,5 +1,11 @@
 import type pg from 'pg';
-import { type CurrencySums, SUM_COLUMNS, SUM_SOURCE } from '../records/sums.ts';
+import {
+  type CurrencySums,
+  INCOME_COLUMN,
+  SPEND_COLUMN,
+  SUM_COLUMNS,
+  SUM_SOURCE,
+} from '../records/sums.ts';
 
 export interface Total {
   readonly currency: string;
@@ -22,16 +28,16 @@ interface TotalRow {
   month: string | null;
   is_year: boolean;
   currency: string;
-  income_minor: number;
-  spend_minor: number;
+  incomeMinor: number;
+  spendMinor: number;
 }
 
 const YEAR_SQL = `
   SELECT to_char(date_trunc('month', period_start), 'YYYY-MM') AS month,
          GROUPING(date_trunc('month', period_start)) = 1 AS is_year,
          currency,
-         COALESCE(SUM(amount_minor) FILTER (WHERE counted AND direction = 'income'), 0)::bigint AS income_minor,
-         COALESCE(SUM(amount_minor) FILTER (WHERE counted AND direction = 'spend'), 0)::bigint AS spend_minor
+         ${INCOME_COLUMN},
+         ${SPEND_COLUMN}
     FROM records
    WHERE user_id = $1
      AND period_start >= $2::date
@@ -55,8 +61,8 @@ export async function yearTotals(pool: pg.Pool, userId: number, year: number): P
   for (const row of rows) {
     const total = {
       currency: row.currency,
-      incomeMinor: row.income_minor,
-      spendMinor: row.spend_minor,
+      incomeMinor: row.incomeMinor,
+      spendMinor: row.spendMinor,
     };
     if (row.is_year || row.month === null) {
       totals.push(total);

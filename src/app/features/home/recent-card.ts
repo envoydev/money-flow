@@ -53,7 +53,11 @@ export class RecentCard {
         id: record.id,
         title: record.label,
         category: record.category,
-        icon: categoryIcon(record.category, this.icons().get(record.category ?? '')),
+        icon: categoryIcon(
+          record.category,
+          record.categoryKind,
+          this.icons().get(record.category ?? ''),
+        ),
         day: record.occurredOn === null ? '' : shortDay(record.occurredOn, this.#core()),
         flow,
         flowText: this.#core().flows[flow],

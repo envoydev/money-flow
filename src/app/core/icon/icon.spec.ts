@@ -42,25 +42,25 @@ describe('Icon', () => {
 
 describe('categoryIcon', () => {
   it.each([
-    ['income', 'money-bill-wave'],
-    ['carry_over', 'rotate'],
-    ['mandatory', 'file-invoice'],
-    ['planned', 'calendar-check'],
-    ['subscriptions', 'repeat'],
-    ['daily', 'cart-shopping'],
-    ['personal', 'user'],
-    ['apartment', 'building'],
-    ['cash_ledger', 'wallet'],
-    ['pot', 'piggy-bank'],
-    ['pot:ZZ-a', 'piggy-bank'],
-    ['savings:ZZ-USD', 'vault'],
-    ['ZZ-Car', 'tag'],
-    [null, 'circle-question'],
-  ] as const)('gives %s the %s icon', (name, iconName) => {
-    expect(categoryIcon(name).iconName).toBe(iconName);
+    ['income', 'sheet', 'money-bill-wave'],
+    ['carry_over', 'sheet', 'rotate'],
+    ['mandatory', 'sheet', 'file-invoice'],
+    ['planned', 'sheet', 'calendar-check'],
+    ['subscriptions', 'sheet', 'repeat'],
+    ['daily', 'sheet', 'cart-shopping'],
+    ['personal', 'sheet', 'user'],
+    ['apartment', 'sheet', 'building'],
+    ['cash_ledger', 'sheet', 'wallet'],
+    ['pot', 'pot', 'piggy-bank'],
+    ['ZZ-a', 'pot', 'piggy-bank'],
+    ['ZZ-USD', 'savings', 'vault'],
+    ['ZZ-Car', 'custom', 'tag'],
+    [null, null, 'circle-question'],
+  ] as const)('gives %s of the kind %s the %s icon', (name, kind, iconName) => {
+    expect(categoryIcon(name, kind).iconName).toBe(iconName);
   });
 
   it('gives a pot the same definition the package exports', () => {
-    expect(categoryIcon('pot')).toBe(faPiggyBank);
+    expect(categoryIcon('pot', 'pot')).toBe(faPiggyBank);
   });
 });

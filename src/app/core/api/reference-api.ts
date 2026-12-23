@@ -24,6 +24,17 @@ export class ReferenceApi {
   }
 }
 
+export const DEFAULT_CURRENCY = 'UAH';
+
+/** The currency a form starts with. */
+export function defaultCurrency(codes: readonly string[]): string {
+  return codes.includes(DEFAULT_CURRENCY) ? DEFAULT_CURRENCY : (codes[0] ?? '');
+}
+
+export function exponentOf(currencies: readonly Currency[], code: string): number | undefined {
+  return currencies.find((currency) => currency.code === code)?.exponent;
+}
+
 export function exponentsOf(currencies: readonly Currency[]): Map<string, number> {
   return new Map(currencies.map((currency) => [currency.code, currency.exponent]));
 }

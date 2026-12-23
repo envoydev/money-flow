@@ -12,7 +12,7 @@ export interface RecordFilter {
   readonly flow?: 'deposit' | 'withdraw';
   readonly counted?: boolean;
   readonly planned?: boolean;
-  /** Looked for in the note and in the labels. */
+  /** Looked for in the note, in the labels and in the Ukrainian names. */
   readonly text?: string;
   /** Categories whose shown name holds the text; the browser knows the shown names. */
   readonly textCategories?: readonly string[];
@@ -23,9 +23,14 @@ export interface FilterSql {
   readonly values: unknown[];
 }
 
+const categoryColumn = (column: 'name' | 'kind'): string =>
+  `(SELECT c.${column} FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.category_id)`;
+
 /** SQL for the category name of a row of `records`. */
-export const CATEGORY_NAME =
-  '(SELECT c.name FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.category_id)';
+export const CATEGORY_NAME = categoryColumn('name');
+
+/** SQL for the kind of that category; NULL for a record with none. */
+export const CATEGORY_KIND = categoryColumn('kind');
 
 /** The labels a person sees on a row of `records`, as rows of `t`. */
 export const VISIBLE_TAGS = `record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
@@ -72,10 +77,11 @@ export function filterSql(userId: number, filter: RecordFilter): FilterSql {
     const pattern = bind(likePattern(filter.text));
     const names = bind(filter.textCategories ?? []);
     conditions.push(`(label ILIKE ${pattern}
-      OR EXISTS (SELECT 1 FROM ${VISIBLE_TAGS} AND t.name ILIKE ${pattern})
+      OR EXISTS (SELECT 1 FROM ${VISIBLE_TAGS} AND (t.name ILIKE ${pattern} OR t.name_uk ILIKE ${pattern}))
       OR category_id IN (SELECT c.id FROM categories AS c
                           WHERE c.user_id = $1
-                            AND lower(c.name) IN (SELECT lower(n) FROM unnest(${names}::text[]) AS n)))`);
+                            AND (c.name_uk ILIKE ${pattern}
+                              OR lower(c.name) IN (SELECT lower(n) FROM unnest(${names}::text[]) AS n))))`);
   }
   return { where: conditions.join('\n        AND '), values };
 }

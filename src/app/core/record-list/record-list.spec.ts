@@ -1,10 +1,14 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MoneyRecord } from '../api/api-types';
-import { aRecord } from '../../../testing/api-fixtures';
+import { aCategory, aLabel, aRecord } from '../../../testing/api-fixtures';
+import { knowNames } from '../../../testing/known-names';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { I18n } from '../i18n/i18n';
+import { RecordsChanged } from '../records-changed';
 import { RecordList } from './record-list';
 
 describe('RecordList', () => {
@@ -20,9 +24,13 @@ describe('RecordList', () => {
   }
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
     fixture = TestBed.createComponent(RecordList);
   });
+
+  afterEach(() => localStorage.clear());
 
   it('shows each label as one chip', async () => {
     await render([aRecord({ labels: ['ZZ-food'] })]);
@@ -30,6 +38,29 @@ describe('RecordList', () => {
     const chips = root().querySelectorAll('.chip');
     expect(chips).toHaveLength(1);
     expect(chips[0]?.textContent.trim()).toBe('ZZ-food');
+  });
+
+  it('shows the Ukrainian names of a category and a label in the Ukrainian view', async () => {
+    await knowNames({
+      categories: [aCategory('ZZ-Car', 'custom', null, 'ЗЗ-авто')],
+      labels: [aLabel('ZZ-fuel', 'ЗЗ-пальне')],
+    });
+    TestBed.inject(I18n).setLang('uk');
+
+    await render([
+      aRecord({ id: 1, category: 'ZZ-Car', labels: ['ZZ-fuel', 'ZZ-new'] }),
+      aRecord({ id: 2, category: 'ZZ-Car', label: 'ZZ-note' }),
+    ]);
+
+    expect([...root().querySelectorAll('.title')].map((t) => t.textContent.trim())).toEqual([
+      'ЗЗ-авто',
+      'ZZ-note',
+    ]);
+    expect(root().querySelector('.category')?.textContent.trim()).toBe('ЗЗ-авто');
+    expect([...root().querySelectorAll('.chip')].map((c) => c.textContent.trim())).toEqual([
+      'ЗЗ-пальне',
+      'ZZ-new',
+    ]);
   });
 
   it('marks a planned record in the future as To pay', async () => {
@@ -44,6 +75,20 @@ describe('RecordList', () => {
 
     expect(root().querySelector('.status')?.textContent.trim()).toBe('Overdue');
     expect(root().querySelector('.overdue')).not.toBeNull();
+  });
+
+  it('marks a planned record as Overdue once the open tab reaches a later day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 15, 23, 0));
+    await render([aRecord({ direction: 'planned', occurredOn: '2026-12-15' })]);
+    expect(root().querySelector('.overdue')).toBeNull();
+
+    vi.setSystemTime(new Date(2026, 11, 16, 8, 0));
+    TestBed.inject(RecordsChanged).notify();
+    await fixture.whenStable();
+
+    expect(root().querySelector('.status')?.textContent.trim()).toBe('Overdue');
+    vi.useRealTimers();
   });
 
   it('shows no status on a record already paid', async () => {
@@ -167,7 +212,6 @@ describe('RecordList', () => {
     expect(root().textContent).toContain('без дня');
     expect(root().textContent).toContain('не враховано');
     expectNoEnglish(root(), ['ZZ-food', 'ZZ-bank']);
-    localStorage.clear();
   });
 
   it('has no Delete button', async () => {

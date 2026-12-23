@@ -160,7 +160,7 @@ def _is_visible(label: str) -> bool:
     return label.casefold() not in HIDDEN_LABELS
 
 
-def _category_label(record: dict) -> str:
+def category_label(record: dict) -> str:
     category = record["category"]
     name = BLOCK_NAMES.get(category, category)
     for prefix in CATEGORY_PREFIXES:
@@ -185,7 +185,7 @@ def label_rest(records: list[dict], rules: dict[str, tuple[str, ...]], answers: 
         ruled += bool(labels)
         general += not labels
         from_rule += by_rule and bool(labels)
-        record["tags"] = [*record["tags"], *(labels or [_category_label(record)])]
+        record["tags"] = [*record["tags"], *(labels or [category_label(record)])]
     return RestLabelCount(ruled=ruled, general=general, from_rule=from_rule)
 
 

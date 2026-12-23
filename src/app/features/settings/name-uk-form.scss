@@ -1,0 +1,40 @@
+:host {
+  display: block;
+}
+
+form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+h3,
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+mat-form-field {
+  flex: 1 1 14rem;
+  max-inline-size: 28rem;
+}
+
+button {
+  margin-block-start: var(--space-2);
+}
+
+.form-error {
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-medium);
+}
+
+.error-prefix {
+  font-weight: 600;
+}

@@ -2,12 +2,19 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError, type Reason, type ReasonParams } from '../http/errors.ts';
-import { ID_PATTERN, isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import {
+  DAY_PATTERN,
+  FOREIGN_KEY_VIOLATION,
+  ID_PATTERN,
+  isRealDay,
+  MAX_AMOUNT,
+  MAX_NOTE,
+  pgErrorOf,
+} from '../http/validation.ts';
 import { MAX_NAME, NO_BLOCK, parseName } from '../names/parse-name.ts';
 import type { RecordFilter } from './filter.ts';
 import {
   type Classification,
-  canNameStorage,
   changeRecord,
   type ChangeRefusal,
   type Correction,
@@ -27,11 +34,8 @@ export interface RecordsPluginOptions {
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
-const MAX_NOTE = 200;
-const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 const MAX_LABELS = 20;
 const MAX_TEXT_CATEGORIES = 50;
-const FOREIGN_KEY_VIOLATION = '23503';
 const STORAGE_FOREIGN_KEY = 'records_storage_fkey';
 
 interface FilterQuery {
@@ -353,9 +357,6 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
           throw invalid('not_a_day', 'occurredOn must be a real day.');
         const classification = parseClassification(body.category, body.labels);
         const storageId = body.storageId ?? null;
-        if (storageId !== null && !canNameStorage(body.direction, classification.category)) {
-          throw storageNeedsDirection();
-        }
         const unsettledCellId = body.unsettledCellId ?? null;
         try {
           const result = await createRecord(pool, user.id, {
@@ -369,6 +370,7 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             counted: body.counted ?? true,
             ...classification,
           });
+          if (result.kind === 'storage_needs_direction') throw storageNeedsDirection();
           if (result.kind === 'no_cell')
             throw new AppError(404, 'not_found', 'No such sheet cell.', 'cell_missing');
           if (result.kind === 'cell_settled') {
@@ -440,10 +442,7 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
         const { user } = authOf(request);
         const id = Number(request.params.id);
         const result = await deleteRecord(pool, user.id, id);
-        if (!result.deleted) {
-          request.log.info({ userId: user.id }, 'record delete missed');
-          throw notFound();
-        }
+        if (result.kind === 'refused') throw changeRefused(result.why);
         request.log.info(
           {
             userId: user.id,

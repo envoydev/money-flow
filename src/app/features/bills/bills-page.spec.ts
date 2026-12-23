@@ -3,9 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
+import type { Category } from '../../core/api/api-types';
 import type { Bill } from '../../core/api/bills-api';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
@@ -50,6 +51,8 @@ const PAID_URL = '/api/bills/2/paid';
 describe('BillsPage', () => {
   let harness: RouterTestingHarness;
   let http: HttpTestingController;
+  /** What the Ukrainian view hears when it asks for the names. */
+  let nameAnswer: readonly Category[] | 'fail';
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
   const text = (): string => root().textContent.replace(/\s+/g, ' ');
@@ -93,6 +96,14 @@ describe('BillsPage', () => {
     current: { start: '2026-11-16', end: '2026-12-15' },
   };
 
+  /** Only the Ukrainian view asks for the names. */
+  async function answerNames(): Promise<void> {
+    if (TestBed.inject(I18n).lang() !== 'uk') return;
+    const read = await vi.waitFor(() => http.expectOne('/api/names'));
+    if (nameAnswer === 'fail') read.flush(null, failure);
+    else read.flush({ categories: nameAnswer, labels: [] });
+  }
+
   /** With `accounts` null the storages request is left for the test to answer. */
   async function open(
     bills: readonly Bill[] = FOUR,
@@ -104,6 +115,7 @@ describe('BillsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     if (accounts !== null) await answer('/api/storages', { items: accounts });
     await answer(BILLS_URL, { items: bills });
+    await answerNames();
     // A pending request keeps the app unstable, so settle() would never end.
     if (accounts === null) await until(() => expect(root().querySelector('.tabs')).not.toBeNull());
     else await settle();
@@ -279,13 +291,17 @@ describe('BillsPage', () => {
   });
 
   beforeEach(() => {
+    nameAnswer = [];
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([{ path: 'bills', component: BillsPage }]),
+        provideRouter([
+          { path: 'bills', component: BillsPage },
+          { path: 'other', children: [] },
+        ]),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -504,9 +520,72 @@ describe('BillsPage', () => {
     expect(TestBed.inject(AddOpener).request()).toEqual({
       tab: 'spend',
       category: 'mandatory',
-      period: '2026-11-16',
       notPaid: true,
     });
+  });
+
+  it('names a past period when the Add form opens from it', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/bills?period=2026-10-16', BillsPage);
+    await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: [] });
+    await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: [] });
+    await settle();
+
+    root().querySelector<HTMLButtonElement>('app-empty-state button')!.click();
+
+    expect(TestBed.inject(AddOpener).request()?.period).toBe('2026-10-16');
+  });
+
+  it('reads the periods once, with the new day, on a page opened after midnight', async () => {
+    await open();
+    await harness.navigateByUrl('/other');
+
+    vi.setSystemTime(new Date(2026, 11, 8, 8, 0));
+    await harness.navigateByUrl('/bills', BillsPage);
+    const periods = await vi.waitFor(() => {
+      TestBed.tick();
+      const found = http.match((req) => req.url === '/api/periods');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+
+    expect(periods.map((req) => req.request.urlWithParams)).toEqual([
+      '/api/periods?today=2026-12-08',
+    ]);
+    periods[0]!.flush(PERIODS);
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: [] });
+    await answer('/api/bills?period=2026-11-16&today=2026-12-08', { items: FOUR });
+    await settle();
+  });
+
+  it('asks for nothing again on a query change the same day', async () => {
+    await open();
+
+    await harness.navigateByUrl('/bills?from=menu');
+    // Not settle(): a request this must not make would never let the app get stable.
+    TestBed.tick();
+
+    http.expectNone(() => true);
+  });
+
+  it('reads the bills with the new day and keeps the account question and its pick', async () => {
+    await open(FOUR, [aStorage({ id: 5 }), aStorage({ id: 6, name: 'ZZ-Cash' })]);
+    await pressPay('ZZ-Power');
+    const select = billRow('ZZ-Power').querySelector('select')!;
+    select.value = '6';
+    select.dispatchEvent(new Event('change'));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+
+    vi.setSystemTime(new Date(2026, 11, 8, 8, 0));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await answer('/api/periods?today=2026-12-08', PERIODS);
+    await answer('/api/bills?period=2026-11-16&today=2026-12-08', { items: FOUR });
+    await settle();
+
+    expect(billRow('ZZ-Power').querySelector('select')?.value).toBe('6');
   });
 
   it('adds up only what is still to pay, not the paid and set aside rows', async () => {
@@ -614,6 +693,29 @@ describe('BillsPage', () => {
     expect(names()).toEqual(['ZZ-Rent']);
   });
 
+  it('names a bill with no note by the Ukrainian name of its category', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    nameAnswer = [aCategory('ZZ-Rent', 'custom', null, 'ЗЗ-оренда')];
+    await open([bill({ id: 5, category: 'ZZ-Rent' })]);
+
+    expect(names()).toEqual(['ЗЗ-оренда']);
+  });
+
+  it('keeps the bills with their stored names when the names do not load', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    nameAnswer = 'fail';
+    await open([bill({ id: 5, category: 'ZZ-Rent' })]);
+
+    expect(names()).toEqual(['ZZ-Rent']);
+    expect(root().querySelector('app-load-failed')).toBeNull();
+  });
+
+  it('asks for no names in the English view', async () => {
+    await open();
+
+    http.expectNone('/api/names');
+  });
+
   it('speaks only Ukrainian in uk mode', async () => {
     TestBed.inject(I18n).setLang('uk');
     await open();
@@ -653,6 +755,7 @@ describe('BillsPage', () => {
       });
       request.flush(null, failure);
     }
+    await answerNames();
     await settle();
   }
 

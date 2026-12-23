@@ -6,7 +6,15 @@ import { BudgetApi, type Budget } from './budget-api';
 const BUDGET: Budget = {
   month: '2026-12',
   period: { start: '2026-12-16', end: '2027-01-15' },
-  lines: [{ category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 1200 }],
+  lines: [
+    {
+      category: 'ZZ-Car',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 50000,
+      spentMinor: 1200,
+    },
+  ],
 };
 
 describe('BudgetApi', () => {

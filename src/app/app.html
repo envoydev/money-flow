@@ -11,7 +11,7 @@
     <aside #sideMenu id="side-menu" class="sidebar" [class.open]="menuOpen()">
       <div class="brand">
         <span class="brand-icon"><app-icon [icon]="brandIcon" /></span>
-        <p class="brand-name">MoneyFlow</p>
+        <p class="brand-name">Money Flow</p>
       </div>
       <nav class="main-nav" [attr.aria-label]="m().mainNav">
         <ul>
@@ -53,7 +53,7 @@
     }
     @if (checkingSession() || unreachable() || (pageHidden() && notLoaded())) {
       <!-- Outlives 'Try again', so the focus has a place to go. -->
-      <h1 class="app-title" tabindex="-1">MoneyFlow</h1>
+      <h1 class="app-title" tabindex="-1">Money Flow</h1>
     }
     @if (unreachable()) {
       <app-load-failed [text]="m().serverUnreachable" (retry)="retrySession()" />

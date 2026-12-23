@@ -2,13 +2,7 @@ import type pg from 'pg';
 import { hashPassword } from '../auth/password.ts';
 import type { SeedConfig } from '../config.ts';
 import { rollback } from '../db/transaction.ts';
-import {
-  type CheckReport,
-  compareImport,
-  type Difference,
-  readExponents,
-  readImported,
-} from '../sheets-import/check.ts';
+import { checkLoaded, type CheckReport, failureSummary } from '../sheets-import/check.ts';
 import { readExtraction } from '../sheets-import/extraction.ts';
 import { loadExtraction, type ImportCounts } from '../sheets-import/repository.ts';
 
@@ -24,13 +18,7 @@ export class SeedCheckError extends Error {
   override name = 'SeedCheckError';
 
   constructor(report: CheckReport) {
-    const of = (kind: Difference['kind']): number =>
-      report.differences.filter((difference) => difference.kind === kind).length;
-    super(
-      `seed check did not pass (${of('record')} records, ${of('balance')} balances, ${of('flag')} flags, ` +
-        `${report.categoryTotals.differing.length} category totals and ` +
-        `${report.tagTotals.differing.length} label totals differ) - nothing was kept`,
-    );
+    super(`seed ${failureSummary(report)} - nothing was kept`);
   }
 }
 
@@ -71,11 +59,7 @@ export async function seedFirstUser(
     const userId = rows[0]?.id;
     if (userId === undefined) throw new Error('seed: the user insert returned no id');
     const counts = await loadExtraction(client, userId, extraction);
-    const report = compareImport(
-      extraction,
-      await readImported(client, userId),
-      await readExponents(client),
-    );
+    const report = await checkLoaded(client, userId, extraction);
     if (!report.passed) {
       throw new SeedCheckError(report);
     }

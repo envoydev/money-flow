@@ -4,9 +4,9 @@ import { ActivatedRoute } from '@angular/router';
 import type { PeriodList, PeriodSummary } from '../api/api-types';
 import { PeriodsApi } from '../api/periods-api';
 import { CORE_MESSAGES } from '../core.messages';
-import { localToday } from '../dates';
 import { I18n } from '../i18n/i18n';
 import { lastValue } from '../last-value';
+import { LocalDay } from '../local-day';
 import { injectReloadOnChange } from '../records-changed';
 import { periodRange, periodTitle, selectedStart } from './period';
 
@@ -15,6 +15,8 @@ export interface PeriodSelection {
   readonly periods: Signal<readonly PeriodSummary[]>;
   /** Undefined until it is known; a page loads nothing for the period before then. */
   readonly start: Signal<string | undefined>;
+  /** The shown period when it is not today's; a named one counts while today's is still unknown. */
+  readonly elsewhere: Signal<string | undefined>;
   /** 'November 2026, 16 Nov - 15 Dec', or the title alone for a period the list lacks. */
   readonly name: Signal<string>;
 }
@@ -40,8 +42,9 @@ function createSelection(route: ActivatedRoute, enabled: () => boolean): PeriodS
   const api = inject(PeriodsApi);
   const core = inject(I18n).text(CORE_MESSAGES);
   const query = toSignal(route.queryParamMap);
+  const today = inject(LocalDay).day;
   const list = resource({
-    params: () => (enabled() ? localToday() : undefined),
+    params: () => (enabled() ? today() : undefined),
     loader: ({ params }) => api.periods(params),
   });
   injectReloadOnChange(list);
@@ -66,7 +69,8 @@ function createSelection(route: ActivatedRoute, enabled: () => boolean): PeriodS
       ? `${periodTitle(at, m)}, ${periodRange(found.start, found.end, m)}`
       : periodTitle(at, m);
   });
-  return { list, periods, start, name };
+  const elsewhere = computed(() => (start() === loaded()?.current.start ? undefined : start()));
+  return { list, periods, start, elsewhere, name };
 }
 
 /** The server lists the periods that hold something; today's must be there before its first record. */

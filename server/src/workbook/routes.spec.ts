@@ -155,6 +155,15 @@ describe('GET /api/periods/:start/check', () => {
     });
   });
 
+  it('counts a sheet bill that was paid in the app as changed in the app', async () => {
+    const bill = await imported(alice.id, NOVEMBER);
+    await pool.query(`UPDATE records SET paid_on = '2026-11-20' WHERE id = $1`, [bill]);
+
+    const res = await get('/api/periods/2026-11-16/check');
+
+    expect(res.json()).toMatchObject({ changedInApp: 1 });
+  });
+
   it('answers an unknown period with no files and a malformed one with 400', async () => {
     expect((await get('/api/periods/2020-01-16/check')).json()).toEqual({
       files: [],

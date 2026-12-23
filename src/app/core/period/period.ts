@@ -40,3 +40,11 @@ export function selectedStart(
     month && MONTH_PATTERN.test(month) ? periodForMonth(list.periods, month) : undefined;
   return found?.start ?? list.current.start;
 }
+
+/** The day a new record gets in a period: today when it holds today, else its first day. */
+export function recordDay(list: PeriodList, period: string, today: string): string {
+  const end =
+    list.periods.find((candidate) => candidate.start === period)?.end ??
+    (list.current.start === period ? list.current.end : undefined);
+  return end !== undefined && period <= today && today <= end ? today : period;
+}

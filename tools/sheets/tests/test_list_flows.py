@@ -86,12 +86,42 @@ class ListFlowTests(unittest.TestCase):
     def test_reads_the_rules_and_refuses_a_cell_that_no_record_has(self):
         root = fixtures.temp_dir(self)
         raw = {"put_aside": ["ZZ-Aside +"], "move_labels": ["ZZ-Exchange"], "paying_lists": [], "spending_texts": [],
-               "wrong_sign": [["2020/January.xlsx", "ZZ-pots", "A4:B4"]], "put_aside_cells": [], "moved_cells": []}
+               "wrong_sign": [["2020/January.xlsx", "ZZ-pots", "A4:B4", "5"]], "put_aside_cells": [], "moved_cells": []}
         (root / list_flows.RULES_FILE).write_text(json.dumps(raw), encoding="utf-8")
         items = [record("5", direction="transfer", span="A4:B4"), record("6", category="mandatory", label="ZZ-aside")]
         self.assertEqual(list_flows.apply_file(items, root), list_flows.FlowCount(purchases=1, moves=0, put_aside=1))
         with self.assertRaisesRegex(ValueError, "1 cell"):
             list_flows.apply_file([record("6")], root)
+
+    def cell_rules(self, *cells):
+        root = fixtures.temp_dir(self)
+        raw = {"put_aside": [], "move_labels": [], "paying_lists": [], "spending_texts": [],
+               "wrong_sign": [], "put_aside_cells": [], "moved_cells": [list(cell) for cell in cells]}
+        (root / list_flows.RULES_FILE).write_text(json.dumps(raw), encoding="utf-8")
+        return root
+
+    def test_refuses_a_cell_that_a_shifted_row_gave_to_another_purchase(self):
+        root = self.cell_rules(("2020/January.xlsx", "ZZ-pots", "G7:H7", "30.00"))
+        self.assertEqual(list_flows.apply_file([record("30", span="G7:H7")], root).moves, 1)
+        self.assertEqual(list_flows.apply_file([record("-30", span="G7:H7")], root).moves, 1)
+
+        shifted = record("41", span="G7:H7")
+        with self.assertRaisesRegex(ValueError, "another amount: 2020/January.xlsx G7:H7") as raised:
+            list_flows.apply_file([shifted, record("30", span="G8:H8")], root)
+        self.assertEqual((shifted["direction"], shifted["amount"]), ("spend", "41"))
+        self.assertNotIn("ZZ-pots", str(raised.exception))
+
+    def test_refuses_a_cell_rule_with_no_amount_until_the_command_adds_it(self):
+        root = self.cell_rules(("2020/January.xlsx", "ZZ-pots", "G7:H7"), ("2020/January.xlsx", "ZZ-pots", "G9:H9", "8"))
+        with self.assertRaisesRegex(ValueError, "1 cell rule"):
+            list_flows.apply_file([record("30", span="G7:H7"), record("8", span="G9:H9")], root)
+
+        applied = [record("-30", direction="transfer", span="G7:H7"), record("9", span="G9:H9")]
+        self.assertEqual(list_flows.add_amounts(root, applied), 1)
+
+        raw = json.loads((root / list_flows.RULES_FILE).read_text(encoding="utf-8"))
+        self.assertEqual([cell[3] for cell in raw["moved_cells"]], ["30", "8"])
+        self.assertEqual(list_flows.apply_file([record("30", span="G7:H7"), record("8", span="G9:H9")], root).moves, 2)
 
 
 class ListNameTests(unittest.TestCase):

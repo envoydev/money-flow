@@ -91,6 +91,7 @@ describe('POST /api/moves', () => {
       unsettledCellId: null,
       fromSheet: false,
       category: null,
+      categoryKind: null,
       labels: [],
       counted: false,
       createdAt: expect.any(String),

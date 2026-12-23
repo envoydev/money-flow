@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { blockKind } from '../periods/blocks.ts';
+import type { CategoryKind } from '../periods/blocks.ts';
 
 export interface Goal {
   readonly targetMinor: number;
@@ -30,6 +30,7 @@ export type GoalResult =
 
 interface SavingsRow {
   category: string;
+  kind: 'savings' | 'pot';
   currency: string | null;
   saved: number;
   deposits: number;
@@ -37,8 +38,6 @@ interface SavingsRow {
   target: number | null;
   due_on: string | null;
 }
-
-const isSavings = (name: string): boolean => ['savings', 'pot'].includes(blockKind(name));
 
 /**
  * Saved is the money carried into the latest period that has a carry-over, plus the moves from
@@ -52,8 +51,8 @@ export async function listSavings(
 ): Promise<SavingsLine[]> {
   const { rows } = await pool.query<SavingsRow>(
     `WITH kept AS (
-       SELECT id, name FROM categories
-        WHERE user_id = $1 AND (name LIKE 'savings:%' OR name LIKE 'pot:%' OR name = 'pot')
+       SELECT id, name, kind FROM categories
+        WHERE user_id = $1 AND kind IN ('savings', 'pot')
      ),
      moved AS (
        SELECT r.category_id, r.currency, r.period_start, r.direction = 'carry_over' AS carried,
@@ -89,26 +88,23 @@ export async function listSavings(
          FROM sums AS s
          FULL JOIN goals AS g ON g.category_id = s.category_id AND g.currency = s.currency
      )
-     SELECT k.name AS category, l.currency, coalesce(l.saved, 0)::BIGINT AS saved,
+     SELECT k.name AS category, k.kind, l.currency, coalesce(l.saved, 0)::BIGINT AS saved,
             coalesce(l.deposits, 0)::BIGINT AS deposits,
             coalesce(l.withdrawals, 0)::BIGINT AS withdrawals, l.target_minor AS target, l.due_on
        FROM kept AS k
        LEFT JOIN lines AS l ON l.category_id = k.id
-      ORDER BY k.name LIKE 'savings:%' DESC, lower(k.name), l.currency`,
+      ORDER BY k.kind = 'savings' DESC, lower(k.name), l.currency`,
     [userId, period],
   );
-  return rows.map((row) => {
-    const kind = row.category.startsWith('savings:') ? 'savings' : 'pot';
-    return {
-      category: row.category,
-      kind,
-      currency: row.currency,
-      savedMinor: kind === 'savings' ? row.saved : null,
-      depositsMinor: row.deposits,
-      withdrawalsMinor: row.withdrawals,
-      goal: row.target === null ? null : { targetMinor: row.target, dueOn: row.due_on },
-    };
-  });
+  return rows.map((row) => ({
+    category: row.category,
+    kind: row.kind,
+    currency: row.currency,
+    savedMinor: row.kind === 'savings' ? row.saved : null,
+    depositsMinor: row.deposits,
+    withdrawalsMinor: row.withdrawals,
+    goal: row.target === null ? null : { targetMinor: row.target, dueOn: row.due_on },
+  }));
 }
 
 export async function setGoal(
@@ -117,13 +113,13 @@ export async function setGoal(
   { category, currency }: GoalKey,
   goal: Goal,
 ): Promise<GoalResult> {
-  const { rows } = await pool.query<{ id: number; name: string }>(
-    'SELECT id, name FROM categories WHERE user_id = $1 AND lower(name) = lower($2)',
+  const { rows } = await pool.query<{ id: number; kind: CategoryKind }>(
+    'SELECT id, kind FROM categories WHERE user_id = $1 AND lower(name) = lower($2)',
     [userId, category],
   );
   const found = rows[0];
   if (!found) return { kind: 'missing' };
-  if (!isSavings(found.name)) return { kind: 'not-savings' };
+  if (found.kind !== 'savings' && found.kind !== 'pot') return { kind: 'not-savings' };
   const saved = await pool.query<{ target_minor: number; due_on: string | null }>(
     `INSERT INTO savings_goals (user_id, category_id, currency, target_minor, due_on)
      VALUES ($1, $2, $3, $4, $5)

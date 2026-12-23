@@ -82,13 +82,55 @@ const BUDGET: Budget = {
   month: '2026-12',
   period: { start: START, end: '2027-01-15' },
   lines: [
-    { category: 'ZZ-Health', currency: 'UAH', plannedMinor: 100000, spentMinor: 173600 },
-    { category: 'mandatory', currency: 'UAH', plannedMinor: 1350000, spentMinor: 1200000 },
-    { category: 'ZZ-Cafe', currency: 'UAH', plannedMinor: 150000, spentMinor: 24800 },
-    { category: 'daily', currency: 'UAH', plannedMinor: 1200000, spentMinor: 118300 },
-    { category: 'ZZ-Gifts', currency: 'UAH', plannedMinor: 500000, spentMinor: 1000 },
-    { category: 'ZZ-Free', currency: 'UAH', plannedMinor: null, spentMinor: 5000 },
-    { category: 'ZZ-Dollar', currency: 'USD', plannedMinor: 1000, spentMinor: 999 },
+    {
+      category: 'ZZ-Health',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 100000,
+      spentMinor: 173600,
+    },
+    {
+      category: 'mandatory',
+      categoryKind: 'sheet',
+      currency: 'UAH',
+      plannedMinor: 1350000,
+      spentMinor: 1200000,
+    },
+    {
+      category: 'ZZ-Cafe',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 150000,
+      spentMinor: 24800,
+    },
+    {
+      category: 'daily',
+      categoryKind: 'sheet',
+      currency: 'UAH',
+      plannedMinor: 1200000,
+      spentMinor: 118300,
+    },
+    {
+      category: 'ZZ-Gifts',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 500000,
+      spentMinor: 1000,
+    },
+    {
+      category: 'ZZ-Free',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: null,
+      spentMinor: 5000,
+    },
+    {
+      category: 'ZZ-Dollar',
+      categoryKind: 'custom',
+      currency: 'USD',
+      plannedMinor: 1000,
+      spentMinor: 999,
+    },
   ],
 };
 
@@ -192,7 +234,7 @@ function filled(overrides: Answers = {}): Answers {
     '/api/storages': STORAGES,
     '/api/bills': { items: BILLS },
     '/api/records': RECENT,
-    '/api/names': { blocks: [], labels: [], icons: [] },
+    '/api/names': { categories: [], labels: [] },
     ...overrides,
   };
 }
@@ -330,6 +372,48 @@ describe('HomePage', () => {
         .click();
       expect(opener.request()?.tab).toBe(tabs[index]);
     });
+  });
+
+  const quickSpend = (): void =>
+    [...card('Left to spend').querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === 'Spend')!
+      .click();
+
+  it('names no period for a quick action in the current one', async () => {
+    await open();
+
+    quickSpend();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend' });
+  });
+
+  it('names a past period for a quick action', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/?period=2026-11-16', HomePage);
+    await pump(
+      filled({
+        '/api/periods/2026-11-16/blocks': BLOCKS,
+        '/api/periods/2026-11-16/balances': [],
+      }),
+    );
+
+    quickSpend();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2026-11-16' });
+  });
+
+  it('asks for the next payments with the new day when the tab is shown again', async () => {
+    await open();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+
+    vi.setSystemTime(new Date(2026, 11, 22, 8, 0));
+    document.dispatchEvent(new Event('visibilitychange'));
+    TestBed.tick();
+    const asked = http.match((req) => req.url === '/api/bills');
+
+    expect(asked.map((req) => req.request.params.get('today'))).toEqual(['2026-12-22']);
+    asked.forEach((req) => req.flush(filled()['/api/bills'] as object));
+    await pump(filled());
   });
 
   it('draws the cash flow of six periods as paired bars', async () => {
@@ -638,7 +722,15 @@ describe('HomePage', () => {
       filled({
         '/api/budget': {
           ...BUDGET,
-          lines: [{ category: 'ZZ-Cafe', currency: 'USD', plannedMinor: 10000, spentMinor: 2500 }],
+          lines: [
+            {
+              category: 'ZZ-Cafe',
+              categoryKind: 'custom',
+              currency: 'USD',
+              plannedMinor: 10000,
+              spentMinor: 2500,
+            },
+          ],
         },
       }),
     );

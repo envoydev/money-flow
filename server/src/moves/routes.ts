@@ -2,14 +2,19 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError, type Reason } from '../http/errors.ts';
-import { isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import {
+  DAY_PATTERN,
+  FOREIGN_KEY_VIOLATION,
+  isRealDay,
+  MAX_AMOUNT,
+  pgErrorOf,
+} from '../http/validation.ts';
 import { createMove, type NewMove } from './repository.ts';
 
 export interface MovesPluginOptions {
   readonly pool: pg.Pool;
 }
 
-const FOREIGN_KEY_VIOLATION = '23503';
 const STORAGE_FOREIGN_KEY = 'records_storage_fkey';
 
 const sideSchema = {
@@ -29,7 +34,7 @@ const createSchema = {
     additionalProperties: false,
     required: ['occurredOn', 'from', 'to'],
     properties: {
-      occurredOn: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+      occurredOn: { type: 'string', pattern: DAY_PATTERN },
       from: sideSchema,
       to: sideSchema,
     },

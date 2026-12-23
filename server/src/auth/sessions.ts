@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
+import { inTransaction } from '../db/transaction.ts';
 
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
 // A used session slides back to SESSION_SECONDS at most once a day, not on every request.
@@ -52,15 +53,20 @@ export async function deleteExpiredSessions(pool: pg.Pool, userId: number): Prom
   await pool.query('DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now()', [userId]);
 }
 
-export async function createSession(pool: pg.Pool, userId: number): Promise<IssuedSession> {
+/** Answers null when the password changed after it was checked; the lock waits for a change in progress. */
+export async function createSession(
+  pool: pg.Pool,
+  user: Pick<LoginUser, 'id' | 'passwordHash'>,
+): Promise<IssuedSession | null> {
   const token = newToken();
   const xsrf = newToken();
-  await pool.query(
+  const { rowCount } = await pool.query(
     `INSERT INTO sessions (user_id, token_hash, xsrf_hash, expires_at)
-     VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-    [userId, sha256(token), sha256(xsrf), SESSION_SECONDS],
+     SELECT id, $3, $4, now() + make_interval(secs => $5)
+       FROM users WHERE id = $1 AND password_hash = $2 FOR SHARE`,
+    [user.id, user.passwordHash, sha256(token), sha256(xsrf), SESSION_SECONDS],
   );
-  return { token, xsrf };
+  return rowCount === 1 ? { token, xsrf } : null;
 }
 
 export async function findActiveSession(
@@ -108,4 +114,20 @@ export async function replaceXsrf(pool: pg.Pool, sessionId: number): Promise<str
 
 export async function deleteSession(pool: pg.Pool, sessionId: number): Promise<void> {
   await pool.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
+}
+
+/** Sets the hash and ends every session of the user, so a lost device or a leaked password is shut out. */
+export async function changePassword(
+  pool: pg.Pool,
+  userId: number,
+  passwordHash: string,
+): Promise<number> {
+  return inTransaction(pool, async (client) => {
+    await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [
+      userId,
+      passwordHash,
+    ]);
+    const ended = await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+    return ended.rowCount ?? 0;
+  });
 }

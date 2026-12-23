@@ -2,7 +2,7 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { isRealDay } from '../http/validation.ts';
+import { DAY_PATTERN, realDay } from '../http/validation.ts';
 import {
   changeStartDay,
   listNames,
@@ -15,8 +15,6 @@ import {
 export interface PeriodsPluginOptions {
   readonly pool: pg.Pool;
 }
-
-const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 
 const listSchema = {
   querystring: {
@@ -44,12 +42,6 @@ const settingsSchema = {
     properties: { periodStartDay: { type: 'integer', minimum: 1, maximum: 28 } },
   },
 } as const;
-
-function realDay(value: string, name: string): string {
-  if (!isRealDay(value))
-    throw new AppError(400, 'validation_failed', `${name} must be a real day.`, 'not_a_day');
-  return value;
-}
 
 export const periodsPlugin = fp<PeriodsPluginOptions>(
   async (app, { pool }) => {

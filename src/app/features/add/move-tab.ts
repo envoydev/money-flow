@@ -22,17 +22,25 @@ import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
 import { AddRequest } from '../../core/add-opener';
 import { ApiProblem, asApiProblem, problemMessage } from '../../core/api/api-error';
-import { Currency, MoneyRecord, NewMove, NewRecord, Storage } from '../../core/api/api-types';
+import {
+  Category,
+  Currency,
+  MoneyRecord,
+  NewMove,
+  NewRecord,
+  Storage,
+} from '../../core/api/api-types';
 import { RecordsApi } from '../../core/api/records-api';
+import { defaultCurrency, exponentOf } from '../../core/api/reference-api';
 import { StoragesApi } from '../../core/api/storages-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
-import { localToday } from '../../core/dates';
 import { focusFirstInvalid } from '../../core/focus';
 import { AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { amountErrorText, parseAmount } from '../../core/money';
-import { blockTitle } from '../../core/category-name/category-text';
+import { categoryText } from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { RecordsChanged } from '../../core/records-changed';
 import { ADD_MESSAGES } from './add.messages';
 import { MoreOptions } from './more-options';
@@ -61,12 +69,10 @@ interface Sources {
   readonly savings: readonly string[];
 }
 
-const DEFAULT_CURRENCY = 'UAH';
-const SAVINGS_PREFIX = 'savings:';
 const ACCOUNT_NAME_HINT_LENGTH = 24;
 
 /** The currency the account holds, so a move starts from money it has; the current one when it holds it or nothing. */
-function heldCurrency(accounts: readonly Storage[], id: string, current: string): string {
+export function heldCurrency(accounts: readonly Storage[], id: string, current: string): string {
   const held = accounts.find((account) => String(account.id) === id)?.balances ?? [];
   const first = held[0]?.currency;
   return first === undefined || held.some((balance) => balance.currency === current)
@@ -74,16 +80,22 @@ function heldCurrency(accounts: readonly Storage[], id: string, current: string)
     : first;
 }
 
-function freshDraft({ request, accounts, currencies, savings }: Sources): MoveDraft {
-  const base = (currencies.find((c) => c.code === DEFAULT_CURRENCY) ?? currencies[0])?.code ?? '';
-  const from = accounts[0] === undefined ? '' : String(accounts[0].id);
-  const to = accounts[1] === undefined ? from : String(accounts[1].id);
+function freshDraft(
+  { request, accounts, currencies, savings }: Sources,
+  occurredOn: string,
+): MoveDraft {
+  const base = defaultCurrency(currencies.map((c) => c.code));
   const chosen = accounts.find((account) => account.id === request.account);
   const account = chosen === undefined ? '' : String(chosen.id);
+  // A saving move spends the request's account on its own field.
+  const first = (request.saving === undefined ? chosen : undefined) ?? accounts[0];
+  const other = accounts.find((candidate) => candidate !== first) ?? first;
+  const from = first === undefined ? '' : String(first.id);
+  const to = other === undefined ? '' : String(other.id);
   const fromCurrency = heldCurrency(accounts, from, base);
   return {
     kind: request.saving === undefined ? 'accounts' : request.takeOut ? 'takeOut' : 'putIn',
-    occurredOn: localToday(),
+    occurredOn,
     fromAccount: from,
     fromCurrency,
     fromAmount: '',
@@ -126,8 +138,9 @@ export class MoveTab {
   readonly request = input.required<AddRequest>();
   readonly accounts = input.required<readonly Storage[]>();
   readonly currencies = input.required<readonly Currency[]>();
-  /** Every category name; the savings are the ones that start with `savings:`. */
-  readonly categories = input.required<readonly string[]>();
+  readonly categories = input.required<readonly Category[]>();
+  /** The day a fresh draft starts on; it never replaces one already in the field. */
+  readonly startDay = input.required<string>();
   readonly saved = output<MoneyRecord>();
 
   readonly #records = inject(RecordsApi);
@@ -137,13 +150,17 @@ export class MoveTab {
   readonly #injector = inject(Injector);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
+  readonly #nameTexts = inject(ShownNames).texts;
   protected readonly m = this.#i18n.text(ADD_MESSAGES);
 
-  protected readonly savings = computed(() => {
-    const names = this.categories().filter((name) => name.startsWith(SAVINGS_PREFIX));
+  readonly #savingsListed = computed<readonly Category[]>(() => {
+    const savings = this.categories().filter(({ kind }) => kind === 'savings');
     const wanted = this.request().saving;
-    return wanted === undefined || names.includes(wanted) ? names : [wanted, ...names];
+    return wanted === undefined || savings.some(({ name }) => name === wanted)
+      ? savings
+      : [{ name: wanted, kind: 'savings', icon: null, nameUk: null }, ...savings];
   });
+  protected readonly savings = computed(() => this.#savingsListed().map(({ name }) => name));
 
   readonly #sources = computed<Sources>(() => ({
     request: this.request(),
@@ -153,7 +170,8 @@ export class MoveTab {
   }));
   readonly #model = linkedSignal<Sources, MoveDraft>({
     source: this.#sources,
-    computation: freshDraft,
+    // Untracked: a new day alone must not reset what the user typed.
+    computation: (sources) => freshDraft(sources, untracked(this.startDay)),
   });
 
   protected readonly form = form(this.#model, (path) => {
@@ -219,8 +237,9 @@ export class MoveTab {
     ] as const;
   });
   protected readonly savingTitles = computed(() => {
-    const core = this.#core();
-    return this.savings().map((name) => ({ name, title: blockTitle(name, core) }));
+    const names = this.#nameTexts();
+    const savings = this.#savingsListed();
+    return savings.map(({ name }) => ({ name, title: categoryText(name, savings, names) }));
   });
   protected readonly saveLabel = computed(() => {
     const m = this.m();
@@ -373,7 +392,7 @@ export class MoveTab {
   }
 
   #exponentOf(code: string): number {
-    return this.currencies().find((c) => c.code === code)?.exponent ?? 0;
+    return exponentOf(this.currencies(), code) ?? 0;
   }
 
   #minor(text: string, currency: string): number {

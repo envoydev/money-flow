@@ -1,6 +1,9 @@
 import {
   Block,
+  Category,
+  CategoryKind,
   Currency,
+  Label,
   MoneyRecord,
   PeriodSummary,
   Storage,
@@ -28,11 +31,25 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     unsettledCellId: null,
     fromSheet: false,
     category: null,
+    categoryKind: null,
     labels: [],
     counted: true,
     createdAt: '2026-12-01T10:00:00Z',
     ...overrides,
   };
+}
+
+export function aCategory(
+  name: string,
+  kind: CategoryKind = 'custom',
+  icon: string | null = null,
+  nameUk: string | null = null,
+): Category {
+  return { name, kind, icon, nameUk };
+}
+
+export function aLabel(name: string, nameUk: string | null = null): Label {
+  return { name, nameUk };
 }
 
 export function aStorage(overrides: Partial<Storage> = {}): Storage {

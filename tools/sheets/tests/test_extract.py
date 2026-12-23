@@ -1,8 +1,12 @@
+import io
 import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
-from tools.sheets import extract, inventory, versions
+from tools.sheets import bank_labels, daily_labels, extract, inventory, layouts, list_flows, versions
 from tools.sheets.tests import fixtures
+from tools.sheets.tests.test_daily_labels import answer_file
 
 RECORD_FIELDS = {"id", "date", "period_start", "period_end", "amount", "currency", "direction", "label", "category", "tags", "source"}
 
@@ -196,6 +200,98 @@ class ExtractTests(unittest.TestCase):
     def test_names_the_file_and_the_map_for_a_layout_without_a_family(self):
         with self.assertRaisesRegex(ValueError, r"2020/January\.xlsx.*L99.*GROUP_FAMILY"):
             self.run_extract(fixtures.build_old_family_workbook, group="L99")
+
+    def outdated(self, grouped=None):
+        if grouped is None:
+            layouts.build_layouts(self.inventory_dir, self.root)
+            grouped = json.loads((self.root / "layouts.json").read_text(encoding="utf-8"))["workbooks"]
+        return extract.outdated_workbooks(self.sheets, self.inventory_dir, grouped)
+
+    def test_names_a_workbook_that_the_last_inventory_does_not_hold_as_it_is_now(self):
+        path = self.sheets / "2020" / "January.xlsx"
+        fixtures.build_value_workbook(path)
+        inventory.build_inventory(self.sheets, self.inventory_dir)
+        self.assertEqual(self.outdated(), [])
+        self.assertEqual(self.outdated(grouped={}), ["2020/January.xlsx"])
+
+        fixtures.build_value_workbook(path, value=2.5)
+        fixtures.build_value_workbook(self.sheets / "2020" / "February.xlsx")
+        self.assertEqual(self.outdated(), ["2020/February.xlsx", "2020/January.xlsx"])
+
+    def test_names_a_changed_workbook_that_was_inventoried_but_not_grouped_again(self):
+        path = self.sheets / "2020" / "January.xlsx"
+        fixtures.build_value_workbook(path)
+        inventory.build_inventory(self.sheets, self.inventory_dir)
+        layouts.build_layouts(self.inventory_dir, self.root)
+        grouped = json.loads((self.root / "layouts.json").read_text(encoding="utf-8"))["workbooks"]
+        self.assertEqual(self.outdated(grouped), [])
+
+        fixtures.build_value_workbook(path, value=2.5)
+        inventory.build_inventory(self.sheets, self.inventory_dir)
+        self.assertEqual(self.outdated(grouped), ["2020/January.xlsx"])
+
+    def test_main_stops_before_it_writes_when_a_workbook_is_newer_than_the_inventory(self):
+        fixtures.build_value_workbook(self.sheets / "2020" / "January.xlsx")
+        (self.root / "layouts.json").write_text(json.dumps({"groups": []}), encoding="utf-8")
+        (self.root / extract.LABELS_FILE).write_text("{}", encoding="utf-8")
+        errors = io.StringIO()
+
+        with mock.patch.object(extract, "ANALYSIS_DIR", self.root), \
+                mock.patch.multiple(inventory, SHEETS_ROOT=self.sheets, INVENTORY_DIR=self.inventory_dir), \
+                mock.patch.object(extract, "extract", return_value=extract.Extraction()), redirect_stderr(errors):
+            self.assertEqual(extract.main([]), 1)
+
+        self.assertIn("run -m tools.sheets.inventory, then -m tools.sheets.layouts", errors.getvalue())
+        self.assertIn("2020/January.xlsx", errors.getvalue())
+        self.assertFalse((self.root / "records.jsonl").exists())
+
+    def run_main(self, *arguments, missing=(), extraction=None, more_files=None):
+        folder = fixtures.temp_dir(self)
+        (folder / "layouts.json").write_text(json.dumps({"groups": []}), encoding="utf-8")
+        (folder / extract.LABELS_FILE).write_text("{}", encoding="utf-8")
+        flow_keys = ("put_aside", "move_labels", "paying_lists", "spending_texts", *list_flows.CELL_RULES)
+        contents = {daily_labels.RULES_FILE: "{}", daily_labels.ANSWERS_FILE: answer_file([]),
+                    list_flows.RULES_FILE: json.dumps({key: [] for key in flow_keys})}
+        for name in contents.keys() - set(missing):
+            (folder / name).write_text(contents[name], encoding="utf-8")
+        for name, text in (more_files or {}).items():
+            (folder / name).write_text(text, encoding="utf-8")
+        errors = io.StringIO()
+        with mock.patch.object(extract, "ANALYSIS_DIR", folder), \
+                mock.patch.multiple(inventory, SHEETS_ROOT=folder / "sheets", INVENTORY_DIR=folder / "inventory"), \
+                mock.patch.object(extract, "extract", return_value=extraction or extract.Extraction()), \
+                redirect_stderr(errors), redirect_stdout(io.StringIO()):
+            exit_code = extract.main(list(arguments))
+        self.output = folder
+        return exit_code, errors.getvalue(), (folder / "records.jsonl").exists()
+
+    def test_main_stops_before_it_writes_when_a_rule_file_is_missing(self):
+        for name in (daily_labels.RULES_FILE, daily_labels.ANSWERS_FILE, list_flows.RULES_FILE):
+            with self.subTest(name):
+                exit_code, errors, written = self.run_main(missing=[name])
+
+                self.assertEqual(exit_code, 1)
+                self.assertIn(name, errors)
+                self.assertIn("--without-rules", errors)
+                self.assertFalse(written)
+
+    def test_main_runs_with_no_rule_file_when_it_is_told_to(self):
+        every_file = (daily_labels.RULES_FILE, daily_labels.ANSWERS_FILE, list_flows.RULES_FILE)
+        self.assertEqual(self.run_main("--without-rules", missing=every_file), (0, "", True))
+
+    def test_main_adds_the_labels_of_the_bank(self):
+        source = {"file": "2025/March.xlsx", "sheet": "ZZ-daily", "range": "A2:C2"}
+        record = {"id": "r1", "date": "2025-03-10", "period_start": "2025-03-01", "period_end": "2025-03-31",
+                  "amount": "43.21", "currency": "UAH", "direction": "spend", "category": "daily", "label": "ZZ-text",
+                  "tags": ["ZZ-Kin"], "account": None, "source": source}
+        entry = {"file": source["file"], "sheet": source["sheet"], "day": "2025-03-10", "amount": "43.21", "note": "ZZ-text",
+                 "labels": [{"label": "ZZ-Food", "rule": "code: 5411"}]}
+        files = {bank_labels.LABELS_FILE: json.dumps({"r1": entry})}
+
+        self.assertEqual(self.run_main(extraction=extract.Extraction(records=[record]), more_files=files)[0], 0)
+        written = json.loads((self.output / "records.jsonl").read_text(encoding="utf-8"))
+
+        self.assertEqual(written["tags"], ["Everyday", "ZZ-Food"])
 
     def test_every_group_has_a_family(self):
         self.assertEqual(sorted(versions.GROUP_FAMILY), [f"L{n:02d}" for n in range(1, 15)])

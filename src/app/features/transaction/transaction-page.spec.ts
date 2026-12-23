@@ -5,7 +5,14 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aRecord, aStorage, aUser } from '../../../testing/api-fixtures';
+import {
+  CURRENCIES,
+  aCategory,
+  aLabel,
+  aRecord,
+  aStorage,
+  aUser,
+} from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { Session } from '../../core/auth/session';
 import { I18n } from '../../core/i18n/i18n';
@@ -15,7 +22,10 @@ import { TransactionPage } from './transaction-page';
 @Component({ template: '' })
 class Blank {}
 
-const NAMES = { blocks: ['ZZ-daily', 'ZZ-rent'], labels: ['ZZ-food'] };
+const NAMES = {
+  categories: [aCategory('ZZ-daily'), aCategory('ZZ-rent')],
+  labels: [aLabel('ZZ-food')],
+};
 const STORAGES = [aStorage({ id: 1, name: 'ZZ-wallet' }), aStorage({ id: 2, name: 'ZZ-bank' })];
 
 describe('TransactionPage', () => {
@@ -61,12 +71,12 @@ describe('TransactionPage', () => {
     harness.fixture.detectChanges();
   }
 
-  async function openRecord(record = RECORD, id = 7, blocks = NAMES.blocks): Promise<void> {
+  async function openRecord(record = RECORD, id = 7, categories = NAMES.categories): Promise<void> {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(`/transactions/${id}`);
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: STORAGES });
-    await answer('/api/names', { ...NAMES, blocks });
+    await answer('/api/names', { ...NAMES, categories });
     await answer(`/api/records/${id}`, record);
     await settle();
   }
@@ -202,7 +212,7 @@ describe('TransactionPage', () => {
     );
 
     button('Try again')?.click();
-    await answer('/api/names', { ...NAMES, blocks: ['daily'] });
+    await answer('/api/names', { ...NAMES, categories: [aCategory('daily', 'sheet')] });
     await settle();
     expect(field<HTMLInputElement>('transaction-category').value).toBe('Everyday');
     await submit();
@@ -240,7 +250,10 @@ describe('TransactionPage', () => {
   });
 
   it('shows the category by its page name and saves its stored name', async () => {
-    await openRecord({ ...RECORD, category: 'pot:ZZ-Cafe' }, 7, ['daily', 'pot:ZZ-Cafe']);
+    await openRecord({ ...RECORD, category: 'pot:ZZ-Cafe' }, 7, [
+      aCategory('daily', 'sheet'),
+      aCategory('pot:ZZ-Cafe', 'pot'),
+    ]);
     expect(field<HTMLInputElement>('transaction-category').value).toBe('ZZ-Cafe');
 
     await type('transaction-category', 'Everyday');
@@ -361,6 +374,27 @@ describe('TransactionPage', () => {
     });
     again.flush(RECORD);
     await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
+  it('offers no Delete for a record from a sheet and says how to leave it out', async () => {
+    await openRecord({ ...RECORD, fromSheet: true });
+
+    expect(button('Delete')).toBeUndefined();
+    expect(root().querySelector('.delete')?.textContent.trim()).toBe(
+      "A transaction from a sheet cannot be deleted here. To leave it out of the totals, turn off 'Include in totals' and save.",
+    );
+    expect(root().querySelector('#transaction-counted')?.textContent).toContain(
+      'Include in totals',
+    );
+  });
+
+  it('explains in Ukrainian why a record from a sheet has no Delete', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await openRecord({ ...RECORD, fromSheet: true });
+
+    expect(button('Видалити')).toBeUndefined();
+    expect(root().querySelector('.delete')?.textContent).toContain('«Враховувати в підсумках»');
+    expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food', 'ZZ-wallet', 'ZZ-bank', 'UAH']);
   });
 
   it('deletes after the confirm, notifies and opens the list', async () => {
@@ -709,13 +743,49 @@ describe('TransactionPage', () => {
     await expectDeleted();
   });
 
+  it('shows the Ukrainian names of a record and saves the stored ones', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/transactions/7');
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: STORAGES });
+    await answer('/api/names', {
+      categories: [
+        aCategory('ZZ-daily', 'custom', null, 'ЗЗ-щодня'),
+        aCategory('ZZ-rent', 'custom', null, 'ЗЗ-оренда'),
+        aCategory('ZZ-bus', 'custom', null, 'ЗЗ'),
+        aCategory('ZZ-bike', 'custom', null, 'ЗЗ'),
+      ],
+      labels: [aLabel('ZZ-food', 'ЗЗ-їжа')],
+    });
+    await answer('/api/records/7', RECORD);
+    await settle();
+
+    expect(field('transaction-category').value).toBe('ЗЗ-щодня');
+    expect(root().querySelector('app-labels-field .chip span')?.textContent).toBe('ЗЗ-їжа');
+    await type('transaction-category', 'ЗЗ');
+    await submit();
+    http.expectNone((req) => req.method === 'PATCH');
+    expect(root().textContent).toContain('Цю назву мають кілька категорій');
+
+    await type('transaction-category', 'ЗЗ-оренда');
+    await submit();
+
+    const patch = http.expectOne((req) => req.method === 'PATCH');
+    expect(patch.request.body).toMatchObject({ category: 'ZZ-rent', labels: ['ZZ-food'] });
+    patch.flush(null, { status: 500, statusText: 'Server Error' });
+  });
+
   it('keeps what was typed when the names are read again', async () => {
     await openRecord();
     await type('transaction-note', 'ZZ-typed');
     await type('transaction-category', 'ZZ-new category');
     TestBed.inject(RecordsChanged).notify();
 
-    await answer('/api/names', { ...NAMES, blocks: [...NAMES.blocks, 'ZZ-other'] });
+    await answer('/api/names', {
+      ...NAMES,
+      categories: [...NAMES.categories, aCategory('ZZ-other')],
+    });
     await settle();
 
     expect(field('transaction-note').value).toBe('ZZ-typed');
@@ -735,7 +805,7 @@ describe('TransactionPage', () => {
   });
 
   it('shows an untouched category in the language picked later', async () => {
-    await openRecord(aRecord({ ...RECORD, category: 'daily' }), 7, ['daily']);
+    await openRecord(aRecord({ ...RECORD, category: 'daily' }), 7, [aCategory('daily', 'sheet')]);
     expect(field('transaction-category').value).toBe('Everyday');
 
     TestBed.inject(I18n).setLang('uk');

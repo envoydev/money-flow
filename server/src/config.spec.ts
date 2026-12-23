@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { assertTestDatabase, testEnvFile } from '../test/global-setup.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { assertTestDatabase, loadTestEnv, testEnvFile } from '../test/global-setup.ts';
 import { ConfigError, parseConfig } from './config.ts';
 
 const BASE = {
@@ -114,6 +114,23 @@ describe('assertTestDatabase', () => {
 
   it('refuses a remote host', () => {
     expect(() => assertTestDatabase({ ...ok, PGHOST: 'db' })).toThrow(/localhost/);
+  });
+});
+
+describe('loadTestEnv', () => {
+  it('puts MONEY_FLOW_TEST_DATABASE in place of the database of the file', () => {
+    vi.stubEnv('MONEY_FLOW_TEST_DATABASE', 'zz_other_test');
+    expect(loadTestEnv()['PGDATABASE']).toBe('zz_other_test');
+  });
+
+  it('keeps the database of the file for an empty setting', () => {
+    vi.stubEnv('MONEY_FLOW_TEST_DATABASE', '');
+    expect(loadTestEnv()['PGDATABASE']).toMatch(/_test$/);
+  });
+
+  it('does not let the setting name a database outside the tests', () => {
+    vi.stubEnv('MONEY_FLOW_TEST_DATABASE', 'money_flow');
+    expect(() => assertTestDatabase(loadTestEnv())).toThrow(/_test/);
   });
 });
 

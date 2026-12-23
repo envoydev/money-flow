@@ -2,54 +2,8 @@
 #   docker compose -f compose.db.yaml up -d
 name: money-flow
 
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: 10m
-    max-file: "3"
-
-services:
-  money-flow:
-    build: .
-    image: ${MONEY_FLOW_IMAGE:-money-flow:local}
-    restart: unless-stopped
-    env_file:
-      - ${MONEY_FLOW_SECRETS:-./private/secrets}/app.env
-      - path: ${MONEY_FLOW_SECRETS:-./private/secrets}/seed.env
-        required: false
-    environment:
-      SEED_DIR: /seed
-      TLS_CERT_FILE: /run/secrets/tls_cert
-      TLS_KEY_FILE: /run/secrets/tls_key
-    secrets:
-      - tls_cert
-      - tls_key
-    ports:
-      - "${MONEY_FLOW_PORT:-8443}:8443"
-    init: true
-    read_only: true
-    tmpfs:
-      - /tmp
-    volumes:
-      - ${MONEY_FLOW_SEED_DIR:-./private/analysis}:/seed:ro
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 100
-    mem_limit: 512m
-    networks:
-      - db
-      - edge
-    logging: *logging
-
-secrets:
-  tls_cert:
-    file: ${MONEY_FLOW_SECRETS:-./private/secrets}/tls/server.crt
-  tls_key:
-    file: ${MONEY_FLOW_SECRETS:-./private/secrets}/tls/server.key
-
-networks:
-  db:
-    name: ${MONEY_FLOW_DB_NETWORK:-money-flow-db}
-    external: true
-  edge: {}
+# include reads the key file, so no command needs --env-file.
+include:
+  - path: docker/compose.app.yaml
+    project_directory: .
+    env_file: ${MONEY_FLOW_SECRETS_FILE:-.alfred/.secrets}

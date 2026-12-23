@@ -4,7 +4,7 @@ import { type RouterStateSnapshot, TitleStrategy } from '@angular/router';
 import { I18n } from './i18n';
 import { TITLE_MESSAGES, type TitleKey, isTitleKey } from './titles.messages';
 
-const APP_NAME = 'MoneyFlow';
+const APP_NAME = 'Money Flow';
 
 /** Titles each page in the chosen language, and again when the language changes. */
 @Injectable({ providedIn: 'root' })

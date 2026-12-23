@@ -3,9 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aPeriod } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aPeriod } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
+import type { Category } from '../../core/api/api-types';
 import type { Budget } from '../../core/api/budget-api';
 import type { SavingsLine } from '../../core/api/savings-api';
 import { I18n } from '../../core/i18n/i18n';
@@ -47,8 +48,20 @@ const BUDGET: Budget = {
   month: '2026-11',
   period: { start: '2026-11-16', end: '2026-12-15' },
   lines: [
-    { category: 'pot:ZZ-Cafe', currency: 'UAH', plannedMinor: 20000, spentMinor: 4500 },
-    { category: 'pot:ZZ-Taxi', currency: 'UAH', plannedMinor: 1000, spentMinor: 74600 },
+    {
+      category: 'pot:ZZ-Cafe',
+      categoryKind: 'pot',
+      currency: 'UAH',
+      plannedMinor: 20000,
+      spentMinor: 4500,
+    },
+    {
+      category: 'pot:ZZ-Taxi',
+      categoryKind: 'pot',
+      currency: 'UAH',
+      plannedMinor: 1000,
+      spentMinor: 74600,
+    },
   ],
 };
 
@@ -60,6 +73,7 @@ const PERIODS = {
 describe('SavingsPage', () => {
   let harness: RouterTestingHarness;
   let http: HttpTestingController;
+  let names: readonly Category[];
 
   const root = (): HTMLElement => harness.routeNativeElement as HTMLElement;
   const text = (): string => root().textContent.replace(/\s+/g, ' ');
@@ -101,12 +115,21 @@ describe('SavingsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/budget', BUDGET);
     await answer('/api/savings', { items });
+    await answerNames();
     await settle();
+  }
+
+  /** Only the Ukrainian view asks for the names. */
+  async function answerNames(): Promise<void> {
+    if (TestBed.inject(I18n).lang() === 'uk') {
+      await answer('/api/names', { categories: names, labels: [] });
+    }
   }
 
   async function reloaded(items: readonly SavingsLine[]): Promise<void> {
     await answer('/api/savings', { items });
     await answer('/api/budget', BUDGET);
+    await answerNames();
     await settle();
   }
 
@@ -124,6 +147,7 @@ describe('SavingsPage', () => {
   }
 
   beforeEach(() => {
+    names = [];
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 21, 12));
     TestBed.configureTestingModule({
@@ -149,6 +173,20 @@ describe('SavingsPage', () => {
     expect(car.textContent).toContain('50%');
     expect(car.textContent.replace(/\s+/g, ' ')).toContain('Left 1 450.00 UAH');
     expect(car.textContent).toContain(`483.34 UAH a month`);
+  });
+
+  it('counts the month amount again when the open tab is shown on a later day', async () => {
+    await open();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+
+    vi.setSystemTime(new Date(2027, 0, 25, 12));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await answer('/api/periods', PERIODS);
+    await settle();
+
+    const shown = card('ZZ-Car').textContent.replace(/\s+/g, ' ');
+    expect(shown).toContain('1 450.00 UAH a month');
+    vi.restoreAllMocks();
   });
 
   it('shows no percent and one Set a goal button for a saving with no goal', async () => {
@@ -192,6 +230,20 @@ describe('SavingsPage', () => {
     expect(opener.request()?.currency).toBe('EUR');
     button(card('ZZ-New'), 'Put in').click();
     expect(opener.request()).toEqual({ tab: 'move', saving: 'savings:ZZ-New' });
+  });
+
+  it('names a past period when a move starts from it', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/savings?period=2026-10-16', SavingsPage);
+    await answer('/api/periods', PERIODS);
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/budget', BUDGET);
+    await answer('/api/savings', { items: [CAR] });
+    await settle();
+
+    button(card('ZZ-Car'), 'Put in').click();
+
+    expect(TestBed.inject(AddOpener).request()?.period).toBe('2026-10-16');
   });
 
   it('lists a pot apart with what it spent, got back and has left of its budget', async () => {
@@ -369,6 +421,28 @@ describe('SavingsPage', () => {
     (await goalRequest()).flush({ targetMinor: 30000, dueOn: null });
     await reloaded([CAR]);
     expect(root().querySelector('app-new-saving-form')).toBeNull();
+  });
+
+  it('shows the Ukrainian name of a saving, a new one at once', async () => {
+    const car = aCategory('savings:ZZ-Car', 'savings', null, 'ЗЗ-авто');
+    TestBed.inject(I18n).setLang('uk');
+    names = [car];
+    await open([CAR]);
+    expect(card('ЗЗ-авто').querySelector('h3')?.textContent.trim()).toBe('ЗЗ-авто');
+
+    await fillNewSaving('ZZ-New', '');
+    await submit(newSaving());
+    http.expectOne('/api/savings').flush({ category: 'savings:ZZ-New', created: true });
+    names = [car, aCategory('savings:ZZ-New', 'savings', null, 'ЗЗ-нове')];
+    await reloaded([CAR, line({ category: 'savings:ZZ-New' })]);
+
+    expect(card('ЗЗ-нове').querySelector('h3')?.textContent.trim()).toBe('ЗЗ-нове');
+  });
+
+  it('asks for no names in the English view', async () => {
+    await open();
+
+    http.expectNone('/api/names');
   });
 
   it('says in Ukrainian that the saving exists already', async () => {
@@ -727,6 +801,7 @@ describe('SavingsPage', () => {
     for (const [url, body] of Object.entries(bodies)) {
       await (url === failing ? fail(url) : answer(url, body));
     }
+    await answerNames();
     await settle();
   }
 

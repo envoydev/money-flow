@@ -7,6 +7,8 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   CURRENCIES,
+  aCategory,
+  aLabel,
   aCell,
   aPeriod,
   aRecord,
@@ -17,6 +19,7 @@ import { expectNoEnglish } from '../../../testing/no-english';
 import { AddRequest } from '../../core/add-opener';
 import type { Names, Storage, UnsettledCell } from '../../core/api/api-types';
 import type { Budget } from '../../core/api/budget-api';
+import { PeriodsApi } from '../../core/api/periods-api';
 import { Session } from '../../core/auth/session';
 import { I18n } from '../../core/i18n/i18n';
 import { LastUsed } from '../../core/last-used';
@@ -25,7 +28,15 @@ import { AddDraft, AddDraftStore } from './add-draft';
 import { AddForm } from './add-form';
 
 const RECORDS_URL = '/api/records';
-const NAMES: Names = { blocks: ['daily', 'cafe', 'income', 'ZZ-rent'], labels: ['ZZ-work'] };
+const NAMES: Names = {
+  categories: [
+    aCategory('daily', 'sheet'),
+    aCategory('cafe'),
+    aCategory('income', 'sheet'),
+    aCategory('ZZ-rent'),
+  ],
+  labels: [aLabel('ZZ-work')],
+};
 const STORAGES: Storage[] = [
   aStorage({ id: 3, name: 'ZZ-card' }),
   aStorage({ id: 4, name: 'ZZ-cash' }),
@@ -39,8 +50,20 @@ const NO_BUDGET: Budget = {
 const BUDGET: Budget = {
   ...NO_BUDGET,
   lines: [
-    { category: 'daily', currency: 'UAH', plannedMinor: 50000, spentMinor: 15000 },
-    { category: 'ZZ-rent', currency: 'UAH', plannedMinor: null, spentMinor: 15000 },
+    {
+      category: 'daily',
+      categoryKind: 'sheet',
+      currency: 'UAH',
+      plannedMinor: 50000,
+      spentMinor: 15000,
+    },
+    {
+      category: 'ZZ-rent',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: null,
+      spentMinor: 15000,
+    },
   ],
 };
 
@@ -189,10 +212,30 @@ describe('AddForm', () => {
     expect(host.querySelector('#add-category-error')?.textContent).toContain('Pick a category');
   });
 
+  it('offers no saving and no list of money set aside as a tile, whatever its name', async () => {
+    await create({
+      names: {
+        categories: [
+          aCategory('daily', 'sheet'),
+          aCategory('ZZ-List', 'pot'),
+          aCategory('ZZ-Bank', 'savings'),
+          aCategory('ZZ-Rent'),
+        ],
+        labels: [],
+      },
+    });
+
+    const tiles = [...host.querySelectorAll('.tile')].map((tile) => tile.textContent.trim());
+    expect(tiles).toEqual(['Everyday', 'ZZ-Rent', 'Other...']);
+  });
+
   it('shows a requested category by its page name and saves the stored one', async () => {
     await create({
       request: { category: 'pot:ZZ-Cafe' },
-      names: { blocks: ['daily', 'pot:ZZ-Cafe'], labels: [] },
+      names: {
+        categories: [aCategory('daily', 'sheet'), aCategory('pot:ZZ-Cafe', 'pot')],
+        labels: [],
+      },
     });
 
     expect(field('add-category').value).toBe('ZZ-Cafe');
@@ -326,6 +369,50 @@ describe('AddForm', () => {
     sent.flush(...created());
   });
 
+  describe('the currency for a requested account', () => {
+    const holding = (...codes: string[]) => [
+      aStorage({
+        id: 3,
+        name: 'ZZ-card',
+        balances: codes.map((currency) => ({ currency, amountMinor: 1000 })),
+      }),
+    ];
+
+    async function savedCurrency(): Promise<unknown> {
+      const { body } = await saveWith('5');
+      sent.flush(...created());
+      return body['currency'];
+    }
+
+    it('is the first one the account holds when it lacks the default', async () => {
+      await create({ request: { account: 3 }, storages: holding('USD', 'EUR') });
+      expect(await savedCurrency()).toBe('USD');
+    });
+
+    it('is the default when the account holds it', async () => {
+      await create({ request: { account: 3 }, storages: holding('USD', 'UAH') });
+      expect(await savedCurrency()).toBe('UAH');
+    });
+
+    it('is the one the request names', async () => {
+      await create({ request: { account: 3, currency: 'EUR' }, storages: holding('USD') });
+      expect(await savedCurrency()).toBe('EUR');
+    });
+
+    it('is the one a restored draft names', async () => {
+      drafts().save(7, DRAFT);
+      await create({ request: { account: 3 }, storages: holding('USD') });
+      const { body } = await saveWith('5');
+      sent.flush(...created());
+      expect(body['currency']).toBe('UAH');
+    });
+
+    it('stays the default for an account that is not open', async () => {
+      await create({ request: { account: 99 }, storages: holding('USD') });
+      expect(await savedCurrency()).toBe('UAH');
+    });
+  });
+
   it('sends a typed new category from Other, a note, labels and a refund', async () => {
     await create();
     await press('Other');
@@ -347,6 +434,36 @@ describe('AddForm', () => {
       counted: false,
     });
     sent.flush(...created());
+  });
+
+  it('takes Ukrainian names and saves the stored ones', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await create({
+      names: {
+        categories: [
+          aCategory('daily', 'sheet'),
+          aCategory('ZZ-Car', 'custom', null, 'ЗЗ'),
+          aCategory('ZZ-Bus', 'custom', null, 'ЗЗ'),
+          aCategory('pot:ZZ-Cafe', 'pot', null, 'Я'.repeat(60)),
+        ],
+        labels: [aLabel('ZZ-work', 'ЗЗ-робота')],
+      },
+    });
+    const tiles = [...host.querySelectorAll('.tile')].map((tile) => tile.textContent.trim());
+    expect(tiles.slice(1, 3)).toEqual(['ЗЗ (ZZ-Car)', 'ЗЗ (ZZ-Bus)']);
+
+    await press('Інша');
+    await type('add-category', 'ЗЗ');
+    await type('add-amount', '12.30');
+    await submit();
+    httpMock.expectNone(RECORDS_URL);
+    expect(host.textContent).toContain('Цю назву мають кілька категорій');
+
+    await type('add-category', 'я'.repeat(60));
+    await type('add-labels', 'ЗЗ-робота');
+    const { body } = await saveWith('12.30');
+
+    expect(body).toMatchObject({ category: 'pot:ZZ-Cafe', labels: ['ZZ-work'] });
   });
 
   it('saves the stored name of a category typed by its page name', async () => {
@@ -545,7 +662,10 @@ describe('AddForm', () => {
   });
 
   describe('the Move tab', () => {
-    const SAVING_NAMES: Names = { blocks: ['daily', 'savings:Bank savings'], labels: [] };
+    const SAVING_NAMES: Names = {
+      categories: [aCategory('daily', 'sheet'), aCategory('savings:Bank savings', 'savings')],
+      labels: [],
+    };
     const activeTab = () =>
       Array.from(host.querySelectorAll('.add-form > .kinds .kind[aria-pressed="true"]')).map((b) =>
         b.textContent.trim(),
@@ -562,6 +682,43 @@ describe('AddForm', () => {
       expect(host.querySelector('#add-amount')).toBeNull();
       const kinds = Array.from(host.querySelectorAll('app-move-tab .kind[aria-pressed="true"]'));
       expect(kinds.map((b) => b.textContent.trim())).toEqual(['Take out']);
+    });
+
+    const PLAIN_NAMES: Names = {
+      categories: [
+        aCategory('daily', 'sheet'),
+        aCategory('ZZ-List', 'pot'),
+        aCategory('ZZ-Bank', 'savings'),
+      ],
+      labels: [],
+    };
+
+    it('opens on Move when the category of the list is a saving, once the names say so', async () => {
+      await create({ names: PLAIN_NAMES, request: { fromList: 'ZZ-Bank', account: 4 } });
+
+      expect(activeTab()).toEqual(['Move']);
+      expect(field('move-saving').value).toBe('ZZ-Bank');
+      expect(field('move-account').value).toBe('4');
+      expect(host.querySelector('#add-amount')).toBeNull();
+      expect(fixture.componentInstance.dirty()).toBe(false);
+    });
+
+    it.each(['ZZ-List', 'ZZ-Gone'])(
+      'opens on Spend with %s when the category of the list is no saving',
+      async (fromList) => {
+        await create({ names: PLAIN_NAMES, request: { fromList } });
+
+        expect(activeTab()).toEqual(['Spend']);
+        expect(field('add-category').value).toBe(fromList);
+        expect(fixture.componentInstance.dirty()).toBe(false);
+      },
+    );
+
+    it('opens on Spend for a saving the address names', async () => {
+      await create({ names: PLAIN_NAMES, request: { category: 'ZZ-Bank' } });
+
+      expect(activeTab()).toEqual(['Spend']);
+      expect(field('add-category').value).toBe('ZZ-Bank');
     });
 
     it('switches between Spend, Income and Move without losing the spend amount', async () => {
@@ -621,6 +778,22 @@ describe('AddForm', () => {
       expect(field('move-from-account').value).toBe('4');
       // The Spend form was opened, so it stays in the page, hidden.
       expect(host.querySelector('#add-amount')?.closest('[hidden]')).not.toBeNull();
+    });
+
+    it.each([
+      ['2026-10-16', '2026-10-16'],
+      ['2026-11-16', '2026-12-07'],
+    ])('starts a move for the period %s on %s from one periods read', async (period, day) => {
+      // Resolved here, so a second read is counted instead of left pending.
+      const periods = vi.spyOn(TestBed.inject(PeriodsApi), 'periods').mockResolvedValue({
+        current: { start: '2026-11-16', end: '2026-12-15' },
+        periods: [aPeriod({ start: '2026-10-16', end: '2026-11-15' })],
+      });
+
+      await create({ names: SAVING_NAMES, request: { tab: 'move', period } });
+
+      expect(field('move-date').value).toBe(day);
+      expect(periods).toHaveBeenCalledTimes(1);
     });
 
     it('builds the Move tab only when it is first opened', async () => {

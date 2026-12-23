@@ -1,10 +1,17 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type pg from 'pg';
+import { normalizeUsername } from '../auth/credentials.ts';
 import { errorLabel } from '../http/logged-error.ts';
 import { pgErrorOf } from '../http/validation.ts';
+import { failureSummary } from '../sheets-import/check.ts';
+import {
+  type CheckedImportOptions,
+  type CheckedImportResult,
+  importChecked,
+} from '../sheets-import/checked-import.ts';
 import { ExtractionError, readExtraction, type Extraction } from '../sheets-import/extraction.ts';
-import { importSheets } from '../sheets-import/repository.ts';
+import type { ImportCounts } from '../sheets-import/repository.ts';
 
 export interface SheetsImportDeps {
   readonly pool: pg.Pool;
@@ -12,8 +19,13 @@ export interface SheetsImportDeps {
   readonly err: (line: string) => void;
 }
 
-const USAGE = 'usage: npm run sheets:import -- <username> <extraction-dir> [--dry-run]';
 const DRY_RUN = '--dry-run';
+const ACCEPT_LOST = '--accept-lost';
+const KEEP_BOTH = '--keep-both';
+const FLAGS = [DRY_RUN, ACCEPT_LOST, KEEP_BOTH];
+const USAGE =
+  'usage: npm run sheets:import -- <username> <extraction-dir> ' +
+  FLAGS.map((flag) => `[${flag}]`).join(' ');
 const REPORT = 'import-report.md';
 
 function cell(text: string): string {
@@ -51,13 +63,76 @@ function failureLine(error: unknown): string {
   return `import failed: ${errorLabel(error)} - nothing loaded`;
 }
 
+function countLines(counts: ImportCounts, extraction: Extraction): string[] {
+  return [
+    `records ${counts.records}, balances ${counts.balances}, flags ${counts.flags}, ` +
+      `skipped cells ${extraction.skipped.length}, total mismatches ${extraction.mismatches.length} files`,
+    `cells to settle: ${counts.cellsToSettle}, totals failing: ${counts.totalsFailing}, ` +
+      `classifications kept: ${counts.classificationsKept}, lost: ${counts.classificationsLost}, ` +
+      `paid bills kept: ${counts.paidBillsKept}`,
+    `marks moved: ${counts.marksMoved}, lost: ${counts.lostMarks.length}, ` +
+      `bills paid in the sheet: ${counts.billsPaidInSheet.length}`,
+  ];
+}
+
+/** Names records by the id that opens them in the app: the new one only after a saved load. */
+function warningLines(counts: ImportCounts, saved: boolean): string[] {
+  const lines: string[] = [];
+  if (counts.settledCellsGone > 0) {
+    lines.push(`warning: ${counts.settledCellsGone} settled cells are gone from the sheets`);
+  }
+  if (counts.settledCellsReopened > 0) {
+    lines.push(
+      `warning: ${counts.settledCellsReopened} settled cells are open again, look at them in Settings`,
+    );
+  }
+  if (counts.billsPaidInSheet.length > 0) {
+    const ids = counts.billsPaidInSheet.map((bill) => (saved ? bill.is : bill.was));
+    lines.push(
+      `warning: ${ids.length} bills are paid in the sheet, your account and day are dropped: ` +
+        ids.join(', '),
+    );
+  }
+  if (saved && counts.lostMarks.length > 0) {
+    lines.push(`warning: ${counts.lostMarks.length} records lost their marks`);
+  }
+  return lines;
+}
+
+function stopLines(
+  { counts, report }: Extract<CheckedImportResult, { readonly kind: 'stopped' }>,
+  { acceptLost, keepBoth }: CheckedImportOptions,
+): string[] {
+  const lines: string[] = [];
+  if (!report.passed) lines.push(`stopped: ${failureSummary(report)}`);
+  if (counts.lostMarks.length > 0 && !acceptLost) {
+    lines.push(
+      `stopped: ${counts.lostMarks.length} records would lose their marks: ` +
+        `${counts.lostMarks.join(', ')} - look at them, then load with ${ACCEPT_LOST}`,
+    );
+  }
+  if (counts.doubled.length > 0 && !keepBoth) {
+    const pairs = counts.doubled.map(({ recordId, range }) => `${recordId} (cell ${range})`);
+    lines.push(
+      `stopped: ${pairs.length} records you added may count twice: ${pairs.join(', ')} - ` +
+        'if it is the same purchase, delete the record you added and load again; ' +
+        `${KEEP_BOTH} keeps both`,
+    );
+  }
+  return [...lines, 'nothing saved'];
+}
+
 export async function runSheetsImport(
   argv: readonly string[],
   deps: SheetsImportDeps,
 ): Promise<number> {
-  const dryRun = argv.includes(DRY_RUN);
-  const [rawUsername, dir, ...rest] = argv.filter((arg) => arg !== DRY_RUN);
-  const username = (rawUsername ?? '').trim().toLowerCase();
+  const options: CheckedImportOptions = {
+    dryRun: argv.includes(DRY_RUN),
+    acceptLost: argv.includes(ACCEPT_LOST),
+    keepBoth: argv.includes(KEEP_BOTH),
+  };
+  const [rawUsername, dir, ...rest] = argv.filter((arg) => !FLAGS.includes(arg));
+  const username = normalizeUsername(rawUsername ?? '');
   if (!username || !dir || rest.length > 0) {
     deps.err(USAGE);
     return 1;
@@ -66,7 +141,7 @@ export async function runSheetsImport(
   let extraction: Extraction;
   try {
     extraction = await readExtraction(dir);
-    const result = await importSheets(deps.pool, username, extraction, { dryRun });
+    const result = await importChecked(deps.pool, username, extraction, options);
     if (result.kind === 'no-user') {
       deps.err(`no user ${username} - nothing loaded`);
       return 1;
@@ -75,34 +150,19 @@ export async function runSheetsImport(
       deps.err('these sheets are imported for another user - nothing loaded');
       return 1;
     }
-    const { records, balances, flags, ...settled } = result.counts;
-    deps.out(
-      `records ${records}, balances ${balances}, flags ${flags}, ` +
-        `skipped cells ${extraction.skipped.length}, total mismatches ${extraction.mismatches.length} files`,
-    );
-    deps.out(
-      `cells to settle: ${settled.cellsToSettle}, totals failing: ${settled.totalsFailing}, ` +
-        `classifications kept: ${settled.classificationsKept}, lost: ${settled.classificationsLost}, ` +
-        `paid bills kept: ${settled.paidBillsKept}`,
-    );
-    if (settled.classificationsLost > 0 || settled.settledCellsGone > 0) {
-      deps.err(
-        `warning: ${settled.classificationsLost} classifications and ` +
-          `${settled.settledCellsGone} settled cells are gone from the sheets`,
-      );
-    }
-    if (settled.paidBillsLost > 0) {
-      deps.err(
-        `warning: ${settled.paidBillsLost} paid bills lost their mark, ` +
-          'because their row changed or left the sheets',
-      );
+    const saved = result.kind === 'loaded' && !options.dryRun;
+    countLines(result.counts, extraction).forEach(deps.out);
+    warningLines(result.counts, saved).forEach(deps.err);
+    if (result.kind === 'stopped') {
+      stopLines(result, options).forEach(deps.err);
+      return 1;
     }
   } catch (error) {
     deps.err(failureLine(error));
     return 1;
   }
 
-  if (dryRun) {
+  if (options.dryRun) {
     deps.out('dry run - nothing saved');
     return 0;
   }

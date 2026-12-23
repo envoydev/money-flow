@@ -30,7 +30,7 @@ describe('App smoke (real appConfig with Material)', () => {
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('aside')?.textContent).toContain('MoneyFlow');
+    expect(root.querySelector('aside')?.textContent).toContain('Money Flow');
     expect(await loader.getHarness(MatButtonHarness.with({ text: 'Log out' }))).toBeTruthy();
     expect(root.querySelector('nav.bottom-bar button.menu-button')?.textContent.trim()).toBe(
       'Menu',
@@ -61,7 +61,7 @@ describe('App smoke (real appConfig with Material)', () => {
         current: { start: '2026-11-16', end: '2026-12-15' },
       },
       '/api/currencies': { items: CURRENCIES },
-      '/api/names': { blocks: [], labels: [] },
+      '/api/names': { categories: [], labels: [] },
       '/api/budget': {
         month: '2026-12',
         period: { start: '2026-11-16', end: '2026-12-15' },

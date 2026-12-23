@@ -40,6 +40,18 @@
                   <app-icon [icon]="category.icon" />
                 </button>
               }
+              <button
+                class="edit-uk"
+                matIconButton
+                type="button"
+                data-kind="category"
+                [attr.data-name]="category.name"
+                [attr.aria-label]="m().editNameUk(category.title)"
+                [attr.aria-expanded]="isEditing('category', category.name)"
+                (click)="openEditor('category', category.name)"
+              >
+                <app-icon [icon]="editIcon" />
+              </button>
             </li>
           }
         </ul>
@@ -87,6 +99,10 @@
         }
       </div>
     }
+    <ng-container
+      [ngTemplateOutlet]="nameUk"
+      [ngTemplateOutletContext]="{ $implicit: 'category' }"
+    />
   </section>
 
   <section class="card" aria-labelledby="labels-title">
@@ -99,11 +115,52 @@
         <p>{{ m().noLabels }}</p>
       } @else {
         <ul class="chips">
-          @for (label of labels(); track label) {
-            <li class="chip">{{ label }}</li>
+          @for (label of labels(); track label.value) {
+            <li class="chip">
+              <span>{{ label.title }}</span>
+              <button
+                class="edit-uk"
+                matIconButton
+                type="button"
+                data-kind="label"
+                [attr.data-name]="label.value"
+                [attr.aria-label]="m().editNameUk(label.title)"
+                [attr.aria-expanded]="isEditing('label', label.value)"
+                (click)="openEditor('label', label.value)"
+              >
+                <app-icon [icon]="editIcon" />
+              </button>
+            </li>
           }
         </ul>
       }
     }
+    <ng-container [ngTemplateOutlet]="nameUk" [ngTemplateOutletContext]="{ $implicit: 'label' }" />
   </section>
 </div>
+
+<ng-template #nameUk let-kind>
+  @let savedText = nameUkSaved()?.kind === kind ? nameUkSaved()?.text : '';
+  <p class="name-status" role="status">{{ savedText }}</p>
+  @if (nameUkMissed(); as missed) {
+    @if (missed.kind === kind) {
+      <p class="name-missed" role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ missed.text }}
+      </p>
+    }
+  }
+  @if (editing(); as ref) {
+    @if (ref.kind === kind) {
+      <app-name-uk-form
+        [name]="ref.name"
+        [shownAs]="titleOf(ref)"
+        [nameUk]="editingNameUk()"
+        [busy]="nameUkBusy()"
+        [error]="nameUkError()"
+        (saved)="saveNameUk($event)"
+        (edited)="nameUkError.set('')"
+        (cancelled)="closeEditor()"
+      />
+    }
+  }
+</ng-template>

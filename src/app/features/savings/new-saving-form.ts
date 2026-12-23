@@ -18,21 +18,25 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { asApiProblem, problemMessage } from '../../core/api/api-error';
 import type { Currency } from '../../core/api/api-types';
+import { NamesApi } from '../../core/api/names-api';
+import { defaultCurrency, exponentOf } from '../../core/api/reference-api';
 import { SavingsApi } from '../../core/api/savings-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { focusFirstInvalid } from '../../core/focus';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
+import {
+  MAX_NAME,
+  SAVING_TITLE_MAX,
+  nameWithUkrainian,
+  savingName,
+} from '../../core/category-name/category-text';
 import { I18n } from '../../core/i18n/i18n';
 import { isValidDue, targetError, toGoal } from './goal';
 import { SAVINGS_MESSAGES } from './savings.messages';
 
-const SAVINGS_PREFIX = 'savings:';
-/** A category name holds 60 characters, and the saving's takes the prefix first. */
-const MAX_NAME_LENGTH = 60 - SAVINGS_PREFIX.length;
-const DEFAULT_CURRENCY = 'UAH';
-
 interface NewSavingModel {
   readonly name: string;
+  readonly nameUk: string;
   readonly currency: string;
   readonly target: string;
   readonly dueOn: string;
@@ -56,6 +60,7 @@ export class NewSavingForm {
   readonly reloadRequested = output();
 
   readonly #api = inject(SavingsApi);
+  readonly #names = inject(NamesApi).latest;
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
@@ -65,7 +70,13 @@ export class NewSavingForm {
   readonly #model = linkedSignal<readonly Currency[], NewSavingModel>({
     source: () => this.currencies(),
     computation: (currencies, previous) => {
-      const typed = previous?.value ?? { name: '', currency: '', target: '', dueOn: '' };
+      const typed = previous?.value ?? {
+        name: '',
+        nameUk: '',
+        currency: '',
+        target: '',
+        dueOn: '',
+      };
       return { ...typed, currency: typed.currency || this.#defaultCurrency(currencies) };
     },
   });
@@ -78,10 +89,15 @@ export class NewSavingForm {
     validate(path.name, ({ value }) => {
       const name = value().trim();
       if (!name) return { kind: 'name', message: this.m().enterName };
-      return name.length > MAX_NAME_LENGTH
-        ? { kind: 'name', message: this.m().nameTooLong(MAX_NAME_LENGTH) }
+      return name.length > SAVING_TITLE_MAX
+        ? { kind: 'name', message: this.m().nameTooLong(SAVING_TITLE_MAX) }
         : undefined;
     });
+    validate(path.nameUk, ({ value }) =>
+      value().trim().length > MAX_NAME
+        ? { kind: 'nameUk', message: this.m().nameTooLong(MAX_NAME) }
+        : undefined,
+    );
     validate(path.target, ({ value, valueOf }) => {
       const wanted = value().trim() !== '' || valueOf(path.dueOn) !== '';
       if (!wanted) return undefined;
@@ -94,6 +110,7 @@ export class NewSavingForm {
   });
 
   protected readonly nameMessage = computed(() => this.#touchedError(this.form.name()));
+  protected readonly nameUkMessage = computed(() => this.#touchedError(this.form.nameUk()));
   protected readonly targetMessage = computed(() => this.#touchedError(this.form.target()));
   protected readonly dueMessage = computed(() => this.#touchedError(this.form.dueOn()));
 
@@ -109,13 +126,17 @@ export class NewSavingForm {
     void submit(this.form, {
       action: async () => {
         this.error.set('');
-        const { name, currency, target, dueOn } = this.#model();
-        const wanted = `${SAVINGS_PREFIX}${name.trim()}`.toLowerCase();
+        const { name, nameUk, currency, target, dueOn } = this.#model();
+        if (this.#namesAnotherSaving(name)) {
+          this.error.set(this.m().existsAlready);
+          return undefined;
+        }
+        const wanted = savingName(name.trim()).toLowerCase();
         // Read before the request: after a lost answer the reload lists the saving itself.
         const listed = this.existing()?.some((c) => c.toLowerCase() === wanted) ?? true;
         let made = false;
         try {
-          const saving = await this.#api.create(name);
+          const saving = await this.#api.create(name, nameUk.trim() || undefined);
           const category = saving.category.toLowerCase();
           if (!saving.created && category !== this.#madeCategory) {
             this.error.set(this.m().existsAlready);
@@ -148,16 +169,21 @@ export class NewSavingForm {
     });
   }
 
+  #namesAnotherSaving(typed: string): boolean {
+    const savings = this.#names()?.categories.filter(({ kind }) => kind === 'savings') ?? [];
+    const named = nameWithUkrainian(typed, savings);
+    return named !== undefined && named.toLowerCase() !== this.#madeCategory;
+  }
+
   #touchedError(state: { touched(): boolean; errors(): readonly { message?: string }[] }) {
     return state.touched() ? state.errors()[0]?.message : undefined;
   }
 
   #defaultCurrency(currencies: readonly Currency[]): string {
-    const codes = currencies.map((c) => c.code);
-    return codes.includes(DEFAULT_CURRENCY) ? DEFAULT_CURRENCY : (codes[0] ?? '');
+    return defaultCurrency(currencies.map((c) => c.code));
   }
 
   #exponent(code: string): number {
-    return this.currencies().find((c) => c.code === code)?.exponent ?? 0;
+    return exponentOf(this.currencies(), code) ?? 0;
   }
 }

@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { rollback } from '../db/transaction.ts';
+import { inTransaction } from '../db/transaction.ts';
 import { COLUMNS, type MoneyRecord, type RecordRow, toRecord } from '../records/repository.ts';
 
 export interface MoveSide {
@@ -20,16 +20,14 @@ export interface Move {
 }
 
 export async function createMove(pool: pg.Pool, userId: number, input: NewMove): Promise<Move> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+  return inTransaction(pool, async (client) => {
+    await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     const created = await client.query<{ id: number }>(
       'INSERT INTO moves (user_id) VALUES ($1) RETURNING id',
       [userId],
     );
     const moveId = created.rows[0]?.id;
     if (moveId === undefined) throw new Error('move insert returned no id');
-    await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     const legs = await client.query<RecordRow>(
       `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, storage_id, move_id, counted)
        SELECT $1, $2::date, p.period_start, p.period_end, leg.amount_minor, leg.currency, 'transfer', leg.storage_id, $9, FALSE
@@ -49,14 +47,8 @@ export async function createMove(pool: pg.Pool, userId: number, input: NewMove):
         moveId,
       ],
     );
-    await client.query('COMMIT');
     const [out, into] = [...legs.rows].sort((a, b) => a.amount_minor - b.amount_minor);
     if (!out || !into) throw new Error('move insert returned fewer than two legs');
     return { id: moveId, records: [toRecord(out), toRecord(into)] };
-  } catch (error) {
-    await rollback(client);
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }

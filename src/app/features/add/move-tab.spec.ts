@@ -2,7 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { CURRENCIES, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { knowNames } from '../../../testing/known-names';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddRequest } from '../../core/add-opener';
 import type { MoneyRecord, Storage } from '../../core/api/api-types';
@@ -24,7 +25,12 @@ const VAULT = aStorage({
   balances: [{ currency: 'UAH', amountMinor: 10000 }],
 });
 const balance = (currency: string) => ({ currency, amountMinor: 100_000 });
-const CATEGORIES = ['daily', 'savings:Bank savings', 'savings:Vault', 'pot:Cafe'];
+const CATEGORIES = [
+  aCategory('daily', 'sheet'),
+  aCategory('savings:Bank savings', 'savings'),
+  aCategory('savings:Vault', 'savings'),
+  aCategory('pot:Cafe', 'pot'),
+];
 
 describe('MoveTab', () => {
   let fixture: ComponentFixture<MoveTab>;
@@ -35,13 +41,15 @@ describe('MoveTab', () => {
   async function create(
     request: Partial<AddRequest> = {},
     accounts: Storage[] = [BANK, VAULT],
-    categories: string[] = CATEGORIES,
+    categories = CATEGORIES,
+    startDay = '2026-03-14',
   ) {
     fixture = TestBed.createComponent(MoveTab);
     fixture.componentRef.setInput('request', { tab: 'move', ...request });
     fixture.componentRef.setInput('accounts', accounts);
     fixture.componentRef.setInput('currencies', CURRENCIES);
     fixture.componentRef.setInput('categories', categories);
+    fixture.componentRef.setInput('startDay', startDay);
     saved = [];
     fixture.componentInstance.saved.subscribe((record) => saved.push(record));
     host = fixture.nativeElement;
@@ -101,6 +109,23 @@ describe('MoveTab', () => {
     localStorage.clear();
   });
 
+  it('tells two savings with one Ukrainian name apart', async () => {
+    const categories = [
+      aCategory('savings:ZZ-a', 'savings', null, 'ЗЗ'),
+      aCategory('savings:ZZ-b', 'savings', null, 'ЗЗ'),
+      aCategory('savings:ZZ-c', 'savings', null, 'ЗЗ-інше'),
+    ];
+    await knowNames({ categories });
+    TestBed.inject(I18n).setLang('uk');
+    await create({ saving: 'savings:ZZ-b' }, [BANK, VAULT], categories);
+
+    const options = [...byId<HTMLSelectElement>('move-saving').options];
+    expect(options.map(({ value }) => value)).toEqual(categories.map(({ name }) => name));
+    expect(new Set(options.map(({ text }) => text)).size).toBe(3);
+    expect(options[1]?.text).toContain('ЗЗ (ZZ-b)');
+    expect(options[2]?.text).toBe('ЗЗ-інше');
+  });
+
   it('sends both sides of 100 USD to 4,150 UAH to /api/moves', async () => {
     await create();
     await type('move-from-account', '1');
@@ -123,6 +148,27 @@ describe('MoveTab', () => {
       { status: 201, statusText: 'Created' },
     );
     await vi.waitFor(() => expect(saved).toEqual([first]));
+  });
+
+  it('starts a move on the day the form gives it, not on today', async () => {
+    await create({ period: '2026-01-16' }, undefined, undefined, '2026-01-16');
+    await type('move-from-amount', '1');
+    await submit();
+
+    const post = httpMock.expectOne('/api/moves');
+    expect(post.request.body).toMatchObject({ occurredOn: '2026-01-16' });
+    post.flush(null, { status: 500, statusText: 'Server Error' });
+    await tick();
+  });
+
+  it('keeps a typed date when the day it was given changes', async () => {
+    await create();
+    await type('move-date', '2026-03-01');
+
+    fixture.componentRef.setInput('startDay', '2026-03-15');
+    await tick();
+
+    expect(byId<HTMLInputElement>('move-date').value).toBe('2026-03-01');
   });
 
   it('takes the currency the target account holds and asks what arrives', async () => {
@@ -311,6 +357,21 @@ describe('MoveTab', () => {
     req.flush(aRecord(), { status: 201, statusText: 'Created' });
   });
 
+  it('offers a category as a saving by its kind, not its name', async () => {
+    await create(
+      { saving: 'ZZ-Bank' },
+      [BANK],
+      [
+        aCategory('savings:ZZ-Cafe', 'pot'),
+        aCategory('ZZ-Bank', 'savings'),
+        aCategory('ZZ-Car', 'savings'),
+      ],
+    );
+
+    const options = [...byId('move-saving').querySelectorAll('option')];
+    expect(options.map((option) => option.value)).toEqual(['ZZ-Bank', 'ZZ-Car']);
+  });
+
   it('saves a savings move with no account when none exists yet', async () => {
     await create({ saving: 'savings:Vault' }, []);
     await type('move-amount', '40');
@@ -352,6 +413,29 @@ describe('MoveTab', () => {
     expect(byId<HTMLSelectElement>('move-currency').value).toBe('UAH');
   });
 
+  const chosen = (id: string) => byId<HTMLSelectElement>(id).value;
+
+  it('moves from the account of the request, to another one', async () => {
+    await create({ account: 2 });
+
+    expect(chosen('move-from-account')).toBe('2');
+    expect(chosen('move-to-account')).toBe('1');
+  });
+
+  it('keeps the first account as From for an account that is not open', async () => {
+    await create({ account: 99 });
+
+    expect(chosen('move-from-account')).toBe('1');
+    expect(chosen('move-to-account')).toBe('2');
+  });
+
+  it('leaves From alone when the account belongs to a saving move', async () => {
+    await create({ saving: 'savings:Vault', account: 2 });
+    await pick('Between accounts');
+
+    expect(chosen('move-from-account')).toBe('1');
+  });
+
   it('says to add an account when a move between accounts has none', async () => {
     await create({}, []);
 
@@ -360,7 +444,7 @@ describe('MoveTab', () => {
   });
 
   it('shows a page for the first savings when there are none', async () => {
-    await create({}, [BANK], ['daily']);
+    await create({}, [BANK], [aCategory('daily', 'sheet')]);
     await pick('Put in');
 
     expect(host.textContent).toContain('No savings yet.');

@@ -29,6 +29,7 @@ import {
   faGear,
   faHouse,
   faPlus,
+  faPen,
   faRightFromBracket,
   faRightLeft,
   faArrowLeft,
@@ -53,6 +54,7 @@ import {
   faWallet,
   type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
+import type { BlockKind } from '../api/api-types';
 
 const SHEET_ICONS: Readonly<Record<string, IconDefinition>> = {
   income: faMoneyBillWave,
@@ -96,15 +98,18 @@ export function isCategoryIcon(key: string): key is CategoryIconKey {
   return Object.hasOwn(CATEGORY_ICONS, key);
 }
 
-/** The icon of a category's kind, as the server's blockKind sorts them. */
-export function categoryIcon(name: string | null, picked?: string | null): IconDefinition {
+/** The icon of a category: its own for a sheet block, else the picked one, else the one of its kind. */
+export function categoryIcon(
+  name: string | null,
+  kind: BlockKind | null,
+  picked?: string | null,
+): IconDefinition {
   if (name === null) return faCircleQuestion;
   const sheet = Object.hasOwn(SHEET_ICONS, name) ? SHEET_ICONS[name] : undefined;
   if (sheet) return sheet;
   if (picked && isCategoryIcon(picked)) return CATEGORY_ICONS[picked];
-  if (name === 'pot' || name.startsWith('pot:')) return faPiggyBank;
-  if (name.startsWith('savings:')) return faVault;
-  return faTag;
+  if (kind === 'pot') return faPiggyBank;
+  return kind === 'savings' ? faVault : faTag;
 }
 
 export const darkModeIcon = faMoon;
@@ -114,6 +119,7 @@ export const previousIcon = faChevronLeft;
 export const nextIcon = faChevronRight;
 
 export const plusIcon = faPlus;
+export const editIcon = faPen;
 export const moreIcon = faEllipsisVertical;
 export const overBudgetIcon = faTriangleExclamation;
 export const paidIcon = faCheck;

@@ -14,6 +14,20 @@
         <mat-error [id]="fieldId() + '-error'">{{ text }}</mat-error>
       }
     </mat-form-field>
+    <mat-form-field>
+      <mat-label>{{ m().nameUk }}</mat-label>
+      <input
+        matInput
+        lang="uk"
+        [id]="fieldId() + '-uk'"
+        autocomplete="off"
+        [attr.aria-describedby]="nameUkError() ? fieldId() + '-uk-error' : null"
+        [formField]="form.nameUk"
+      />
+      @if (nameUkError(); as text) {
+        <mat-error [id]="fieldId() + '-uk-error'">{{ text }}</mat-error>
+      }
+    </mat-form-field>
     <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
       {{ m().add }}
     </button>

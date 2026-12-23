@@ -9,10 +9,17 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
+import {
+  CURRENCIES,
+  aCategory,
+  aLabel,
+  aPeriod,
+  aRecord,
+  aStorage,
+} from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
-import type { Storage } from '../../core/api/api-types';
+import type { Names, Storage } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { CATEGORY_ICONS } from '../../core/icon/icons';
 import { RecordsChanged } from '../../core/records-changed';
@@ -55,6 +62,7 @@ describe('TransactionsPage', () => {
   let summary: unknown;
   let storages: Storage[];
   let failing: Set<string>;
+  let names: Names;
 
   const asked = (): string[] => requests.map((request) => request.url);
   const alerts = (): string[] =>
@@ -84,11 +92,7 @@ describe('TransactionsPage', () => {
       case '/api/storages':
         return { items: storages };
       case '/api/names':
-        return {
-          blocks: ['daily', 'ZZ-trip'],
-          labels: ['ZZ-food'],
-          icons: [{ name: 'ZZ-trip', icon: 'plane' }],
-        };
+        return names;
       case '/api/records/summary':
         return summary;
       case '/api/records/labels':
@@ -127,6 +131,10 @@ describe('TransactionsPage', () => {
     vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
     requests = [];
     failing = new Set();
+    names = {
+      categories: [aCategory('daily', 'sheet'), aCategory('ZZ-trip', 'custom', 'plane')],
+      labels: [aLabel('ZZ-food')],
+    };
     summary = SUMMARY;
     storages = [];
     records = { items: [aRecord({ id: 1, category: 'daily' })], nextCursor: 'c1' };
@@ -252,7 +260,47 @@ describe('TransactionsPage', () => {
     await open('/transactions?category=ZZ-trip');
     root().querySelector<HTMLButtonElement>('app-page-header button.add')?.click();
 
-    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', category: 'ZZ-trip' });
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', fromList: 'ZZ-trip' });
+  });
+
+  it.each(['savings:ZZ-Gone', 'pot:ZZ-Gone'])(
+    'leaves it to the Add form what the category %s is',
+    async (category) => {
+      await open(`/transactions?category=${encodeURIComponent(category)}`);
+      headerAdd();
+
+      expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', fromList: category });
+    },
+  );
+
+  const headerAdd = (): void =>
+    root().querySelector<HTMLButtonElement>('app-page-header button.add')?.click();
+
+  it('hands the shown period and the filtered account to the Add form', async () => {
+    await open('/transactions?period=2026-10-16&account=7&category=ZZ-trip');
+    headerAdd();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({
+      tab: 'spend',
+      fromList: 'ZZ-trip',
+      account: 7,
+      period: '2026-10-16',
+    });
+  });
+
+  it('hands no period while a search covers all dates', async () => {
+    await open('/transactions?q=tea&month=2026-10&account=7');
+    headerAdd();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', account: 7 });
+  });
+
+  it('starts the Add of the empty list as the header does', async () => {
+    records = { items: [], nextCursor: null };
+    await open('/transactions?period=2026-10-16');
+    [...root().querySelectorAll<HTMLButtonElement>('app-empty-state button')][0]?.click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2026-10-16' });
   });
 
   it('shows money taken from savings as its own sum, with no minus', async () => {
@@ -550,6 +598,62 @@ describe('TransactionsPage', () => {
     expect(root().querySelector('h1')?.textContent.trim()).toBe('Операції');
     expect(text()).toContain('19 операцій');
     expectNoEnglish(root(), ['ZZ-food', 'ZZ-trip']);
+  });
+
+  it('names the filters and searches by the Ukrainian names in the Ukrainian view', async () => {
+    names = {
+      categories: [
+        aCategory('daily', 'sheet'),
+        aCategory('ZZ-trip', 'custom', null, 'ЗЗ-подорож'),
+        aCategory('pot:ZZ-car', 'pot', null, 'ЗЗ-авто'),
+      ],
+      labels: [aLabel('ZZ-a', 'ЗЗ-їжа'), aLabel('ZZ-b', 'ЗЗ-авто')],
+    };
+    TestBed.inject(I18n).setLang('uk');
+    await open('/transactions?category=ZZ-trip&label=ZZ-a&q=ЗЗ-подо');
+
+    const options = (name: string): string[] =>
+      [...root().querySelectorAll<HTMLOptionElement>(`select[name="${name}"] option`)].map((o) =>
+        o.textContent.trim(),
+      );
+    expect(options('category').slice(2, 4)).toEqual(['ЗЗ-подорож', 'ЗЗ-авто']);
+    expect(options('label').slice(1)).toEqual(['ЗЗ-авто', 'ЗЗ-їжа']);
+    const request = listRequests().at(-1)!;
+    expect(request.params.get('category')).toBe('ZZ-trip');
+    expect(request.params.get('label')).toBe('ZZ-a');
+    expect(request.params.getAll('qc')).toEqual(['ZZ-trip']);
+  });
+
+  it('names the label sums by the Ukrainian names, and filters by the stored one', async () => {
+    names = { categories: [aCategory('daily', 'sheet')], labels: [aLabel('ZZ-food', 'ЗЗ-їжа')] };
+    TestBed.inject(I18n).setLang('uk');
+    await open('/transactions?category=daily&period=2026-11-16');
+
+    const link = root().querySelector<HTMLAnchorElement>('.label-sums a')!;
+    expect(link.textContent.trim()).toBe('ЗЗ-їжа');
+    expect(link.getAttribute('aria-label')).toBe('Показати лише ЗЗ-їжа');
+    link.click();
+    await settle();
+    expect(TestBed.inject(Router).url).toContain('label=ZZ-food');
+  });
+
+  it('tells a label sum apart from another label with the same Ukrainian name', async () => {
+    names = {
+      categories: [aCategory('daily', 'sheet')],
+      labels: [aLabel('ZZ-food', 'ЗЗ'), aLabel('ZZ-trip', 'ЗЗ')],
+    };
+    TestBed.inject(I18n).setLang('uk');
+    await open('/transactions?category=daily&period=2026-11-16');
+
+    expect(root().querySelector('.label-sums a')?.textContent.trim()).toBe('ЗЗ (ZZ-food)');
+  });
+
+  it('finds a translated category by its own title too', async () => {
+    names = { categories: [aCategory('pot:ZZ-car', 'pot', null, 'ЗЗ-авто')], labels: [] };
+    TestBed.inject(I18n).setLang('uk');
+    await open('/transactions?q=zz-ca');
+
+    expect(listRequests().at(-1)!.params.getAll('qc')).toEqual(['pot:ZZ-car']);
   });
 
   describe('a filter from the address whose list did not load', () => {

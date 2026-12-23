@@ -1,3 +1,4 @@
+import argparse
 import datetime
 import hashlib
 import json
@@ -9,10 +10,11 @@ from pathlib import Path
 
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter
 
-from tools.sheets import daily_labels, inventory, layouts, list_flows, periods, split_items, versions
+from tools.sheets import bank_labels, daily_labels, inventory, layouts, list_flows, periods, sources, split_items, versions
 
 ANALYSIS_DIR = inventory.ANALYSIS_DIR
 LABELS_FILE = "block-labels.json"
+RULE_FILES = (daily_labels.RULES_FILE, daily_labels.ANSWERS_FILE, list_flows.RULES_FILE)
 TYPED_NUMBER = re.compile(r"=[-+*/().%\s]*\d[-+*/().%\s\d]*")
 LITERAL_TYPES = {"n", "d", "b", "e"}
 EXCEL_EPOCH = datetime.date(1899, 12, 30)
@@ -327,9 +329,31 @@ def _report(extraction: Extraction) -> None:
     print(f"literal cells classified: {sum(classes.values())} {dict(classes)}")
 
 
-def main() -> int:
+def outdated_workbooks(sheets_root: Path, inventory_dir: Path, grouped: dict[str, str]) -> list[str]:
+    """The workbooks that the inventory or the layout step has not read as they are now."""
+    now = {source.relative: source.sha256 for source in sources.list_sources(sheets_root)}
+    manifest = inventory_dir / "manifest.json"
+    files = json.loads(manifest.read_text(encoding="utf-8"))["files"] if manifest.exists() else []
+    read = {entry["file"]: entry["sha256"] for entry in files}
+    return sorted(name for name in now.keys() | read.keys() if not now.get(name) == read.get(name) == grouped.get(name))
+
+
+def main(arguments: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tools.sheets.extract")
+    parser.add_argument("--without-rules", action="store_true", help="extract also when a rule file is missing")
+    options = parser.parse_args(arguments)
     layout_data = json.loads((ANALYSIS_DIR / layouts.LAYOUTS_FILE).read_text(encoding="utf-8"))
     groups = {file: group["id"] for group in layout_data["groups"] for file in group["files"]}
+    outdated = outdated_workbooks(inventory.SHEETS_ROOT, inventory.INVENTORY_DIR, layout_data.get("workbooks", {}))
+    if outdated:
+        print(f"{len(outdated)} workbook(s) are new or changed since the last inventory - nothing written; "
+              "run -m tools.sheets.inventory, then -m tools.sheets.layouts:", *outdated, sep="\n  ", file=sys.stderr)
+        return 1
+    missing = [name for name in RULE_FILES if not (ANALYSIS_DIR / name).exists()]
+    if missing and not options.without_rules:
+        print(f"{len(missing)} rule file(s) are missing - nothing written; put them back in {ANALYSIS_DIR}, "
+              "or run with --without-rules:", *missing, sep="\n  ", file=sys.stderr)
+        return 1
     labels = json.loads((ANALYSIS_DIR / LABELS_FILE).read_text(encoding="utf-8"))
     extraction = extract(inventory.INVENTORY_DIR, groups, labels)
     split = split_items.split_rows(extraction.records, extraction.unknowns, record_id)
@@ -337,14 +361,17 @@ def main() -> int:
     moved = periods.move_late_records(extraction.records)
     labelled = daily_labels.apply_files(extraction.records, ANALYSIS_DIR)
     flows = list_flows.apply_file(extraction.records, ANALYSIS_DIR)
+    # Last, because the rules above read the labels.
+    from_bank = bank_labels.apply_file(extraction.records, ANALYSIS_DIR)
     write_outputs(extraction, ANALYSIS_DIR)
     _report(extraction)
     print(split_items.summary_line(split.count))
     print(periods.summary_line(moved))
     print(daily_labels.summary_line(labelled))
     print(list_flows.summary_line(flows))
+    print(bank_labels.summary_line(from_bank))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

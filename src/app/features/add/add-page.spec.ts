@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aStorage } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aStorage } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { I18n } from '../../core/i18n/i18n';
 import { AddPage } from './add-page';
@@ -33,7 +33,7 @@ describe('AddPage', () => {
     const bodies: Record<string, object> = {
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [aStorage({ id: 3, name: 'ZZ-card' })] },
-      '/api/names': { blocks: ['daily'], labels: [] },
+      '/api/names': { categories: [aCategory('daily', 'sheet')], labels: [] },
       '/api/budget': {
         month: '2026-11',
         period: { start: '2026-11-16', end: '2026-12-15' },

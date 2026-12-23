@@ -27,7 +27,7 @@ ul {
 
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
   gap: var(--space-3);
 }
 
@@ -50,9 +50,24 @@ ul {
 .pick {
   min-inline-size: 2.75rem;
   min-block-size: 2.75rem;
+  padding-inline: 0;
 }
 
-.icon-status:empty {
+.category-card .edit-uk {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+.edit-uk app-icon {
+  font-size: 1rem;
+}
+
+.name-status,
+.name-missed {
+  margin-block-start: var(--space-3);
+}
+
+.icon-status:empty,
+.name-status:empty {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -97,7 +112,8 @@ ul {
 }
 
 .icon-error,
-.missed-error {
+.missed-error,
+.name-missed {
   color: var(--color-danger-text);
 }
 
@@ -109,4 +125,17 @@ ul {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.chip {
+  padding-inline-end: 0;
+  overflow-wrap: anywhere;
+}
+
+.chip .edit-uk {
+  color: inherit;
+}
+
+app-name-uk-form {
+  margin-block-start: var(--space-4);
 }

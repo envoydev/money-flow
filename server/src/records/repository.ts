@@ -1,9 +1,15 @@
 import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
-import { blockKind, hiddenTagSql } from '../periods/blocks.ts';
+import { type CategoryKind, hiddenTagSql } from '../periods/blocks.ts';
 import { lockCell } from '../workbook/repository.ts';
-import { CATEGORY_NAME, filterSql, type RecordFilter, VISIBLE_TAGS } from './filter.ts';
+import {
+  CATEGORY_KIND,
+  CATEGORY_NAME,
+  filterSql,
+  type RecordFilter,
+  VISIBLE_TAGS,
+} from './filter.ts';
 
 export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
@@ -23,6 +29,7 @@ export interface MoneyRecord {
   readonly fromSheet: boolean;
   readonly unsettledCellId: number | null;
   readonly category: string | null;
+  readonly categoryKind: CategoryKind | null;
   readonly labels: readonly string[];
   readonly counted: boolean;
   readonly createdAt: string;
@@ -79,23 +86,29 @@ export interface RecordRow {
   source_cell_id: number | null;
   unsettled_cell_id: number | null;
   category: string | null;
+  category_kind: CategoryKind | null;
   labels: string[];
   counted: boolean;
   created_at: Date;
 }
 
 /** Money that comes in, goes out, or is put into or taken out of savings has an account; nothing else does. */
-export function canNameStorage(direction: Direction, category: string | null): boolean {
-  return (
-    direction === 'income' ||
-    direction === 'spend' ||
-    (direction === 'transfer' && blockKind(category) === 'savings')
+async function canNameStorage(
+  client: pg.PoolClient,
+  direction: Direction,
+  category: string | null,
+): Promise<boolean> {
+  if (direction !== 'transfer') return direction === 'income' || direction === 'spend';
+  const { rows } = await client.query<{ kind: CategoryKind | null }>(
+    'SELECT category_kind($1) AS kind',
+    [category],
   );
+  return rows[0]?.kind === 'savings';
 }
 
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction, label,
   storage_id, move_id, unsettled_cell_id, source_cell_id, counted, created_at,
-  ${CATEGORY_NAME} AS category,
+  ${CATEGORY_NAME} AS category, ${CATEGORY_KIND} AS category_kind,
   ARRAY(SELECT t.name FROM ${VISIBLE_TAGS} ORDER BY t.name) AS labels`;
 
 export function toRecord(row: RecordRow): MoneyRecord {
@@ -113,6 +126,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     unsettledCellId: row.unsettled_cell_id,
     fromSheet: row.source_cell_id !== null,
     category: row.category,
+    categoryKind: row.category_kind,
     labels: row.labels,
     counted: row.counted,
     createdAt: row.created_at.toISOString(),
@@ -159,6 +173,7 @@ export async function findRecord(
 
 export type CreateResult =
   | { readonly kind: 'created'; readonly record: MoneyRecord }
+  | { readonly kind: 'storage_needs_direction' }
   | { readonly kind: 'no_cell' }
   | { readonly kind: 'cell_settled' };
 
@@ -168,6 +183,12 @@ export async function createRecord(
   input: NewRecord,
 ): Promise<CreateResult> {
   return inTransaction(pool, async (client) => {
+    if (
+      input.storageId !== null &&
+      !(await canNameStorage(client, input.direction, input.category))
+    ) {
+      return { kind: 'storage_needs_direction' };
+    }
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     if (input.unsettledCellId !== null) {
       const cell = await lockCell(client, userId, input.unsettledCellId);
@@ -229,13 +250,17 @@ export type ChangeResult =
   | { readonly kind: 'changed'; readonly record: MoneyRecord }
   | { readonly kind: 'refused'; readonly why: ChangeRefusal };
 
-function refusalOf(row: LockedRow, change: RecordChange): ChangeRefusal | null {
+async function refusalOf(
+  client: pg.PoolClient,
+  row: LockedRow,
+  change: RecordChange,
+): Promise<ChangeRefusal | null> {
   const { correction } = change;
   if (correction && row.source_cell_id !== null) return 'sheet_record';
   if (correction && row.move_id !== null) return 'move_leg';
   if (row.move_id !== null) return null;
   const storageId = correction?.storageId === undefined ? row.storage_id : correction.storageId;
-  return storageId === null || canNameStorage(row.direction, change.category)
+  return storageId === null || (await canNameStorage(client, row.direction, change.category))
     ? null
     : 'storage_needs_direction';
 }
@@ -278,7 +303,7 @@ export async function changeRecord(
     const locked = await lockWithMove(client, userId, id);
     const row = locked.find((leg) => leg.id === id);
     if (!row) return { kind: 'refused', why: 'missing' };
-    const why = refusalOf(row, change);
+    const why = await refusalOf(client, row, change);
     if (why !== null) return { kind: 'refused', why };
     await classify(client, userId, id, change);
     if (change.correction) await correct(client, userId, id, change.correction);
@@ -341,7 +366,8 @@ async function readRecord(client: pg.PoolClient, userId: number, id: number): Pr
 }
 
 export type DeleteResult =
-  { readonly deleted: false } | { readonly deleted: true; readonly moveId: number | null };
+  | { readonly kind: 'deleted'; readonly moveId: number | null }
+  | { readonly kind: 'refused'; readonly why: 'missing' | 'sheet_record' };
 
 export async function deleteRecord(
   pool: pg.Pool,
@@ -351,12 +377,14 @@ export async function deleteRecord(
   return inTransaction(pool, async (client) => {
     const locked = await lockWithMove(client, userId, id);
     const row = locked.find((leg) => leg.id === id);
-    if (!row) return { deleted: false };
+    if (!row) return { kind: 'refused', why: 'missing' };
+    // The next import would load the row again.
+    if (row.source_cell_id !== null) return { kind: 'refused', why: 'sheet_record' };
     if (row.move_id === null) {
       await client.query('DELETE FROM records WHERE id = $1 AND user_id = $2', [id, userId]);
     } else {
       await client.query('DELETE FROM moves WHERE id = $1 AND user_id = $2', [row.move_id, userId]);
     }
-    return { deleted: true, moveId: row.move_id };
+    return { kind: 'deleted', moveId: row.move_id };
   });
 }

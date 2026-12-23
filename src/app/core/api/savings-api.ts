@@ -31,10 +31,12 @@ export class SavingsApi {
   }
 
   /** Answers the saving that exists already when the name is taken (`created: false`). */
-  create(name: string): Promise<{ readonly category: string; readonly created: boolean }> {
-    return sendApi(
-      this.#http.post<{ category: string; created: boolean }>(SAVINGS_URL, { name: name.trim() }),
-    );
+  create(
+    name: string,
+    nameUk?: string,
+  ): Promise<{ readonly category: string; readonly created: boolean }> {
+    const body = { name: name.trim(), ...(nameUk === undefined ? {} : { nameUk }) };
+    return sendApi(this.#http.post<{ category: string; created: boolean }>(SAVINGS_URL, body));
   }
 
   setGoal(category: string, currency: string, goal: SavingsGoal): Promise<SavingsGoal> {

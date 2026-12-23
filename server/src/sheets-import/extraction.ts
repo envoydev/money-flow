@@ -1,14 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isRealDay, MAX_AMOUNT } from '../http/validation.ts';
+import { type Direction, DIRECTIONS } from '../records/repository.ts';
 
 // Errors name a file, an extract id (a hash) and a field - never a cell value or label, which are private.
 export class ExtractionError extends Error {
   override name = 'ExtractionError';
 }
-
-export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
-export type ImportDirection = (typeof DIRECTIONS)[number];
 
 export interface SourceRef {
   readonly file: string;
@@ -24,7 +22,7 @@ export interface ExtractedRecord {
   readonly periodEnd: string;
   readonly amount: string;
   readonly currency: string;
-  readonly direction: ImportDirection;
+  readonly direction: Direction;
   readonly label: string | null;
   readonly category: string;
   readonly tags: readonly string[];

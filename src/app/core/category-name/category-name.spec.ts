@@ -1,10 +1,20 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { aCategory } from '../../../testing/api-fixtures';
+import { knowNames } from '../../../testing/known-names';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { I18n } from '../i18n/i18n';
 import { CategoryName } from './category-name';
 
 describe('CategoryName', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+  });
+
   afterEach(() => {
     localStorage.clear();
   });
@@ -46,5 +56,16 @@ describe('CategoryName', () => {
 
     expect(host.querySelector('.name')?.textContent?.trim()).toBe('ЗЗ-скриня');
     expectNoEnglish(host);
+  });
+
+  it('shows the Ukrainian name in the Ukrainian view only', async () => {
+    await knowNames({ categories: [aCategory('pot:ZZ-Car', 'pot', null, 'ЗЗ-авто')] });
+    const host = await render('pot:ZZ-Car');
+    expect(host.textContent?.trim()).toBe('ZZ-Car');
+
+    TestBed.inject(I18n).setLang('uk');
+    TestBed.tick();
+
+    expect(host.textContent?.trim()).toBe('ЗЗ-авто');
   });
 });

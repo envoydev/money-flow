@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { SHEET_BLOCKS } from '../periods/blocks.ts';
+import { KIND_PREFIXES, SHEET_BLOCKS } from '../periods/blocks.ts';
 
 /** Names are one per user whatever their case; every lookup goes through this fold. */
 export function foldName(name: string): string {
@@ -10,13 +10,11 @@ const SHEET_SPELLING: ReadonlyMap<string, string> = new Map(
   SHEET_BLOCKS.map((name) => [foldName(name), name]),
 );
 
-const TYPE_PREFIXES = ['savings:', 'pot:'] as const;
-
-/** A name that says its kind keeps the spelling that `blockKind` reads; any other name stays as it is. */
+/** A name that says its kind keeps the spelling that `category_kind` reads; any other name stays as it is. */
 function storedCategoryName(name: string): string {
   const folded = foldName(name);
   if (folded === 'pot') return folded;
-  const prefix = TYPE_PREFIXES.find((known) => folded.startsWith(known));
+  const prefix = Object.values(KIND_PREFIXES).find((known) => folded.startsWith(known));
   if (prefix !== undefined) return `${prefix}${name.slice(prefix.length)}`;
   return SHEET_SPELLING.get(folded) ?? name;
 }
@@ -86,11 +84,12 @@ async function addName(
   table: 'categories' | 'tags',
   userId: number,
   name: string,
+  nameUk: string | null,
 ): Promise<AddedName> {
   const inserted = await pool.query<{ id: number; name: string }>(
-    `INSERT INTO ${table} (user_id, name) VALUES ($1, $2)
+    `INSERT INTO ${table} (user_id, name, name_uk) VALUES ($1, $2, $3)
      ON CONFLICT (user_id, lower(name)) DO NOTHING RETURNING id, name`,
-    [userId, name],
+    [userId, name, nameUk],
   );
   const created = inserted.rows[0];
   if (created) return { ...created, created: true };
@@ -103,25 +102,76 @@ async function addName(
   return { ...existing, created: false };
 }
 
-export function addCategory(pool: pg.Pool, userId: number, name: string): Promise<AddedName> {
-  return addName(pool, 'categories', userId, storedCategoryName(name));
-}
-
-/** The stored spelling; undefined when the user has no such category. */
-export async function setCategoryIcon(
+export function addCategory(
   pool: pg.Pool,
   userId: number,
   name: string,
-  icon: string | null,
-): Promise<{ readonly id: number; readonly name: string } | undefined> {
-  const { rows } = await pool.query<{ id: number; name: string }>(
-    `UPDATE categories SET icon = $3, updated_at = now(), version = version + 1
-      WHERE user_id = $1 AND lower(name) = lower($2) RETURNING id, name`,
-    [userId, name, icon],
+  nameUk: string | null = null,
+): Promise<AddedName> {
+  return addName(pool, 'categories', userId, storedCategoryName(name), nameUk);
+}
+
+/** A field that is undefined keeps its stored value; null clears it. */
+export interface CategoryChange {
+  readonly icon?: string | null | undefined;
+  readonly nameUk?: string | null | undefined;
+}
+
+export interface ChangedCategory {
+  readonly id: number;
+  readonly name: string;
+  readonly icon: string | null;
+  readonly nameUk: string | null;
+}
+
+/** Undefined when the user has no such category. */
+export async function changeCategory(
+  pool: pg.Pool,
+  userId: number,
+  name: string,
+  change: CategoryChange,
+): Promise<ChangedCategory | undefined> {
+  // The list of names offers every sheet block, also one that is not stored yet.
+  if (SHEET_SPELLING.has(foldName(name))) await addCategory(pool, userId, name);
+  const { rows } = await pool.query<ChangedCategory>(
+    `UPDATE categories
+        SET icon = CASE WHEN $3 THEN $4 ELSE icon END,
+            name_uk = CASE WHEN $5 THEN $6 ELSE name_uk END,
+            updated_at = now(), version = version + 1
+      WHERE user_id = $1 AND lower(name) = lower($2)
+      RETURNING id, name, icon, name_uk AS "nameUk"`,
+    [
+      userId,
+      name,
+      change.icon !== undefined,
+      change.icon ?? null,
+      change.nameUk !== undefined,
+      change.nameUk ?? null,
+    ],
   );
   return rows[0];
 }
 
-export function addLabel(pool: pg.Pool, userId: number, name: string): Promise<AddedName> {
-  return addName(pool, 'tags', userId, name);
+export function addLabel(
+  pool: pg.Pool,
+  userId: number,
+  name: string,
+  nameUk: string | null = null,
+): Promise<AddedName> {
+  return addName(pool, 'tags', userId, name, nameUk);
+}
+
+/** The stored spelling; undefined when the user has no such label. */
+export async function setLabelNameUk(
+  pool: pg.Pool,
+  userId: number,
+  name: string,
+  nameUk: string | null,
+): Promise<{ readonly id: number; readonly name: string } | undefined> {
+  const { rows } = await pool.query<{ id: number; name: string }>(
+    `UPDATE tags SET name_uk = $3, updated_at = now(), version = version + 1
+      WHERE user_id = $1 AND lower(name) = lower($2) RETURNING id, name`,
+    [userId, name, nameUk],
+  );
+  return rows[0];
 }

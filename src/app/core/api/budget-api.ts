@@ -1,11 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { sendApi } from './api-error';
+import type { CategoryKind } from './api-types';
 
 const BUDGET_URL = '/api/budget';
 
 export interface BudgetLine {
   readonly category: string | null;
+  readonly categoryKind: CategoryKind | null;
   readonly currency: string;
   readonly plannedMinor: number | null;
   readonly spentMinor: number;

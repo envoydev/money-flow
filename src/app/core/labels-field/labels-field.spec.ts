@@ -1,19 +1,25 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { aLabel } from '../../../testing/api-fixtures';
+import { knowNames } from '../../../testing/known-names';
 import { expectNoEnglish } from '../../../testing/no-english';
+import type { Label } from '../api/api-types';
 import { I18n } from '../i18n/i18n';
 import { LabelsField } from './labels-field';
 
 describe('LabelsField', () => {
   let fixture: ComponentFixture<LabelsField>;
   let changes: string[][];
+  let known: Label[];
 
   const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
   const input = (): HTMLInputElement => root().querySelector('input')!;
 
   async function render(labels: string[]): Promise<void> {
     fixture.componentRef.setInput('labels', labels);
-    fixture.componentRef.setInput('suggestions', ['ZZ-food', 'ZZ-rent']);
+    fixture.componentRef.setInput('suggestions', known);
     await fixture.whenStable();
   }
 
@@ -26,6 +32,10 @@ describe('LabelsField', () => {
   }
 
   beforeEach(() => {
+    known = [aLabel('ZZ-food'), aLabel('ZZ-rent')];
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     fixture = TestBed.createComponent(LabelsField);
     changes = [];
     fixture.componentInstance.labels.subscribe((labels) => changes.push([...labels]));
@@ -182,5 +192,52 @@ describe('LabelsField', () => {
 
     expect(root().querySelector('.field-error')?.textContent).toContain('вже');
     localStorage.clear();
+  });
+
+  describe('with Ukrainian names', () => {
+    beforeEach(async () => {
+      known = [aLabel('ZZ-food', 'ЗЗ-їжа'), aLabel('ZZ-rent')];
+      await knowNames({ labels: known });
+      TestBed.inject(I18n).setLang('uk');
+    });
+
+    afterEach(() => localStorage.clear());
+
+    it('shows a chip and a suggestion by the Ukrainian name', async () => {
+      await render(['ZZ-food']);
+
+      expect(root().querySelector('.chip span')?.textContent).toBe('ЗЗ-їжа');
+      expect(root().querySelector('.remove')?.getAttribute('aria-label')).toBe(
+        'Прибрати мітку ЗЗ-їжа',
+      );
+      const options = [...root().querySelectorAll('datalist option')].map((o) =>
+        o.getAttribute('value'),
+      );
+      expect(options.sort()).toEqual(['ZZ-rent', 'ЗЗ-їжа']);
+    });
+
+    it('adds no label for a Ukrainian name that two have', async () => {
+      known = [aLabel('ZZ-food', 'ЗЗ'), aLabel('ZZ-rent', 'ЗЗ')];
+      await knowNames({ labels: known });
+      await render([]);
+
+      await typeAndAdd('ЗЗ');
+
+      expect(changes).toEqual([]);
+      expect(root().querySelector('.field-error')?.textContent).toContain('кілька міток');
+      await typeAndAdd('ЗЗ (ZZ-rent)');
+      expect(changes).toEqual([['ZZ-rent']]);
+    });
+
+    it('adds the stored label for a typed Ukrainian name, once', async () => {
+      await render([]);
+
+      await typeAndAdd('зз-Їжа');
+      expect(changes).toEqual([['ZZ-food']]);
+
+      await typeAndAdd('ЗЗ-їжа');
+      expect(changes).toHaveLength(1);
+      expect(root().querySelector('.field-error')?.textContent).toContain('ЗЗ-їжа');
+    });
   });
 });

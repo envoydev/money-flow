@@ -31,7 +31,7 @@ describe('I18nTitleStrategy', () => {
     await harness.navigateByUrl('/history');
     TestBed.tick();
 
-    expect(document.title).toBe('Transactions - MoneyFlow');
+    expect(document.title).toBe('Transactions - Money Flow');
   });
 
   it('retitles in Ukrainian on a language switch, with no navigation', async () => {
@@ -39,13 +39,13 @@ describe('I18nTitleStrategy', () => {
     TestBed.inject(I18n).setLang('uk');
     TestBed.tick();
 
-    expect(document.title).toBe('Операції - MoneyFlow');
+    expect(document.title).toBe('Операції - Money Flow');
   });
 
   it('names only the app on a route with no title', async () => {
     await harness.navigateByUrl('/untitled');
     TestBed.tick();
 
-    expect(document.title).toBe('MoneyFlow');
+    expect(document.title).toBe('Money Flow');
   });
 });

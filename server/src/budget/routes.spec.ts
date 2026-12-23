@@ -126,7 +126,13 @@ describe('GET /api/budget', () => {
     await spend(alice.id, { amount: -2000, category: 'ZZ-Car' });
 
     expect((await budget('?month=2026-12')).json().lines).toEqual([
-      { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 13000 },
+      {
+        category: 'ZZ-Car',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: 50000,
+        spentMinor: 13000,
+      },
     ]);
   });
 
@@ -136,7 +142,13 @@ describe('GET /api/budget', () => {
     await spend(alice.id, { amount: 3000, category: 'ZZ-Car', counted: false });
 
     expect((await budget('?month=2026-12')).json().lines).toEqual([
-      { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 12000 },
+      {
+        category: 'ZZ-Car',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: 50000,
+        spentMinor: 12000,
+      },
     ]);
   });
 
@@ -146,8 +158,14 @@ describe('GET /api/budget', () => {
     await spend(alice.id, { amount: 100000, category: 'ZZ-Food', direction: 'income' });
 
     expect((await budget('?month=2026-12')).json().lines).toEqual([
-      { category: 'ZZ-Food', currency: 'UAH', plannedMinor: null, spentMinor: 700 },
-      { category: null, currency: 'UAH', plannedMinor: null, spentMinor: 90 },
+      {
+        category: 'ZZ-Food',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: null,
+        spentMinor: 700,
+      },
+      { category: null, categoryKind: null, currency: 'UAH', plannedMinor: null, spentMinor: 90 },
     ]);
   });
 
@@ -156,8 +174,20 @@ describe('GET /api/budget', () => {
     await spend(alice.id, { amount: 500, category: 'ZZ-Car', currency: 'USD' });
 
     expect((await budget('?month=2026-12')).json().lines).toEqual([
-      { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 0 },
-      { category: 'ZZ-Car', currency: 'USD', plannedMinor: null, spentMinor: 500 },
+      {
+        category: 'ZZ-Car',
+        categoryKind: 'custom',
+        currency: 'UAH',
+        plannedMinor: 50000,
+        spentMinor: 0,
+      },
+      {
+        category: 'ZZ-Car',
+        categoryKind: 'custom',
+        currency: 'USD',
+        plannedMinor: null,
+        spentMinor: 500,
+      },
     ]);
   });
 
@@ -185,7 +215,28 @@ describe('GET /api/budget', () => {
     expect((await budget('?month=2026-11')).json()).toEqual({
       month: '2026-11',
       period: sheet,
-      lines: [{ category: 'ZZ-Car', currency: 'UAH', plannedMinor: null, spentMinor: 400 }],
+      lines: [
+        {
+          category: 'ZZ-Car',
+          categoryKind: 'custom',
+          currency: 'UAH',
+          plannedMinor: null,
+          spentMinor: 400,
+        },
+      ],
+    });
+  });
+
+  it('starts the month after a sheet period that ends inside it, as the records do', async () => {
+    const sheet = { start: '2026-10-10', end: '2026-11-19' };
+    const next = { start: '2026-11-20', end: '2026-12-15' };
+    await spend(alice.id, { amount: 1, period: sheet, imported: true });
+    await spend(alice.id, { amount: 700, category: 'ZZ-Car', period: next });
+
+    expect((await budget('?day=2026-11-25')).json().period).toEqual(next);
+    expect((await budget('?month=2026-11')).json()).toMatchObject({
+      period: next,
+      lines: [{ category: 'ZZ-Car', spentMinor: 700 }],
     });
   });
 
@@ -226,6 +277,7 @@ describe('PUT /api/budget/plans', () => {
     expect(created.statusCode).toBe(200);
     expect(created.json()).toEqual({
       category: 'ZZ-Car',
+      categoryKind: 'custom',
       currency: 'UAH',
       plannedMinor: 50000,
       spentMinor: 0,
@@ -236,12 +288,25 @@ describe('PUT /api/budget/plans', () => {
     expect(plans.rowCount).toBe(0);
   });
 
+  it('sends the kind of the category, stored or not', async () => {
+    const list = { ...CAR_PLAN, category: 'pot:ZZ-cafe' };
+
+    const set = await setPlan(list);
+    const removed = await setPlan({ ...list, amountMinor: 0 });
+    const missing = await setPlan({ ...list, category: 'savings:ZZ-new', amountMinor: 0 });
+
+    expect(set.json()).toMatchObject({ category: 'pot:ZZ-cafe', categoryKind: 'pot' });
+    expect(removed.json()).toMatchObject({ category: 'pot:ZZ-cafe', categoryKind: 'pot' });
+    expect(missing.json()).toMatchObject({ category: 'savings:ZZ-new', categoryKind: 'savings' });
+  });
+
   it('makes no category when it removes a plan that is not there', async () => {
     const res = await setPlan({ ...CAR_PLAN, category: 'ZZ-Typo', amountMinor: 0 });
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       category: 'ZZ-Typo',
+      categoryKind: 'custom',
       currency: 'UAH',
       plannedMinor: null,
       spentMinor: 0,

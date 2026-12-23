@@ -108,6 +108,44 @@ describe('fingerprint', () => {
     expect(differingParts(before, await fingerprint(pool)).toSorted()).toEqual(parts.toSorted());
   });
 
+  it.each([
+    [
+      'paid day',
+      `UPDATE records SET paid_on = '2026-11-25' WHERE id = 1`,
+      ['records', 'records by sheet cell'],
+    ],
+    [
+      'bank id',
+      `UPDATE records SET bank_ref = 'zz-1' WHERE id = 1`,
+      ['records', 'records by sheet cell'],
+    ],
+    [
+      'savings goal',
+      `INSERT INTO savings_goals (user_id, category_id, currency, target_minor) VALUES (1, 1, 'UAH', 900)`,
+      ['rows savings_goals', 'savings goals'],
+    ],
+    [
+      'category icon',
+      `UPDATE categories SET icon = 'cart' WHERE id = 1`,
+      ['names of categories and labels'],
+    ],
+    [
+      'Ukrainian category name',
+      `UPDATE categories SET name_uk = 'ЗЗ-Їжа' WHERE id = 1`,
+      ['Ukrainian names'],
+    ],
+    [
+      'Ukrainian label name',
+      `UPDATE tags SET name_uk = 'ЗЗ-пальне' WHERE id = 1`,
+      ['Ukrainian names'],
+    ],
+  ])('names the parts that a changed %s changes', async (_what, change, parts) => {
+    await migrate(pool);
+    const before = await fingerprint(pool);
+    await pool.query(change);
+    expect(differingParts(before, await fingerprint(pool)).sort()).toEqual([...parts].sort());
+  });
+
   it('counts a part that is missing on either side as a difference', () => {
     expect(differingParts({ a: '1', b: '2' }, { a: '1' })).toEqual(['b']);
     expect(differingParts({ a: '1' }, { a: '1', c: '3' })).toEqual(['c']);

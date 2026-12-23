@@ -43,17 +43,6 @@ class LayoutTests(unittest.TestCase):
         all_files = [file for version in result.versions for file in version.files]
         self.assertEqual(sorted(all_files), sorted(names))
 
-    def test_check_doc_reports_a_file_the_doc_never_names(self):
-        fixtures.build_month_workbook(self.sheets / "2020" / "01.xlsx", EIGHT_AMOUNTS)
-        fixtures.build_month_workbook(self.sheets / "2020" / "02.xlsx", EIGHT_AMOUNTS)
-        result = self.build()
-        doc = self.root / "formats.md"
-        doc.write_text(f"## {result.groups[0].id}\n\n- 2020/01.xlsx\n", encoding="utf-8")
-
-        report = layouts.check_doc(self.out, doc)
-
-        self.assertEqual(report.missing_files, ["2020/02.xlsx"])
-
     def test_masks_formula_numbers_and_moves_row_labels_to_the_candidates_file(self):
         fixtures.build_month_workbook(self.sheets / "2020" / "01.xlsx", EIGHT_AMOUNTS)
 

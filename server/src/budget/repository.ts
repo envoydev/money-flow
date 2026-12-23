@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { AppError } from '../http/errors.ts';
 import { ensureCategories, findCategory, foldName } from '../names/names.ts';
-import { compareBlocks } from '../periods/blocks.ts';
+import { type CategoryKind, compareBlocks } from '../periods/blocks.ts';
 
 type Db = pg.Pool | pg.PoolClient;
 
@@ -13,6 +13,7 @@ export interface PeriodRange {
 
 export interface BudgetLine {
   readonly category: string | null;
+  readonly categoryKind: CategoryKind | null;
   readonly currency: string;
   readonly plannedMinor: number | null;
   readonly spentMinor: number;
@@ -42,8 +43,8 @@ function firstDay(month: string): string {
 }
 
 /**
- * The period that starts in a month: an imported one when the sheets have it, else the one
- * the user's start day gives. Not period_for, which can answer a sheet period begun the month before.
+ * The period that starts in a month: an imported one when the sheets have it, else the one that
+ * period_for gives the start day, or the day after a sheet period that still covers the start day.
  */
 async function monthPeriod(db: Db, userId: number, month: string): Promise<PeriodRange> {
   const { rows } = await db.query<PeriodRange>(
@@ -65,10 +66,17 @@ async function monthPeriod(db: Db, userId: number, month: string): Promise<Perio
                         u.period_start_day) AS s
          FROM users AS u
         WHERE u.id = $1
+     ),
+     free AS (
+       SELECT coalesce((SELECT max(r.period_end) + 1 FROM records AS r
+                         WHERE r.user_id = $1 AND r.source_cell_id IS NOT NULL
+                           AND r.period_start < c.s AND r.period_end >= c.s), c.s) AS day
+         FROM computed AS c
      )
      SELECT s AS start, e AS end FROM sheet
      UNION ALL
-     SELECT s, ((s + INTERVAL '1 month')::DATE - 1) FROM computed WHERE NOT EXISTS (SELECT 1 FROM sheet)`,
+     SELECT p.period_start, p.period_end FROM free, period_for($1, free.day) AS p
+      WHERE NOT EXISTS (SELECT 1 FROM sheet)`,
     [userId, firstDay(month)],
   );
   const period = rows[0];
@@ -88,6 +96,7 @@ async function dayPeriod(db: Db, userId: number, day: string): Promise<PeriodRan
 
 interface LineRow {
   category: string | null;
+  kind: CategoryKind | null;
   currency: string;
   planned: number | null;
   spent: number;
@@ -113,7 +122,7 @@ async function budgetLines(
          FROM category_plans AS p
         WHERE p.user_id = $1 AND p.period_month = $3::date
      )
-     SELECT c.name AS category, coalesce(p.currency, s.currency) AS currency,
+     SELECT c.name AS category, c.kind, coalesce(p.currency, s.currency) AS currency,
             p.amount_minor AS planned, coalesce(s.spent, 0)::BIGINT AS spent
        FROM plans AS p
        FULL JOIN spent AS s ON s.category_id = p.category_id AND s.currency = p.currency
@@ -124,13 +133,20 @@ async function budgetLines(
     [userId, period.start, firstDay(month), only?.categoryId ?? null, only?.currency ?? null],
   );
   return rows
+    .toSorted(
+      (a, b) =>
+        compareBlocks(
+          { name: a.category, kind: a.kind ?? 'none' },
+          { name: b.category, kind: b.kind ?? 'none' },
+        ) || a.currency.localeCompare(b.currency),
+    )
     .map((row) => ({
       category: row.category,
+      categoryKind: row.kind,
       currency: row.currency,
       plannedMinor: row.planned,
       spentMinor: row.spent,
-    }))
-    .sort((a, b) => compareBlocks(a.category, b.category) || a.currency.localeCompare(b.currency));
+    }));
 }
 
 export async function budgetForMonth(
@@ -148,8 +164,22 @@ export async function budgetForDay(pool: pg.Pool, userId: number, day: string): 
   return { month, period, lines: await budgetLines(pool, userId, month, period) };
 }
 
-function emptyLine(category: string, currency: string): BudgetLine {
-  return { category, currency, plannedMinor: null, spentMinor: 0 };
+/** A line with no plan and no spend, also for a category that is not stored. */
+async function emptyLine(
+  client: pg.PoolClient,
+  category: string,
+  currency: string,
+): Promise<BudgetLine> {
+  const { rows } = await client.query<{ kind: CategoryKind }>('SELECT category_kind($1) AS kind', [
+    category,
+  ]);
+  return {
+    category,
+    categoryKind: rows[0]?.kind ?? null,
+    currency,
+    plannedMinor: null,
+    spentMinor: 0,
+  };
 }
 
 /** An amount of 0 removes the plan; any other amount sets it. */
@@ -167,7 +197,7 @@ export function setPlan(pool: pg.Pool, userId: number, change: PlanChange): Prom
       : (await ensureCategories(client, userId, [change.category])).get(foldName(change.category));
     if (categoryId === undefined) {
       if (!removes) throw new Error('a category just ensured is missing');
-      return { line: emptyLine(change.category, change.currency), planId: null };
+      return { line: await emptyLine(client, change.category, change.currency), planId: null };
     }
     const written = removes
       ? await client.query<{ id: number }>(
@@ -194,7 +224,8 @@ export function setPlan(pool: pg.Pool, userId: number, change: PlanChange): Prom
       [userId, categoryId],
     );
     return {
-      line: line ?? emptyLine(name.rows[0]?.name ?? change.category, change.currency),
+      line:
+        line ?? (await emptyLine(client, name.rows[0]?.name ?? change.category, change.currency)),
       planId: written.rows[0]?.id ?? null,
     };
   });

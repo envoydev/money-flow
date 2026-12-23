@@ -3,14 +3,14 @@
 #   docker compose -f compose.db.yaml exec postgres bash /docker-entrypoint-initdb.d/10-money-flow.sh
 set -Eeuo pipefail
 
-secret_file=/run/secrets/database_env
+secret_file=/run/secrets/app_db_password
 
 if [ ! -r "$secret_file" ]; then
   echo "money-flow init: cannot read secret file $secret_file" >&2
   exit 1
 fi
-if ! sed -n 's/^APP_DB_PASSWORD=//p' "$secret_file" | grep -q .; then
-  echo "money-flow init: no APP_DB_PASSWORD value in $secret_file" >&2
+if ! grep -q . "$secret_file"; then
+  echo "money-flow init: $secret_file is empty" >&2
   exit 1
 fi
 
@@ -19,7 +19,7 @@ fi
 # The server logs the text of a failing statement, so the session raises that level first.
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname postgres <<'SQL'
 SET log_min_error_statement = panic;
-\set app_password `sed -n 's/^APP_DB_PASSWORD=//p' /run/secrets/database_env`
+\set app_password `cat /run/secrets/app_db_password`
 SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'money_flow') AS role_exists \gset
 \if :role_exists
   SELECT format('ALTER ROLE money_flow LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', :'app_password') \gexec

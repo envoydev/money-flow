@@ -45,6 +45,7 @@ function importedFrom(extraction: Extraction): Imported {
       direction: r.direction,
       label: r.label,
       category: r.category,
+      categoryKind: r.category === null ? null : 'custom',
       tags: [...new Set(r.tags)],
       counted: !r.tags.includes('not_counted'),
     })),
@@ -261,6 +262,67 @@ describe('a bill you marked as paid', () => {
     expect(compareImport(extraction, paid, EXPONENTS).differences.map((d) => d.field)).toEqual([
       'direction',
     ]);
+  });
+});
+
+describe('the kind of the category', () => {
+  const marked = (category: string, tags: string[]) =>
+    extractionOf({ ...anExtraction(), records: [aRecord({ category, tags })], unknowns: [] });
+
+  it.each([
+    ['savings:ZZ-bank', 'savings', 'pot'],
+    ['pot:ZZ-cafe', 'pot', 'custom'],
+  ] as const)(
+    'fails when a record in %s, which the sheet marks as %s, is in a category of the kind %s',
+    async (category, mark, categoryKind) => {
+      const extraction = await marked(category, [mark, 'ZZ-label']);
+      const imported = importedFrom(extraction);
+
+      const report = compareImport(
+        extraction,
+        withRecord(imported, 0, { categoryKind }),
+        EXPONENTS,
+      );
+
+      expect(report.passed).toBe(false);
+      expect(report.differences).toEqual([
+        { kind: 'record', extractId: 'aaaaaaaaaaaaaaa1', field: 'category kind' },
+      ]);
+      const right = compareImport(
+        extraction,
+        withRecord(imported, 0, { categoryKind: mark }),
+        EXPONENTS,
+      );
+      expect(right.differences).toEqual([]);
+    },
+  );
+
+  it('accepts the category the user chose', async () => {
+    const extraction = await marked('savings:ZZ-bank', ['savings']);
+
+    const report = compareImport(
+      extraction,
+      withRecord(importedFrom(extraction), 0, {
+        category: 'ZZ-mine',
+        categoryKind: 'custom',
+        classifiedByYou: true,
+      }),
+      EXPONENTS,
+    );
+
+    expect(report.differences).toEqual([]);
+  });
+
+  it.each(['Savings', 'savings'])('accepts a daily record with the label %s', async (label) => {
+    const extraction = await marked('daily', [label]);
+
+    const report = compareImport(
+      extraction,
+      withRecord(importedFrom(extraction), 0, { categoryKind: 'sheet' }),
+      EXPONENTS,
+    );
+
+    expect(report.differences).toEqual([]);
   });
 });
 

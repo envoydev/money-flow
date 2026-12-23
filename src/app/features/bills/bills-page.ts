@@ -16,6 +16,7 @@ import type { IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { AddOpener } from '../../core/add-opener';
 import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
 import { BillsApi, type Bill, type BillStatus } from '../../core/api/bills-api';
+import { NamesApi } from '../../core/api/names-api';
 import { ReferenceApi, exponentsOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { formatDay, localToday } from '../../core/dates';
@@ -24,12 +25,14 @@ import { EmptyState } from '../../core/empty-state/empty-state';
 import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { lastValue } from '../../core/last-value';
+import { LocalDay } from '../../core/local-day';
 import { overdueIcon, paidIcon, setAsideIcon, toPayIcon } from '../../core/icon/icons';
 import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { blockTitle } from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { resetOnPeriod } from '../../core/period/reset-on-period';
 import { RecordsChanged, injectReloadOnChange } from '../../core/records-changed';
@@ -70,19 +73,30 @@ export class BillsPage {
   readonly #billsApi = inject(BillsApi);
   readonly #changed = inject(RecordsChanged);
   readonly #referenceApi = inject(ReferenceApi);
+  readonly #namesApi = inject(NamesApi);
   readonly #addOpener = inject(AddOpener);
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
+  readonly #nameTexts = inject(ShownNames).texts;
   readonly #selection = injectPeriodSelection();
 
+  readonly #today = inject(LocalDay).day;
   readonly #bills = resource({
-    params: () => this.#selection.start(),
-    loader: ({ params }) => this.#billsApi.listBills(params, localToday()),
+    params: () => {
+      const period = this.#selection.start();
+      return period === undefined ? undefined : { period, today: this.#today() };
+    },
+    loader: ({ params }) => this.#billsApi.listBills(params.period, params.today),
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
   readonly #storages = resource({ loader: () => this.#referenceApi.storages() });
+  // Only the Ukrainian view needs them; with none, the stored names show.
+  readonly #names = resource({
+    params: () => (this.#i18n.lang() === 'uk' ? true : undefined),
+    loader: () => this.#namesApi.names(),
+  });
 
   protected readonly m = this.#i18n.text(BILLS_MESSAGES);
   protected readonly selectedTab = signal<TabKey>('all');
@@ -153,7 +167,7 @@ export class BillsPage {
       .filter((bill) => tab === 'all' || bill.status === tab)
       .map((bill) => ({
         bill,
-        name: bill.label ?? blockTitle(bill.category, this.#core()),
+        name: bill.label ?? blockTitle(bill.category, this.#nameTexts()),
         when: bill.occurredOn === null ? m.noDay : formatDay(bill.occurredOn, this.#core()),
         amount: this.#money(Math.abs(bill.amountMinor), bill.currency),
         statusText: statusText[bill.status],
@@ -192,7 +206,7 @@ export class BillsPage {
   }
 
   protected openAdd(): void {
-    const period = this.#selection.start();
+    const period = this.#selection.elsewhere();
     this.#addOpener.open({
       tab: 'spend',
       category: BILL_CATEGORY,
@@ -280,7 +294,7 @@ export class BillsPage {
       this.paying.set(null);
       this.notice.set({
         id: bill.id,
-        name: bill.label ?? blockTitle(bill.category, this.#core()),
+        name: bill.label ?? blockTitle(bill.category, this.#nameTexts()),
       });
       this.#focusRow(bill.id, '.undo');
     } catch (error) {

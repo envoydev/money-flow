@@ -6,10 +6,28 @@ const BUDGET: Budget = {
   month: '2026-11',
   period: { start: '2026-11-16', end: '2026-12-15' },
   lines: [
-    { category: 'ZZ-Car', currency: 'UAH', plannedMinor: 50000, spentMinor: 15000 },
-    { category: 'ZZ-Car', currency: 'USD', plannedMinor: 1000, spentMinor: 1200 },
-    { category: 'ZZ-Gift', currency: 'UAH', plannedMinor: null, spentMinor: 3000 },
-    { category: null, currency: 'UAH', plannedMinor: null, spentMinor: 100 },
+    {
+      category: 'ZZ-Car',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: 50000,
+      spentMinor: 15000,
+    },
+    {
+      category: 'ZZ-Car',
+      categoryKind: 'custom',
+      currency: 'USD',
+      plannedMinor: 1000,
+      spentMinor: 1200,
+    },
+    {
+      category: 'ZZ-Gift',
+      categoryKind: 'custom',
+      currency: 'UAH',
+      plannedMinor: null,
+      spentMinor: 3000,
+    },
+    { category: null, categoryKind: null, currency: 'UAH', plannedMinor: null, spentMinor: 100 },
   ],
 };
 

@@ -304,39 +304,34 @@ describe('GET /api/periods/:start/balances', () => {
 });
 
 describe('GET /api/names', () => {
-  it('lists the sheet blocks, then the user blocks, and labels that are not block names', async () => {
+  it('sends each category with its kind, icon and Ukrainian name, and labels that are not category names', async () => {
     await fixture();
+    await pool.query(`UPDATE categories SET icon = 'mug-hot' WHERE name IN ('ZZ-custom', 'daily')`);
+    await pool.query(
+      `UPDATE categories SET name_uk = 'ЗЗ-Своя' WHERE name IN ('ZZ-custom', 'daily')`,
+    );
+    await pool.query(`UPDATE tags SET name_uk = 'ЗЗ-Їжа' WHERE name = 'ZZ-food'`);
 
     const res = await get('/api/names');
 
     expect(res.json()).toEqual({
-      blocks: [
-        'income',
-        'carry_over',
-        'mandatory',
-        'planned',
-        'subscriptions',
-        'daily',
-        'personal',
-        'apartment',
-        'cash_ledger',
-        'pot',
-        'pot:ZZ-a',
-        'savings:ZZ-USD',
-        'ZZ-custom',
+      categories: [
+        { name: 'income', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'carry_over', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'mandatory', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'planned', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'subscriptions', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'daily', kind: 'sheet', icon: 'mug-hot', nameUk: 'ЗЗ-Своя' },
+        { name: 'personal', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'apartment', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'cash_ledger', kind: 'sheet', icon: null, nameUk: null },
+        { name: 'pot', kind: 'pot', icon: null, nameUk: null },
+        { name: 'pot:ZZ-a', kind: 'pot', icon: null, nameUk: null },
+        { name: 'savings:ZZ-USD', kind: 'savings', icon: null, nameUk: null },
+        { name: 'ZZ-custom', kind: 'custom', icon: 'mug-hot', nameUk: 'ЗЗ-Своя' },
       ],
-      labels: ['ZZ-food'],
-      icons: [],
+      labels: [{ name: 'ZZ-food', nameUk: 'ЗЗ-Їжа' }],
     });
-  });
-
-  it('answers the icon a user picked beside the names', async () => {
-    await fixture();
-    await pool.query(`UPDATE categories SET icon = 'mug-hot' WHERE name = 'ZZ-custom'`);
-
-    expect((await get('/api/names')).json().icons).toEqual([
-      { name: 'ZZ-custom', icon: 'mug-hot' },
-    ]);
   });
 });
 
@@ -353,7 +348,7 @@ describe('GET /api/names labels', () => {
       tags: ['ZZ-Car'],
     });
 
-    expect((await get('/api/names')).json().labels).toEqual(['ZZ-Car']);
+    expect((await get('/api/names')).json().labels).toEqual([{ name: 'ZZ-Car', nameUk: null }]);
   });
 
   it('lists a label named like a category when a record outside it carries it', async () => {
@@ -374,7 +369,7 @@ describe('GET /api/names labels', () => {
       tags: ['ZZ-Car'],
     });
 
-    expect((await get('/api/names')).json().labels).toEqual(['ZZ-Car']);
+    expect((await get('/api/names')).json().labels).toEqual([{ name: 'ZZ-Car', nameUk: null }]);
   });
 
   it('lists a topic label on a daily record and hides the own-category and flag tags', async () => {
@@ -387,14 +382,18 @@ describe('GET /api/names labels', () => {
       tags: ['daily', 'subscriptions', 'pot'],
     });
 
-    expect((await get('/api/names')).json().labels).toEqual(['subscriptions']);
+    expect((await get('/api/names')).json().labels).toEqual([
+      { name: 'subscriptions', nameUk: null },
+    ]);
   });
 
   it('lists one sheet block for a category kept in its sheet spelling', async () => {
     await record(alice.id, { day, ...NOVEMBER, amount: 1, direction: 'spend', block: 'Daily' });
 
-    const blocks: string[] = (await get('/api/names')).json().blocks;
-    expect(blocks.filter((name) => name.toLowerCase() === 'daily')).toEqual(['daily']);
+    const { categories } = (await get('/api/names')).json<{ categories: { name: string }[] }>();
+    expect(categories.filter(({ name }) => name.toLowerCase() === 'daily')).toEqual([
+      { name: 'daily', kind: 'sheet', icon: null, nameUk: null },
+    ]);
   });
 });
 

@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aPeriod } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../add-opener';
@@ -204,8 +204,60 @@ describe('PageHeader', () => {
     expect(add?.tagName).toBe('BUTTON');
     add?.click();
 
-    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend' });
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2026-11-16' });
     expect(TestBed.inject(Router).url).toBe('/?period=2026-11-16');
+  });
+
+  it('hands the shown period to the Add form when it is not the current one', async () => {
+    await open('/?period=2026-11-16');
+
+    control('Add')?.click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2026-11-16' });
+  });
+
+  it('hands over no period on the current one', async () => {
+    await open('/?period=2026-12-16');
+
+    control('Add')?.click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend' });
+  });
+
+  it('reads the periods of the new day when the tab is shown again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 15, 23, 0));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    await open('/');
+
+    vi.setSystemTime(new Date(2026, 11, 16, 8, 0));
+    document.dispatchEvent(new Event('visibilitychange'));
+    TestBed.tick();
+
+    const again = http.expectOne((req) => req.url === '/api/periods');
+    expect(again.request.params.get('today')).toBe('2026-12-16');
+    again.flush(LIST);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('asks for the periods of the new day after a record is saved', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 15, 23, 0));
+    await open('/');
+
+    vi.setSystemTime(new Date(2026, 11, 16, 8, 0));
+    TestBed.inject(RecordsChanged).notify();
+    TestBed.tick();
+
+    const again = http.expectOne((req) => req.url === '/api/periods');
+    expect(again.request.params.get('today')).toBe('2026-12-16');
+    again.flush(LIST);
+    // The queued reload of a record change asks once more, after that answer arrives.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    for (const extra of http.match((req) => req.url === '/api/periods')) extra.flush(LIST);
+    vi.useRealTimers();
   });
 
   it('asks for no periods and shows no switcher when the page has no period', async () => {
@@ -302,6 +354,24 @@ describe('PageHeader', () => {
     await harness.fixture.whenStable();
     harness.detectChanges();
   }
+
+  it('names the period of the address while the periods are loading', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/?period=2026-11-16');
+
+    control('Add')?.click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2026-11-16' });
+    http.expectOne((req) => req.url === '/api/periods').flush(LIST);
+  });
+
+  it('names the period of the address after the periods failed', async () => {
+    await openWithFailedPeriods('/?period=2026-11-16');
+
+    control('Add')?.click();
+
+    expect(TestBed.inject(AddOpener).request()).toEqual({ tab: 'spend', period: '2026-11-16' });
+  });
 
   it('says that the periods did not load in place of the switcher, and asks again', async () => {
     await openWithFailedPeriods('/?period=2026-11-16');

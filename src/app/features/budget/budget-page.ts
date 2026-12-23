@@ -31,6 +31,7 @@ import { formatMoney } from '../../core/money';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { PageHeader } from '../../core/page-header/page-header';
 import { blockTitle, withoutSavings } from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { resetOnPeriod } from '../../core/period/reset-on-period';
 import { lastValue } from '../../core/last-value';
@@ -87,6 +88,7 @@ export class BudgetPage {
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
   readonly #names = resource({ loader: () => this.#namesApi.names() });
+  readonly #nameTexts = inject(ShownNames).texts;
 
   protected readonly reloadBudget = injectQueuedReload(this.#budget);
   /** A saved plan can bring a new category with it. */
@@ -125,7 +127,7 @@ export class BudgetPage {
     exponentsOf(this.#currencies.hasValue() ? this.#currencies.value().items : []),
   );
   protected readonly categoryOptions = computed(() =>
-    withoutSavings(this.#lastNames()?.blocks ?? []),
+    withoutSavings(this.#lastNames()?.categories ?? []),
   );
 
   readonly #icons = computed(() => pickedIcons(this.#lastNames()));
@@ -134,8 +136,8 @@ export class BudgetPage {
     (this.#shown()?.lines ?? []).map((line) => ({
       key: `${line.category ?? ''} ${line.currency}`,
       line,
-      title: blockTitle(line.category, this.#core()),
-      icon: categoryIcon(line.category, this.#icons().get(line.category ?? '')),
+      title: blockTitle(line.category, this.#nameTexts()),
+      icon: categoryIcon(line.category, line.categoryKind, this.#icons().get(line.category ?? '')),
       exponent: this.exponents().get(line.currency) ?? 0,
     })),
   );

@@ -219,7 +219,7 @@ export class App {
   }
 
   protected openAdd(): void {
-    this.#opener.open();
+    this.#opener.openFromPage();
   }
 
   async #showAddDialog(request: AddRequest): Promise<void> {

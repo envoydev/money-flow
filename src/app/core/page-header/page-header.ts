@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   computed,
@@ -11,7 +12,7 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
-import { AddOpener, type AddRequest } from '../add-opener';
+import { AddOpener, type AddRequest, type PageAddRequest } from '../add-opener';
 import { CORE_MESSAGES } from '../core.messages';
 import { focusAfterRenderIfLost } from '../focus';
 import { I18n } from '../i18n/i18n';
@@ -41,7 +42,7 @@ export class PageHeader {
   /** A page of no period (Settings) turns the switcher off. */
   readonly withPeriod = input(true);
   /** What the Add form starts with on this page. */
-  readonly addRequest = input<Partial<AddRequest>>({});
+  readonly addRequest = input<PageAddRequest>({});
   /** The parent page of an inner page; a menu page names none. */
   readonly back = input<BackLinkTarget>();
 
@@ -60,6 +61,14 @@ export class PageHeader {
     { readonly way: 'previous' | 'next'; readonly from: string | undefined } | undefined
   >(undefined);
 
+  /** The page's request with the shown period; the current one is left out, as today is in it. */
+  readonly #request = computed<Partial<AddRequest>>(() => {
+    const own = this.addRequest();
+    const { period: named, ...rest } = own;
+    const period = 'period' in own ? named : this.#selection.elsewhere();
+    return period === undefined ? rest : { ...rest, period };
+  });
+
   protected readonly range = computed(() => {
     const found = this.#selection.periods().find((p) => p.start === this.#selection.start());
     return found ? periodRange(found.start, found.end, this.#core()) : '';
@@ -73,6 +82,7 @@ export class PageHeader {
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const injector = inject(Injector);
+    inject(DestroyRef).onDestroy(this.#opener.offer(this.#request));
     effect(() => {
       const pressed = this.#pressed();
       if (pressed === undefined || pressed.from === this.#selection.start()) return;
@@ -91,7 +101,7 @@ export class PageHeader {
   }
 
   protected openAdd(): void {
-    this.#opener.open(this.addRequest());
+    this.#opener.open(this.#request());
   }
 
   /** Periods come newest first. */

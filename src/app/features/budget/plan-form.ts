@@ -15,14 +15,22 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/api-error';
+import type { Category } from '../../core/api/api-types';
 import { BudgetApi } from '../../core/api/budget-api';
 import { NO_BLOCK } from '../../core/api/records-query';
+import { defaultCurrency } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { type AlertSource, alertAfterChange } from '../../core/form-alert';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { I18n } from '../../core/i18n/i18n';
 import { amountErrorText, parseAmount } from '../../core/money';
-import { categoryFromText, categoryText } from '../../core/category-name/category-text';
+import {
+  MAX_NAME,
+  categoryFromText,
+  categoryText,
+  isSharedTitle,
+} from '../../core/category-name/category-text';
+import { ShownNames } from '../../core/category-name/shown-names';
 import { BUDGET_MESSAGES } from './budget.messages';
 
 interface NewPlan {
@@ -30,9 +38,6 @@ interface NewPlan {
   amount: string;
   currency: string;
 }
-
-const MAX_NAME = 60;
-const DEFAULT_CURRENCY = 'UAH';
 
 /** Plans a category for the month; a category name not known yet is created by the save. */
 @Component({
@@ -45,7 +50,7 @@ const DEFAULT_CURRENCY = 'UAH';
 })
 export class PlanForm {
   readonly month = input.required<string>();
-  readonly categories = input.required<readonly string[]>();
+  readonly categories = input.required<readonly Category[]>();
   readonly exponents = input.required<ReadonlyMap<string, number>>();
   readonly saved = output();
   /** The answer was lost, so the page may be out of date. */
@@ -55,11 +60,12 @@ export class PlanForm {
   readonly #api = inject(BudgetApi);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
+  readonly #nameTexts = inject(ShownNames).texts;
   private readonly categoryField = viewChild.required<ElementRef<HTMLInputElement>>('category');
 
   protected readonly m = this.#i18n.text(BUDGET_MESSAGES);
   protected readonly categoryTexts = computed(() =>
-    this.categories().map((name) => categoryText(name, this.categories(), this.#core())),
+    this.categories().map(({ name }) => categoryText(name, this.categories(), this.#nameTexts())),
   );
   protected readonly currencies = computed(() => [...this.exponents().keys()]);
 
@@ -68,8 +74,7 @@ export class PlanForm {
     computation: (codes, previous) => {
       const draft = previous?.value ?? { category: '', amount: '', currency: '' };
       if (codes.includes(draft.currency)) return draft;
-      const currency = codes.includes(DEFAULT_CURRENCY) ? DEFAULT_CURRENCY : (codes[0] ?? '');
-      return { ...draft, currency };
+      return { ...draft, currency: defaultCurrency(codes) };
     },
   });
   readonly #exponent = computed(() => this.exponents().get(this.#model().currency) ?? 0);
@@ -79,7 +84,12 @@ export class PlanForm {
       const name = value().trim();
       const m = this.m();
       if (name === '') return { kind: 'blank', message: m.categoryBlank };
-      if (name.length > MAX_NAME) return { kind: 'long', message: m.categoryTooLong(MAX_NAME) };
+      if (isSharedTitle(name, this.categories(), this.#nameTexts())) {
+        return { kind: 'shared', message: this.#core().sharedCategory };
+      }
+      if (this.#storedCategory(name).length > MAX_NAME) {
+        return { kind: 'long', message: m.categoryTooLong(MAX_NAME) };
+      }
       return name === NO_BLOCK ? { kind: 'reserved', message: m.categoryReserved } : undefined;
     });
     validate(path.amount, ({ value }) => {
@@ -124,7 +134,7 @@ export class PlanForm {
         try {
           await this.#api.setPlan({
             month,
-            category: categoryFromText(category, this.categories(), this.#core()),
+            category: this.#storedCategory(category),
             currency,
             amountMinor: parsed.minor,
           });
@@ -137,5 +147,9 @@ export class PlanForm {
         return undefined;
       },
     });
+  }
+
+  #storedCategory(text: string): string {
+    return categoryFromText(text, this.categories(), this.#nameTexts());
   }
 }

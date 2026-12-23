@@ -24,7 +24,7 @@ elif [[ -e "$tls_dir/ca.key" || -e "$tls_dir/ca.crt" ]]; then
 else
   openssl genrsa -out "$work_dir/ca.key" 3072
   printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n' >"$work_dir/ca.ext"
-  openssl req -new -key "$work_dir/ca.key" -subj "/CN=MoneyFlow Home Root CA" -out "$work_dir/ca.csr"
+  openssl req -new -key "$work_dir/ca.key" -subj "/CN=Money Flow Home Root CA" -out "$work_dir/ca.csr"
   openssl x509 -req -sha256 -days 3650 -in "$work_dir/ca.csr" -signkey "$work_dir/ca.key" \
     -extfile "$work_dir/ca.ext" -out "$work_dir/ca.crt"
   chmod 600 "$work_dir/ca.key"
@@ -62,7 +62,7 @@ printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEnciphe
 
 openssl genrsa -out "$work_dir/server.key" 2048
 chmod 600 "$work_dir/server.key"
-openssl req -new -key "$work_dir/server.key" -subj "/CN=MoneyFlow server" -out "$work_dir/server.csr"
+openssl req -new -key "$work_dir/server.key" -subj "/CN=Money Flow server" -out "$work_dir/server.csr"
 openssl x509 -req -sha256 -days 825 -in "$work_dir/server.csr" \
   -CA "$tls_dir/ca.crt" -CAkey "$tls_dir/ca.key" -CAcreateserial -CAserial "$work_dir/ca.srl" \
   -extfile "$work_dir/server.ext" -out "$work_dir/server.crt"

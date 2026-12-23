@@ -209,7 +209,7 @@ export class HomePage {
   }
 
   protected open(tab: AddTab): void {
-    const period = this.selection.start();
+    const period = this.selection.elsewhere();
     this.#opener.open({ tab, ...(period === undefined ? {} : { period }) });
   }
 }

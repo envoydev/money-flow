@@ -4,15 +4,18 @@ import type { IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import type { MoneyRecord } from '../api/api-types';
 import { CategoryName } from '../category-name/category-name';
 import { CORE_MESSAGES, type CoreMessages } from '../core.messages';
-import { formatDay, localToday } from '../dates';
+import { formatDay } from '../dates';
 import { Icon } from '../icon/icon';
 import { categoryIcon } from '../icon/icons';
 import { NO_PICKED_ICONS, type PickedIcons } from '../icon/picked-icons';
 import { flowOf } from '../flow';
 import { I18n } from '../i18n/i18n';
+import { LocalDay } from '../local-day';
 import { formatAmount } from '../money';
 import { periodTitle } from '../period/period';
 import { blockTitle } from '../category-name/category-text';
+import { labelTitle } from '../category-name/label-text';
+import { ShownNames } from '../category-name/shown-names';
 import { RECORD_LIST_MESSAGES } from './record-list.messages';
 
 type ListMessages = (typeof RECORD_LIST_MESSAGES)['en'];
@@ -34,7 +37,7 @@ interface RecordRow {
   readonly overdue: boolean;
   readonly notCounted: boolean;
   readonly label: string | null;
-  readonly labels: readonly string[];
+  readonly labels: readonly { readonly name: string; readonly title: string }[];
   readonly storage: string | undefined;
 }
 
@@ -83,13 +86,17 @@ export class RecordList {
   readonly showPeriod = input(false);
 
   readonly #i18n = inject(I18n);
+  readonly #nameTexts = inject(ShownNames).texts;
   protected readonly core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(RECORD_LIST_MESSAGES);
+
+  readonly #today = inject(LocalDay).day;
 
   protected readonly rows = computed<RecordRow[]>(() => {
     const core = this.core();
     const m = this.m();
-    const today = localToday();
+    const today = this.#today();
+    const names = this.#nameTexts();
     return this.records().map((record) => ({
       id: record.id,
       when: record.occurredOn === null ? m.noDay : formatDay(record.occurredOn, core),
@@ -99,13 +106,17 @@ export class RecordList {
       flow: core.flows[flowOf(record.direction, record.amountMinor)],
       kind: kindText(record, core, m),
       categoryName: record.category,
-      icon: categoryIcon(record.category, this.icons().get(record.category ?? '')),
-      title: record.label ?? blockTitle(record.category, core),
+      icon: categoryIcon(
+        record.category,
+        record.categoryKind,
+        this.icons().get(record.category ?? ''),
+      ),
+      title: record.label ?? blockTitle(record.category, names),
       status: statusOf(record, today, m),
       overdue: isOverdue(record, today),
       notCounted: !record.counted,
       label: record.label,
-      labels: record.labels,
+      labels: record.labels.map((name) => ({ name, title: labelTitle(name, names) })),
       storage: record.storageId === null ? undefined : this.storageNames().get(record.storageId),
     }));
   });

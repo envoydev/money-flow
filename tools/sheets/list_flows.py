@@ -1,11 +1,15 @@
 import json
+import sys
+from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from tools.sheets import inventory
 from tools.sheets.daily_labels import HIDDEN_LABELS, answer_key
 
 RULES_FILE = "list-flows.json"
+CELL_RULES = ("wrong_sign", "put_aside_cells", "moved_cells")
 LIST = "pot"
 BILL_BLOCKS = ("daily", "mandatory", "personal")
 SAVINGS_PREFIX = "savings:"
@@ -81,11 +85,33 @@ def apply(records: list[dict], rules: Rules) -> FlowCount:
 
 
 def _cells(raw: list[list[str]]) -> frozenset[Cell]:
-    return frozenset((file, sheet, span) for file, sheet, span in raw)
+    return frozenset((file, sheet, span) for file, sheet, span, *_ in raw)
 
 
-def load_rules(path: Path) -> Rules:
-    raw = json.loads(path.read_text(encoding="utf-8"))
+def _amounts(records: list[dict]) -> dict[Cell, Decimal]:
+    """What each cell holds without its sign, because a rule turns the sign."""
+    found: dict[Cell, Decimal] = defaultdict(Decimal)
+    for record in records:
+        found[_cell(record)] += abs(Decimal(record["amount"]))
+    return found
+
+
+def _check_cells(raw: dict, records: list[dict]) -> None:
+    """A cell rule names a place; its amount shows that the same purchase still stands there."""
+    rules = [entry for kind in CELL_RULES for entry in raw[kind]]
+    found = _amounts(records)
+    unknown = sum(tuple(entry[:3]) not in found for entry in rules)
+    if unknown:
+        raise ValueError(f"{RULES_FILE}: {unknown} cell(s) have no record")
+    without = sum(len(entry) == 3 for entry in rules)
+    if without:
+        raise ValueError(f"{RULES_FILE}: {without} cell rule(s) have no amount - run -m tools.sheets.list_flows to add it")
+    moved = [f"{file} {span}" for file, sheet, span, amount in rules if found[(file, sheet, span)] != Decimal(amount)]
+    if moved:
+        raise ValueError(f"{RULES_FILE}: {len(moved)} cell(s) now hold another amount: {', '.join(moved)}")
+
+
+def _rules(raw: dict) -> Rules:
     return Rules(
         put_aside=frozenset(map(plain_name, raw["put_aside"])),
         move_labels=frozenset(label.casefold() for label in raw["move_labels"]),
@@ -101,11 +127,23 @@ def apply_file(records: list[dict], analysis_dir: Path) -> FlowCount | None:
     path = analysis_dir / RULES_FILE
     if not path.exists():
         return None
-    rules = load_rules(path)
-    unknown = (rules.wrong_sign | rules.put_aside_cells | rules.moved_cells) - {_cell(record) for record in records}
-    if unknown:
-        raise ValueError(f"{RULES_FILE}: {len(unknown)} cell(s) have no record")
-    return apply(records, rules)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    _check_cells(raw, records)
+    return apply(records, _rules(raw))
+
+
+def add_amounts(analysis_dir: Path, records: list[dict]) -> int:
+    """Gives each cell rule with no amount the one its cell holds now."""
+    path = analysis_dir / RULES_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    found = _amounts(records)
+    added = 0
+    for entry in (entry for kind in CELL_RULES for entry in raw[kind]):
+        if len(entry) == 3 and tuple(entry) in found:
+            entry.append(f"{found[tuple(entry)]:f}")
+            added += 1
+    path.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
+    return added
 
 
 def summary_line(count: FlowCount | None) -> str:
@@ -113,3 +151,13 @@ def summary_line(count: FlowCount | None) -> str:
         return f"list flows: not applied - {RULES_FILE} is missing"
     return (f"list flows: {count.purchases} purchases with the wrong sign, {count.moves} moves out of a list, "
             f"{count.put_aside} rows that put money aside")
+
+
+def main() -> int:
+    lines = (inventory.ANALYSIS_DIR / "records.jsonl").read_text(encoding="utf-8").splitlines()
+    print(f"amounts added to {add_amounts(inventory.ANALYSIS_DIR, [json.loads(line) for line in lines])} cell rules")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

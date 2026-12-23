@@ -2,7 +2,14 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { ID_PATTERN, isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import {
+  DAY_PATTERN,
+  FOREIGN_KEY_VIOLATION,
+  ID_PATTERN,
+  MAX_AMOUNT,
+  pgErrorOf,
+  realDay,
+} from '../http/validation.ts';
 import { type Bill, listBills, payBill, type PaymentResult, undoPayment } from './repository.ts';
 
 export interface BillsPluginOptions {
@@ -18,9 +25,6 @@ interface PayBody {
   readonly paidOn: string;
   readonly storageId?: number;
 }
-
-const DAY_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
-const FOREIGN_KEY_VIOLATION = '23503';
 
 const listSchema = {
   querystring: {
@@ -63,12 +67,6 @@ const undoSchema = {
     properties: { today: { type: 'string', pattern: DAY_PATTERN } },
   },
 } as const;
-
-function realDay(value: string, name: string): string {
-  if (!isRealDay(value))
-    throw new AppError(400, 'validation_failed', `${name} must be a real day.`, 'not_a_day');
-  return value;
-}
 
 function billOf(result: PaymentResult): Bill {
   switch (result.kind) {

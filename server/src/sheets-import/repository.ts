@@ -3,7 +3,11 @@ import { rollback } from '../db/transaction.ts';
 import { ensureCategories, ensureTags, foldName } from '../names/names.ts';
 import { SHEET_BLOCKS } from '../periods/blocks.ts';
 import { reperiodAppRecords } from '../periods/repository.ts';
+import { placeCells, type StoredCell } from './cells.ts';
+import { type Double, findBankDoubles, findDoubles } from './doubles.ts';
 import { ExtractionError, toMinor, type ExtractedRecord, type Extraction } from './extraction.ts';
+import { readLastImport } from './last-import.ts';
+import { freshRecords, placeMarks, type SheetRecord } from './marks.ts';
 
 export interface ImportCounts {
   readonly records: number;
@@ -16,8 +20,17 @@ export interface ImportCounts {
   readonly classificationsKept: number;
   readonly classificationsLost: number;
   readonly settledCellsGone: number;
+  /** Settled cells that are open again, because the sheet moved and their new place is not clear. */
+  readonly settledCellsReopened: number;
   readonly paidBillsKept: number;
-  readonly paidBillsLost: number;
+  /** Marked records found again at another address. */
+  readonly marksMoved: number;
+  /** The ids, from before the load, of the marked records that were not found again. */
+  readonly lostMarks: readonly number[];
+  /** Bills paid in the app that the sheet now calls paid: the record id before and after the load. */
+  readonly billsPaidInSheet: readonly { readonly was: number; readonly is: number }[];
+  /** The records added in the app that the sheet may now hold as well. */
+  readonly doubled: readonly Double[];
 }
 
 interface PaidBill {
@@ -42,7 +55,8 @@ interface Period {
 export type ImportResult =
   | { readonly kind: 'no-user' }
   | { readonly kind: 'claimed' }
-  | { readonly kind: 'loaded'; readonly counts: ImportCounts };
+  | { readonly kind: 'loaded'; readonly counts: ImportCounts }
+  | { readonly kind: 'refused'; readonly counts: ImportCounts };
 
 export function minorUnits(
   exponents: ReadonlyMap<string, number>,
@@ -222,13 +236,48 @@ async function loadTotals(
   return totals.filter((t) => t.status === 'fail').length;
 }
 
+/** Gives each stored cell its new address and removes those that lost theirs; answers how many were settled. */
+async function followCells(
+  client: pg.ClientBase,
+  userId: number,
+  cells: Extraction['skipped'],
+): Promise<number> {
+  const { rows: stored } = await client.query<StoredCell>(
+    `SELECT u.id, u.file, u.sheet, u.cell_range AS range, u.seen,
+            u.dismissed_at IS NOT NULL
+              OR EXISTS (SELECT 1 FROM records AS r WHERE r.unsettled_cell_id = u.id) AS settled
+       FROM unsettled_cells AS u WHERE u.user_id = $1`,
+    [userId],
+  );
+  const { moved, displaced } = placeCells(stored, cells);
+  await client.query('DELETE FROM unsettled_cells WHERE user_id = $1 AND id = ANY($2::bigint[])', [
+    userId,
+    displaced,
+  ]);
+  const ids = [...moved.keys()];
+  // Two steps, because a cell can move to the address that the next one is about to leave.
+  await client.query(
+    `UPDATE unsettled_cells SET cell_range = 'moving ' || id WHERE user_id = $1 AND id = ANY($2::bigint[])`,
+    [userId, ids],
+  );
+  await client.query(
+    `UPDATE unsettled_cells AS u SET cell_range = m.cell_range
+       FROM unnest($2::bigint[], $3::text[]) AS m (id, cell_range)
+      WHERE u.user_id = $1 AND u.id = m.id`,
+    [userId, ids, [...moved.values()]],
+  );
+  const lost = new Set(displaced);
+  return stored.filter((cell) => cell.settled && lost.has(cell.id)).length;
+}
+
 /** Upserts the skipped cells so a dismissal or a record made from one survives a re-import. */
 async function loadCells(
   client: pg.PoolClient,
   userId: number,
   extraction: Extraction,
-): Promise<{ readonly cellsToSettle: number; readonly settledCellsGone: number }> {
+): Promise<Pick<ImportCounts, 'cellsToSettle' | 'settledCellsGone' | 'settledCellsReopened'>> {
   const cells = extraction.skipped;
+  const settledCellsReopened = await followCells(client, userId, cells);
   const periods = periodsByFile(extraction.records);
   const files = cells.map((c) => c.file);
   const sheets = cells.map((c) => c.sheet);
@@ -263,7 +312,42 @@ async function loadCells(
        FROM unsettled_cells AS u WHERE u.user_id = $1`,
     [userId, files, sheets, ranges],
   );
-  return { cellsToSettle: rows[0]?.open ?? 0, settledCellsGone: rows[0]?.settled_gone ?? 0 };
+  return {
+    cellsToSettle: rows[0]?.open ?? 0,
+    settledCellsGone: rows[0]?.settled_gone ?? 0,
+    settledCellsReopened,
+  };
+}
+
+function sheetRecordsOf(
+  records: readonly ExtractedRecord[],
+  amountsMinor: readonly number[],
+): SheetRecord[] {
+  const amounts = new Map(amountsMinor.entries());
+  return records.map((record, index) => ({
+    extractId: record.id,
+    file: record.source.file,
+    sheet: record.source.sheet,
+    range: record.source.range,
+    day: record.date,
+    periodStart: record.periodStart,
+    periodEnd: record.periodEnd,
+    amountMinor: required(amounts, index, 'an amount'),
+    currency: record.currency,
+    text: record.label,
+    direction: record.direction,
+  }));
+}
+
+/** The marks whose record was found again, each with the extract id of that record. */
+function atTargets<T extends { readonly extract_id: string }>(
+  marks: readonly T[],
+  targets: ReadonlyMap<string, string>,
+): T[] {
+  return marks.flatMap((mark) => {
+    const target = targets.get(mark.extract_id);
+    return target === undefined ? [] : [{ ...mark, extract_id: target }];
+  });
 }
 
 export async function loadExtraction(
@@ -309,6 +393,14 @@ export async function loadExtraction(
     [userId, SHEET_BLOCKS],
   );
 
+  const last = await readLastImport(client, userId);
+  const sheetRecords = sheetRecordsOf(extraction.records, recordMinor);
+  const placed = placeMarks(last.marked, last.records, sheetRecords);
+  const fresh = freshRecords(last.records, sheetRecords);
+  const doubled = [
+    ...findDoubles(last.added, last.unread, extraction.skipped, fresh),
+    ...findBankDoubles(last.fromBank, fresh),
+  ];
   // Imported rows are the ones linked to a source cell; records typed in the app have none.
   await client.query('DELETE FROM records WHERE user_id = $1 AND source_cell_id IS NOT NULL', [
     userId,
@@ -409,7 +501,7 @@ export async function loadExtraction(
     [userId, recordTags.map((t) => t.recordId), recordTags.map((t) => t.tagId)],
   );
 
-  const kept = classified.filter((c) => cellIds.has(c.extract_id));
+  const kept = atTargets(classified, placed.targets);
   await keepClassifications(client, userId, kept, recordIdOf);
   await client.query(
     `DELETE FROM tags AS t
@@ -417,12 +509,8 @@ export async function loadExtraction(
         AND NOT EXISTS (SELECT 1 FROM record_tags AS rt WHERE rt.tag_id = t.id)`,
     [userId, blockMarks.map((mark) => mark.id), SHEET_BLOCKS],
   );
-  const paidBillsKept = await keepPayments(
-    client,
-    userId,
-    paid.filter((p) => cellIds.has(p.extract_id)),
-    recordIdOf,
-  );
+  const paidAgain = atTargets(paid, placed.targets);
+  const paidBillsKept = await keepPayments(client, userId, paidAgain, recordIdOf);
 
   const flags = extraction.flags;
   const flagged = await client.query(
@@ -451,6 +539,15 @@ export async function loadExtraction(
   );
 
   const totalsFailing = await loadTotals(client, userId, extraction);
+  const directions = new Map(extraction.records.map((r) => [r.id, r.direction]));
+  const paidIds = new Set(paid.map((bill) => bill.extract_id));
+  const billsPaidInSheet = last.marked.flatMap((mark) => {
+    const target = placed.targets.get(mark.extractId);
+    if (!paidIds.has(mark.extractId) || target === undefined) return [];
+    return directions.get(target) === 'planned'
+      ? []
+      : [{ was: mark.recordId, is: recordIdOf(target) }];
+  });
   const cellCounts = await loadCells(client, userId, extraction);
   await reperiodAppRecords(client, userId);
 
@@ -465,7 +562,10 @@ export async function loadExtraction(
     classificationsKept: kept.length,
     classificationsLost: classified.length - kept.length,
     paidBillsKept,
-    paidBillsLost: paid.length - paidBillsKept,
+    marksMoved: placed.moved,
+    lostMarks: placed.lost,
+    billsPaidInSheet,
+    doubled,
   };
 }
 
@@ -490,7 +590,15 @@ export async function importSheets(
   pool: pg.Pool,
   username: string,
   extraction: Extraction,
-  options: { readonly dryRun: boolean },
+  options: {
+    readonly dryRun: boolean;
+    /** Looks at the loaded rows on the import's own transaction; false undoes the load. */
+    readonly review?: (
+      client: pg.PoolClient,
+      userId: number,
+      counts: ImportCounts,
+    ) => Promise<boolean>;
+  },
 ): Promise<ImportResult> {
   const client = await pool.connect();
   try {
@@ -507,7 +615,9 @@ export async function importSheets(
     } else if (await claimedByAnotherUser(client, userId, extraction)) {
       result = { kind: 'claimed' };
     } else {
-      result = { kind: 'loaded', counts: await loadExtraction(client, userId, extraction) };
+      const counts = await loadExtraction(client, userId, extraction);
+      const accepted = (await options.review?.(client, userId, counts)) ?? true;
+      result = accepted ? { kind: 'loaded', counts } : { kind: 'refused', counts };
     }
     // A dry run goes through every statement and constraint, then keeps nothing.
     await client.query(result.kind === 'loaded' && !options.dryRun ? 'COMMIT' : 'ROLLBACK');

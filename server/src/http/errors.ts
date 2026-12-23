@@ -38,6 +38,7 @@ export type Reason =
   | 'bill_not_planned'
   | 'category_not_savings'
   | 'category_missing'
+  | 'label_missing'
   | 'record_missing'
   | 'storage_missing'
   | 'cell_missing';

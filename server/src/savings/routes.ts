@@ -2,9 +2,16 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { isRealDay, MAX_AMOUNT, pgErrorOf } from '../http/validation.ts';
+import {
+  DAY_PATTERN,
+  FOREIGN_KEY_VIOLATION,
+  MAX_AMOUNT,
+  pgErrorOf,
+  realDay,
+} from '../http/validation.ts';
 import { addCategory } from '../names/names.ts';
-import { MAX_NAME, parseName } from '../names/parse-name.ts';
+import { MAX_NAME, parseName, parseNameUk } from '../names/parse-name.ts';
+import { KIND_PREFIXES } from '../periods/blocks.ts';
 import { type GoalKey, listSavings, removeGoal, setGoal } from './repository.ts';
 
 export interface SavingsPluginOptions {
@@ -16,10 +23,8 @@ interface GoalBody extends GoalKey {
   readonly dueOn: string | null;
 }
 
-const FOREIGN_KEY_VIOLATION = '23503';
-const SAVINGS_PREFIX = 'savings:';
-const MAX_SAVING_NAME = MAX_NAME - SAVINGS_PREFIX.length;
-const DAY = { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' } as const;
+const MAX_SAVING_NAME = MAX_NAME - KIND_PREFIXES.savings.length;
+const DAY = { type: 'string', pattern: DAY_PATTERN } as const;
 const CURRENCY = { type: 'string', pattern: '^[A-Z]{3}$' } as const;
 const NAME = { type: 'string', maxLength: 200 } as const;
 
@@ -37,7 +42,7 @@ const createSchema = {
     type: 'object',
     additionalProperties: false,
     required: ['name'],
-    properties: { name: NAME },
+    properties: { name: NAME, nameUk: { ...NAME, type: ['string', 'null'] } },
   },
 } as const;
 
@@ -64,12 +69,6 @@ const removeSchema = {
   },
 } as const;
 
-function realDay(value: string, name: string): string {
-  if (!isRealDay(value))
-    throw new AppError(400, 'validation_failed', `${name} must be a real day.`, 'not_a_day');
-  return value;
-}
-
 export const savingsPlugin = fp<SavingsPluginOptions>(
   async (app, { pool }) => {
     app.get<{ Querystring: { period: string } }>(
@@ -81,13 +80,18 @@ export const savingsPlugin = fp<SavingsPluginOptions>(
       },
     );
 
-    app.post<{ Body: { name: string } }>(
+    app.post<{ Body: { name: string; nameUk?: string | null } }>(
       '/api/savings',
       { schema: createSchema, onRequest: app.requireAuth },
       async (request, reply) => {
         const { user } = authOf(request);
         const name = parseName(request.body.name, 'category', MAX_SAVING_NAME);
-        const added = await addCategory(pool, user.id, `${SAVINGS_PREFIX}${name}`);
+        const added = await addCategory(
+          pool,
+          user.id,
+          `${KIND_PREFIXES.savings}${name}`,
+          parseNameUk(request.body.nameUk),
+        );
         if (added.created) {
           request.log.info({ userId: user.id, categoryId: added.id }, 'saving created');
         }

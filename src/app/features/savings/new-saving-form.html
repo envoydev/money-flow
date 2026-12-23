@@ -20,6 +20,27 @@
     }
   </div>
 
+  <div class="field">
+    <mat-form-field>
+      <mat-label>{{ m().nameUkOptional }}</mat-label>
+      <input
+        matInput
+        id="saving-name-uk"
+        type="text"
+        lang="uk"
+        autocomplete="off"
+        [formField]="form.nameUk"
+        [attr.aria-invalid]="nameUkMessage() ? 'true' : null"
+        [attr.aria-describedby]="nameUkMessage() ? 'saving-name-uk-error' : null"
+      />
+    </mat-form-field>
+    @if (nameUkMessage(); as text) {
+      <p class="field-error" id="saving-name-uk-error">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+  </div>
+
   <fieldset class="goal">
     <legend>{{ m().goalOptional }}</legend>
     <mat-form-field>

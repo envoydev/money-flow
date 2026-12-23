@@ -19,6 +19,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { asApiProblem, problemMessage } from '../../core/api/api-error';
 import type { Currency } from '../../core/api/api-types';
+import { defaultCurrency, exponentOf } from '../../core/api/reference-api';
 import { SavingsApi, type SavingsGoal } from '../../core/api/savings-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { focusFirstInvalid } from '../../core/focus';
@@ -27,8 +28,6 @@ import { I18n } from '../../core/i18n/i18n';
 import { formatMinor } from '../../core/money';
 import { isValidDue, targetError, toGoal } from './goal';
 import { SAVINGS_MESSAGES } from './savings.messages';
-
-const DEFAULT_CURRENCY = 'UAH';
 
 interface GoalModel {
   readonly currency: string;
@@ -156,11 +155,10 @@ export class GoalForm {
   }
 
   #defaultCurrency(): string {
-    const codes = this.currencies().map((c) => c.code);
-    return codes.includes(DEFAULT_CURRENCY) ? DEFAULT_CURRENCY : (codes[0] ?? '');
+    return defaultCurrency(this.currencies().map((c) => c.code));
   }
 
   #exponent(code: string = this.#model().currency): number {
-    return this.currencies().find((c) => c.code === code)?.exponent ?? 0;
+    return exponentOf(this.currencies(), code) ?? 0;
   }
 }

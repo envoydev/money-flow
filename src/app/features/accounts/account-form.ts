@@ -23,6 +23,7 @@ import {
   Storage,
   StorageKind,
 } from '../../core/api/api-types';
+import { DEFAULT_CURRENCY, exponentOf } from '../../core/api/reference-api';
 import { StoragesApi } from '../../core/api/storages-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { focusFirstInvalid } from '../../core/focus';
@@ -46,7 +47,6 @@ interface AccountFormModel {
 
 const MAX_NAME_LENGTH = 100;
 const MAX_OPENINGS = 10;
-const DEFAULT_CURRENCY = 'UAH';
 
 function emptyModel(): AccountFormModel {
   return { name: '', kind: 'bank_account', openings: [] };
@@ -176,7 +176,7 @@ export class AccountForm {
   }
 
   #exponentOf(code: string): number {
-    return this.currencies().find((c) => c.code === code)?.exponent ?? 0;
+    return exponentOf(this.currencies(), code) ?? 0;
   }
 
   #newAccount(): NewStorage {

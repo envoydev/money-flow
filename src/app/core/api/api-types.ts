@@ -21,6 +21,8 @@ export interface MoneyRecord {
   /** Its amount, day, note and account change only in the workbook. */
   fromSheet: boolean;
   category: string | null;
+  /** Null for a record with no category. */
+  categoryKind: CategoryKind | null;
   labels: string[];
   /** Whether the record enters the totals. */
   counted: boolean;
@@ -176,6 +178,7 @@ export const API_REASONS = [
   'bill_not_planned',
   'category_not_savings',
   'category_missing',
+  'label_missing',
   'record_missing',
   'storage_missing',
   'cell_missing',
@@ -197,7 +200,10 @@ export interface PeriodList {
   current: PeriodRange;
 }
 
-export type BlockKind = 'sheet' | 'pot' | 'savings' | 'custom' | 'none';
+/** What a category is, as the server sends it; never read it from the name. */
+export type CategoryKind = 'sheet' | 'pot' | 'savings' | 'custom';
+
+export type BlockKind = CategoryKind | 'none';
 
 export interface BlockTotal {
   currency: string;
@@ -222,11 +228,23 @@ export interface PeriodBalance {
   currency: string;
 }
 
+export interface Category {
+  name: string;
+  kind: CategoryKind;
+  /** The icon key a user picked; null for none. */
+  icon: string | null;
+  /** The name the Ukrainian view shows; null for none. */
+  nameUk: string | null;
+}
+
+export interface Label {
+  name: string;
+  nameUk: string | null;
+}
+
 export interface Names {
-  blocks: string[];
-  labels: string[];
-  /** The icon keys a user picked; a category with none is not listed. */
-  icons?: { name: string; icon: string }[];
+  categories: Category[];
+  labels: Label[];
 }
 
 export interface Settings {

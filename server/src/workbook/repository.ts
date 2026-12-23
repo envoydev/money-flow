@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { rollback } from '../db/transaction.ts';
+import { inTransaction } from '../db/transaction.ts';
 
 export const CELL_STATUSES = ['open', 'recorded', 'dismissed'] as const;
 export type CellStatus = (typeof CELL_STATUSES)[number];
@@ -103,7 +103,7 @@ export async function periodCheck(
   const changed = await pool.query<{ count: number }>(
     `SELECT count(*)::INT AS count FROM records
       WHERE user_id = $1 AND period_start = $2::date
-        AND (source_cell_id IS NULL OR user_classified_at IS NOT NULL)`,
+        AND (source_cell_id IS NULL OR user_classified_at IS NOT NULL OR paid_on IS NOT NULL)`,
     [userId, start],
   );
   return {
@@ -235,31 +235,17 @@ export async function setDismissed(
   id: number,
   dismissed: boolean,
 ): Promise<DismissResult> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+  return inTransaction(pool, async (client) => {
     const row = await lockCell(client, userId, id);
-    let result: DismissResult;
-    if (!row) {
-      result = { kind: 'missing' };
-    } else if (row.recorded) {
-      result = { kind: 'recorded' };
-    } else {
-      await client.query(
-        `UPDATE unsettled_cells SET dismissed_at = CASE WHEN $3 THEN now() END, updated_at = now()
-          WHERE id = $1 AND user_id = $2`,
-        [id, userId, dismissed],
-      );
-      const cell = await findCell(client, userId, id);
-      if (!cell) throw new Error('a cell read in its own transaction is missing');
-      result = { kind: 'changed', cell };
-    }
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await rollback(client);
-    throw error;
-  } finally {
-    client.release();
-  }
+    if (!row) return { kind: 'missing' };
+    if (row.recorded) return { kind: 'recorded' };
+    await client.query(
+      `UPDATE unsettled_cells SET dismissed_at = CASE WHEN $3 THEN now() END, updated_at = now()
+        WHERE id = $1 AND user_id = $2`,
+      [id, userId, dismissed],
+    );
+    const cell = await findCell(client, userId, id);
+    if (!cell) throw new Error('a cell read in its own transaction is missing');
+    return { kind: 'changed', cell };
+  });
 }

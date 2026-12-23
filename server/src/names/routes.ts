@@ -3,8 +3,8 @@ import fp from 'fastify-plugin';
 import type pg from 'pg';
 import { authOf } from '../auth/guard.ts';
 import { AppError } from '../http/errors.ts';
-import { addCategory, addLabel, setCategoryIcon, type AddedName } from './names.ts';
-import { parseName } from './parse-name.ts';
+import { addCategory, addLabel, changeCategory, setLabelNameUk, type AddedName } from './names.ts';
+import { parseName, parseNameUk } from './parse-name.ts';
 
 export interface NamesPluginOptions {
   readonly pool: pg.Pool;
@@ -12,26 +12,49 @@ export interface NamesPluginOptions {
 
 interface NameBody {
   readonly name: string;
+  readonly nameUk?: string | null;
 }
+
+interface CategoryChangeBody extends NameBody {
+  readonly icon?: string | null;
+}
+
+interface LabelChangeBody extends NameBody {
+  readonly nameUk: string | null;
+}
+
+const NAME = { type: 'string', maxLength: 200 } as const;
+const NAME_UK = { type: ['string', 'null'], maxLength: 200 } as const;
 
 const nameSchema = {
   body: {
     type: 'object',
     additionalProperties: false,
     required: ['name'],
-    properties: { name: { type: 'string', maxLength: 200 } },
+    properties: { name: NAME, nameUk: NAME_UK },
   },
 } as const;
 
-const iconSchema = {
+const categoryChangeSchema = {
   body: {
     type: 'object',
     additionalProperties: false,
-    required: ['name', 'icon'],
+    required: ['name'],
+    minProperties: 2,
     properties: {
-      name: { type: 'string', maxLength: 200 },
+      name: NAME,
       icon: { type: ['string', 'null'], pattern: '^[a-z-]+$', maxLength: 40 },
+      nameUk: NAME_UK,
     },
+  },
+} as const;
+
+const labelChangeSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'nameUk'],
+    properties: { name: NAME, nameUk: NAME_UK },
   },
 } as const;
 
@@ -46,7 +69,12 @@ export const namesPlugin = fp<NamesPluginOptions>(
       { schema: nameSchema, onRequest: app.requireAuth },
       async (request, reply) => {
         const { user } = authOf(request);
-        const added = await addCategory(pool, user.id, parseName(request.body.name, 'category'));
+        const added = await addCategory(
+          pool,
+          user.id,
+          parseName(request.body.name, 'category'),
+          parseNameUk(request.body.nameUk),
+        );
         if (added.created) {
           request.log.info({ userId: user.id, categoryId: added.id }, 'category created');
         }
@@ -54,16 +82,21 @@ export const namesPlugin = fp<NamesPluginOptions>(
       },
     );
 
-    app.patch<{ Body: { name: string; icon: string | null } }>(
+    app.patch<{ Body: CategoryChangeBody }>(
       '/api/categories',
-      { schema: iconSchema, onRequest: app.requireAuth },
+      { schema: categoryChangeSchema, onRequest: app.requireAuth },
       async (request) => {
         const { user } = authOf(request);
-        const { name, icon } = request.body;
-        const changed = await setCategoryIcon(pool, user.id, name, icon);
+        const { name, icon, nameUk } = request.body;
+        const changed = await changeCategory(pool, user.id, name, {
+          icon,
+          nameUk: nameUk === undefined ? undefined : parseNameUk(nameUk),
+        });
         if (!changed) throw new AppError(404, 'not_found', 'No such category.', 'category_missing');
-        request.log.info({ userId: user.id, categoryId: changed.id }, 'category icon changed');
-        return { name: changed.name, icon };
+        const ids = { userId: user.id, categoryId: changed.id };
+        if (icon !== undefined) request.log.info(ids, 'category icon changed');
+        if (nameUk !== undefined) request.log.info(ids, 'category Ukrainian name changed');
+        return { name: changed.name, icon: changed.icon, nameUk: changed.nameUk };
       },
     );
 
@@ -72,11 +105,29 @@ export const namesPlugin = fp<NamesPluginOptions>(
       { schema: nameSchema, onRequest: app.requireAuth },
       async (request, reply) => {
         const { user } = authOf(request);
-        const added = await addLabel(pool, user.id, parseName(request.body.name, 'label'));
+        const added = await addLabel(
+          pool,
+          user.id,
+          parseName(request.body.name, 'label'),
+          parseNameUk(request.body.nameUk),
+        );
         if (added.created) {
           request.log.info({ userId: user.id, tagId: added.id }, 'label created');
         }
         return answer(reply, added);
+      },
+    );
+
+    app.patch<{ Body: LabelChangeBody }>(
+      '/api/labels',
+      { schema: labelChangeSchema, onRequest: app.requireAuth },
+      async (request) => {
+        const { user } = authOf(request);
+        const nameUk = parseNameUk(request.body.nameUk);
+        const changed = await setLabelNameUk(pool, user.id, request.body.name, nameUk);
+        if (!changed) throw new AppError(404, 'not_found', 'No such label.', 'label_missing');
+        request.log.info({ userId: user.id, tagId: changed.id }, 'label Ukrainian name changed');
+        return { name: changed.name, nameUk };
       },
     );
   },

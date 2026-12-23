@@ -1,77 +1,47 @@
 #!/usr/bin/env bash
-# Creates the git-ignored env files in private/secrets/ (or $MONEY_FLOW_SECRETS): database.env for
-# compose.db.yaml and app.env for compose.yaml. An existing file is never overwritten.
+# Adds the missing keys of the home stack to the git-ignored .alfred/.secrets (or
+# $MONEY_FLOW_SECRETS_FILE). A key with a value is never changed.
 set -Eeuo pipefail
 umask 077
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-secrets_dir="${MONEY_FLOW_SECRETS:-$root/private/secrets}"
+secrets_file="${MONEY_FLOW_SECRETS_FILE:-$root/.alfred/.secrets}"
 
-mkdir -p "$secrets_dir/tls"
-chmod 700 "$secrets_dir" "$secrets_dir/tls"
-
-database_env="$secrets_dir/database.env"
-app_env="$secrets_dir/app.env"
-# The single-stack secret files. An initialised volume keeps the passwords it was created with,
-# so their values carry over into the new files. A present app.env holds the app password too.
-old_superuser="$secrets_dir/postgres-superuser-password"
-old_app_env="$secrets_dir/money-flow-db.env"
+mkdir -p "$(dirname "$secrets_file")"
+touch "$secrets_file"
+chmod 600 "$secrets_file"
 
 value_of() {
-  sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
+  sed -n "s/^$1=//p" "$secrets_file" | head -n 1
 }
 
-write_new() {
-  local path="$1" text="$2"
-  printf '%s' "$text" >"$path"
-  chmod 600 "$path"
-  echo "wrote $path"
-}
-
-if [[ -e "$database_env" ]]; then
-  echo "kept $database_env"
-else
-  superuser=""
-  app_password=""
-  [[ -r "$old_superuser" ]] && superuser="$(head -n 1 "$old_superuser")"
-  if [[ -e "$app_env" ]]; then
-    app_password="$(value_of "$app_env" PGPASSWORD)"
-    if [[ -z "$app_password" ]]; then
-      echo "no PGPASSWORD in $app_env - database.env not written" >&2
-      exit 1
-    fi
-  elif [[ -r "$old_app_env" ]]; then
-    app_password="$(value_of "$old_app_env" PGPASSWORD)"
+add_missing() {
+  local key="$1" value="$2"
+  if [[ -n "$(value_of "$key")" ]]; then
+    echo "kept $key"
+    return
   fi
-  [[ -n "$superuser" ]] || superuser="$(openssl rand -hex 32)"
-  [[ -n "$app_password" ]] || app_password="$(openssl rand -hex 32)"
-  write_new "$database_env" "POSTGRES_PASSWORD=$superuser
-APP_DB_PASSWORD=$app_password
-"
-fi
-
-if [[ -e "$app_env" ]]; then
-  echo "kept $app_env"
-else
-  app_password="$(value_of "$database_env" APP_DB_PASSWORD)"
-  if [[ -z "$app_password" ]]; then
-    echo "no APP_DB_PASSWORD in $database_env - app.env not written" >&2
+  if grep -q "^$key=" "$secrets_file"; then
+    echo "$key is in $secrets_file with no value - give it one or delete the line" >&2
     exit 1
   fi
-  write_new "$app_env" "PGHOST=postgres
-PGPORT=5432
-PGDATABASE=money_flow
-PGUSER=money_flow
-PGPASSWORD=$app_password
-"
-fi
+  # A file edited by hand may have no newline at its end.
+  if [[ -s "$secrets_file" && -n "$(tail -c 1 "$secrets_file")" ]]; then
+    echo >>"$secrets_file"
+  fi
+  printf '%s=%s\n' "$key" "$value" >>"$secrets_file"
+  echo "added $key"
+}
 
-# The first-start seed (README 'The first start'): written only when MONEY_FLOW_SEED_USERNAME is set.
-seed_env="$secrets_dir/seed.env"
-if [[ -e "$seed_env" ]]; then
-  echo "kept $seed_env"
-elif [[ -n "${MONEY_FLOW_SEED_USERNAME:-}" ]]; then
-  write_new "$seed_env" "SEED_USERNAME=$MONEY_FLOW_SEED_USERNAME
-SEED_PASSWORD=$(openssl rand -hex 12)
-"
+add_missing PG_HOST postgres
+add_missing PG_PORT 5432
+add_missing PG_DATABASE money_flow
+add_missing PG_USER money_flow
+add_missing PG_PASSWORD "$(openssl rand -hex 32)"
+add_missing PG_SUPER_USER_PASSWORD "$(openssl rand -hex 32)"
+
+# The first-start seed (README 'The first start'): added only when MONEY_FLOW_SEED_USERNAME is set.
+if [[ -n "${MONEY_FLOW_SEED_USERNAME:-}" ]]; then
+  add_missing SEED_USERNAME "$MONEY_FLOW_SEED_USERNAME"
+  add_missing SEED_PASSWORD "$(openssl rand -hex 12)"
 fi

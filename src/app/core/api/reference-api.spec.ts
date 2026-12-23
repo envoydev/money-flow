@@ -4,6 +4,8 @@ import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { aStorage, CURRENCIES } from '../../../testing/api-fixtures';
 import {
+  defaultCurrency,
+  exponentOf,
   exponentsOf,
   injectCurrencies,
   injectMoneyNames,
@@ -64,5 +66,19 @@ describe('the reference maps', () => {
   it('maps a currency code to its exponent and a storage id to its name', () => {
     expect(exponentsOf(CURRENCIES).get('JPY')).toBe(0);
     expect(storageNamesOf([aStorage({ id: 3, name: 'Vault' })]).get(3)).toBe('Vault');
+  });
+});
+
+describe('the currency rules', () => {
+  it('offers UAH first when the list has it, else the first currency', () => {
+    expect(defaultCurrency(['EUR', 'UAH', 'USD'])).toBe('UAH');
+    expect(defaultCurrency(['EUR', 'USD'])).toBe('EUR');
+    expect(defaultCurrency([])).toBe('');
+  });
+
+  it('reads the exponent of a code, and nothing for a code it does not know', () => {
+    expect(exponentOf(CURRENCIES, 'JPY')).toBe(0);
+    expect(exponentOf(CURRENCIES, 'UAH')).toBe(2);
+    expect(exponentOf(CURRENCIES, 'ZZZ')).toBeUndefined();
   });
 });

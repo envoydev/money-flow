@@ -22,8 +22,8 @@
                 }
                 @if (row.labels.length > 0) {
                   <span class="chips">
-                    @for (name of row.labels; track name) {
-                      <span class="chip">{{ name }}</span>
+                    @for (label of row.labels; track label.name) {
+                      <span class="chip">{{ label.title }}</span>
                     }
                   </span>
                 }

@@ -1,4 +1,4 @@
-const ALWAYS_ALLOWED = ['MoneyFlow', 'UAH', 'USD', 'EUR'];
+const ALWAYS_ALLOWED = ['Money Flow', 'UAH', 'USD', 'EUR'];
 const READ_ATTRIBUTES = ['aria-label', 'title', 'placeholder'];
 const SKIPPED = 'script, style, mat-icon, [lang="en"]';
 const LATIN_WORD = /[A-Za-z]{2,}/g;
