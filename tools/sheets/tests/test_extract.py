@@ -60,6 +60,17 @@ class ExtractTests(unittest.TestCase):
 
         self.assertEqual([(b["source"]["range"], b["currency"]) for b in result.balances], [("D20:E20", "UAH"), ("A3:B3", "USD")])
 
+    def test_reads_an_old_list_named_by_a_currency_in_that_currency(self):
+        def build(path):
+            fixtures.build_old_family_workbook(path)
+            for coordinate, value in (("A1", " USD "), ("A3", "ZZ-carry"), ("B3", 100)):
+                fixtures.set_sheet_cell(path, "ZZ-pots", coordinate, value)
+
+        result = self.run_extract(build)
+
+        lists = [(item["source"]["range"], item["currency"]) for item in result.records + result.balances if item["source"]["sheet"] == "ZZ-pots"]
+        self.assertEqual(lists, [("A3:B3", "USD"), ("A4:B4", "USD"), ("D4:E4", "UAH"), ("A5:B5", "USD")])
+
     def test_routes_a_text_amount_an_error_and_a_stray_cell_to_unknowns_not_records(self):
         result = self.run_extract(fixtures.build_old_family_workbook)
 

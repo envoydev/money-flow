@@ -91,6 +91,7 @@ def _pot_sheet(context: FileContext, sheet: Sheet) -> None:
     for first, _, name in blocks.header_blocks(sheet):
         label_col, amount_col = first, first + 1
         category = f"pot:{name.strip()}"
+        currency = name.strip() if labels.is_("savings_currency", name) else "UAH"
         budget_pot = any(labels.is_("budget_row", sheet.text(label_col, row)) for row in range(2, sheet.max_row + 1))
         ledger = None if budget_pot else blocks.PotLedger()
         for row in range(2, sheet.max_row + 1):
@@ -98,15 +99,16 @@ def _pot_sheet(context: FileContext, sheet: Sheet) -> None:
                 continue
             label = sheet.text(label_col, row)
             if labels.is_("balance_row", label):
-                blocks.pot_balance(context, sheet, row, label_col, amount_col, ledger)
+                blocks.pot_balance(context, sheet, row, label_col, amount_col, ledger, currency)
             elif labels.is_("budget_row", label):
                 context.mark(sheet, amount_col, row, "copy")
             elif labels.is_("total", label):
                 context.mark(sheet, amount_col, row, "total")
             elif labels.is_("carry_over", label):
-                context.add_record(sheet, row, label_col, amount_col, amount_col, "carry_over", category, ["pot"], label_col)
+                context.add_record(sheet, row, label_col, amount_col, amount_col, "carry_over", category, ["pot"], label_col,
+                                   currency=currency)
             else:
-                record = blocks.pot_item(context, sheet, row, label_col, amount_col, category, ledger)
+                record = blocks.pot_item(context, sheet, row, label_col, amount_col, category, ledger, currency)
                 if record is not None and labels.is_("exchange_row", label):
                     context.unknown(sheet, record["source"]["range"], "a currency-exchange row in a pot",
                                     "a spend under the pots answer, or a transfer into savings", record)

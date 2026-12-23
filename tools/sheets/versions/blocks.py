@@ -66,12 +66,13 @@ class PotLedger:
             previous, movement = value, Decimal(0)
 
 
-def pot_item(context: FileContext, sheet: Sheet, row: int, label_col: int, amount_col: int, category: str, ledger):
+def pot_item(context: FileContext, sheet: Sheet, row: int, label_col: int, amount_col: int, category: str, ledger,
+             currency: str = "UAH"):
     found = sheet.cell(amount_col, row)
     negative = found is not None and found["type"] == "n" and found["raw"].startswith("-")
     direction = "spend" if ledger is None or negative else "transfer"
     record = context.add_record(sheet, row, label_col, amount_col, amount_col, direction, category, ["pot"], label_col,
-                                signed=ledger is not None)
+                                currency=currency, signed=ledger is not None)
     if record is not None and ledger is not None:
         ledger.add(row, "item", record["amount"])
         _store_spend_as_positive(record)
@@ -84,9 +85,10 @@ def _store_spend_as_positive(record: dict) -> None:
         record["amount"] = record["amount"].removeprefix("-")
 
 
-def pot_balance(context: FileContext, sheet: Sheet, row: int, label_col: int, amount_col: int, ledger) -> None:
+def pot_balance(context: FileContext, sheet: Sheet, row: int, label_col: int, amount_col: int, ledger,
+                currency: str = "UAH") -> None:
     before = len(context.extraction.balances)
-    context.add_balance(sheet, row, label_col, amount_col, amount_col, "pot", label_col)
+    context.add_balance(sheet, row, label_col, amount_col, amount_col, "pot", label_col, currency=currency)
     if ledger is not None and len(context.extraction.balances) > before:
         ledger.add(row, "balance", context.extraction.balances[-1]["amount"])
 
