@@ -88,6 +88,7 @@ The server certificate is signed by the home CA in `private/secrets/tls/ca.crt`.
 ### Keeping the data safe
 
 - `docker compose down` stops only the app. `docker compose -f compose.db.yaml down` stops the database and keeps the data, because the database lives in the external volume `home-postgres-data`. Never run `down -v` or remove that volume.
+- `bash docker/backup.sh --schedule` saves one checked dump a day (macOS) in the git-ignored `private/secrets/backups/daily/` and removes its own dumps older than 30 days; `--stop` ends it. The dumps are on the same disk as the database, so copy them elsewhere from time to time.
 - Before a rebuild that may change the schema, take a dump and keep the old image. The dump holds all your records, so it goes outside the repository:
 
 ```bash

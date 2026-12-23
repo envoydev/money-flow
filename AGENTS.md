@@ -34,6 +34,7 @@ A personal money tracker for one household (at most 2 users). The Angular single
 - Web types: `npx tsc -p tsconfig.app.json --noEmit` and `npx tsc -p tsconfig.spec.json --noEmit`.
 - Server tests, full: `npm --prefix server test`. Scoped: `npm --prefix server test -- src/records/routes.spec.ts`. Types: `npm --prefix server run typecheck`. Each run drops and re-creates its database; `MONEY_FLOW_TEST_DATABASE=<name>_test` names another one, so parts of the suite can run at once with `-- --shard=1/4`.
 - Server migrations alone: `npm --prefix server run migrate` (the server also migrates at start).
+- Daily backup of the home database (macOS, launchd job `local.money-flow.backup`, 13:00): `bash docker/backup.sh --schedule`, `--stop` ends it, no argument takes one now. The dumps and `backup.log` are in `private/secrets/backups/daily/`; it removes only its own dumps older than 30 days.
 - Prove that an update lost no data: `npm --prefix server run data:fingerprint -- --save <file>` before and `-- --compare <file>` after; it prints checksums and counts only, and exit 0 means `0 differences`. Its files go in the git-ignored `private/secrets/backups/`.
 - Format check: `npx prettier --check src server AGENTS.md README.md docs/db/schema.md` (Prettier owns formatting; no ESLint is configured).
 - Sheets tests, full: `tools/sheets/.venv/bin/python -m unittest discover -s tools/sheets/tests -t .`; the bank tools: the same with `-s tools/bank/tests`. Scoped: `tools/sheets/.venv/bin/python -m unittest tools.sheets.tests.test_reconcile`.
