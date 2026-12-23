@@ -6,12 +6,15 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 
-from tools.bank import download, labels, missing, tables
+from tools.bank import download, labels, missing, moves, overview, tables, ukrsib
 from tools.bank.match import DAYS_BEFORE_ROUNDED, PASSES, SAME_DAY, SAME_DAY_ROUNDED, BankRow, Match, Result, SheetRow, match, sheet_row
 from tools.sheets import inventory
 
 BANK_DIR = inventory.PRIVATE_ROOT / "bank"
-DOWNLOAD_DIRNAME = "monobank"
+DOWNLOAD_DIRNAME, STATEMENTS_DIRNAME = "monobank", "ukrsibbank"
+# The privacy check reads JSON files only, so it gets the texts of the PDF statements from this one.
+TEXTS_FILE = "texts.json"
+OVERVIEW_FILE, NAMES_FILE = "overview.md", "open-names.md"
 MISSING_FILE, DEFAULTS_FILE, TO_ADD_FILE = "missing.md", "missing-defaults.json", "to-add.json"
 REVIEW_FILE, RULES_FILE, CHANGED_FILE = "review.md", "rules.md", "app-changed.tsv"
 LABELS_FILE = "bank-labels.json"
@@ -55,34 +58,51 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     try:
         choices = _read_choices(bank_dir)
         rejected = _read_rejected(bank_dir / RULES_FILE)
+        named = tables.read_table(bank_dir / NAMES_FILE, overview.OPEN_COLUMNS)
     except ValueError as error:
         print(f"stopped: {error}")
         return 1
-    loaded = download.load(bank_dir / DOWNLOAD_DIRNAME)
+    loaded = _load(bank_dir)
     if loaded.problems:
-        print("partial: the download is not whole, nothing is written")
+        print("partial: the download or a statement is not whole, nothing is written")
         print("\n".join(f"  {problem}" for problem in loaded.problems))
         return 1
     lines = (analysis_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()
     raw_records = {record["id"]: record for record in map(json.loads, lines)}
     records = [sheet_row(record) for record in raw_records.values()]
-    result = match(loaded.rows, records, loaded.owner)
-    chance = Chance(_sure_counts(result), _sure_counts(match(_moved(loaded.rows), records, loaded.owner)))
+    pairs = moves.own_pairs(loaded.rows)
+    moved = frozenset(row_id for pair in pairs for row_id in pair)
+    result = match(loaded.rows, records, loaded.owner, moved)
+    chance = Chance(_sure_counts(result), _sure_counts(match(_moved(loaded.rows), records, loaded.owner, moved)))
     _print_matches(result, chance)
     if chance.stops():
         print("stopped: too many same-day matches are by chance, nothing is written")
         return 1
     result = replace(result, matches=tuple(replace(m, sure=m.sure and not chance.is_weak(m.how)) for m in result.matches))
+    returned = moves.came_back([row for row in loaded.rows if row.id not in {*result.own_moves, *result.refunds}])
+    result = _without_returned(result, returned)
     rules = labels.learn(list(result.matches), loaded.rows, records, rejected)
     changes = labels.label_changes(list(result.matches), loaded.rows, records, rules)
     open_rows = missing.missing_rows(loaded.rows, records, result, rules)
     _write_missing(bank_dir, open_rows, choices)
     tables.write_json(analysis_dir / LABELS_FILE, _bank_labels(changes.additions, raw_records))
     _write_rules(bank_dir / RULES_FILE, rules, loaded.rows, result)
-    _write_review(bank_dir, loaded, records, result, changes, choices)
+    _write_review(bank_dir, loaded, records, result, changes, choices, returned)
+    tables.write_private(bank_dir / OVERVIEW_FILE, overview.text(loaded.rows, records, result))
+    tables.write_private(bank_dir / NAMES_FILE, overview.open_names(open_rows, named))
     _print_labels(changes, rules)
     _print_missing(bank_dir, open_rows)
     return 0
+
+
+def _load(bank_dir: Path) -> download.Download:
+    loaded = download.load(bank_dir / DOWNLOAD_DIRNAME)
+    folder = bank_dir / STATEMENTS_DIRNAME
+    if not folder.exists():
+        return loaded
+    rows, problems = ukrsib.load(folder)
+    tables.write_json(folder / TEXTS_FILE, ukrsib.private_texts(row.text for row in rows))
+    return replace(loaded, rows=loaded.rows + rows, problems=loaded.problems + problems)
 
 
 def _moved(rows: list[BankRow]) -> list[BankRow]:
@@ -219,6 +239,7 @@ def _write_review(
     result: Result,
     changes: labels.LabelResult,
     choices: Choices,
+    returned: list[tuple[str, str]],
 ) -> None:
     row_of, record_of = {row.id: row for row in loaded.rows}, {record.id: record for record in records}
     in_sheets = _now_in_sheets(result, choices)
@@ -243,8 +264,13 @@ def _write_review(
           for c in changes.conflicts]),
         ("Matches that are not sure", ("How", "Bank row", "Record"),
          [(m.how, _row_text(row_of[bank_id]), _record_text(record_of[record_id])) for m, bank_id, record_id in pairs]),
+        ("Records equal to a move between your own accounts", ("Bank row", "Record", "Kind"),
+         [(_row_text(row), _record_text(record), record.direction) for row, record in _equal_to_moves(row_of, record_of, result)]),
+        ("Money that came back - neither spending nor income", ("Sent", "Came back", "Sheet records of it"),
+         [(_row_text(row_of[sent]), _row_text(row_of[back]), "; ".join(_record_text(record_of[r]) for r in _records_of(result, sent, back)))
+          for sent, back in returned]),
         ("Equal records with fewer payments than records", ("Record", "Records", "Payments"), _equal_records(records, result, first_day)),
-        ("Sheet records with no payment in this bank", ("Record", "Kind"), [(_record_text(r), r.direction) for r in unpaid]),
+        ("Sheet records with no payment in the banks", ("Record", "Kind"), [(_record_text(r), r.direction) for r in unpaid]),
         ("Rounded amounts - the sheet's amount stays", ("Bank row", "Record", "Difference"),
          [(row, record, f"{_money(difference)} {currency}") for _, _, row, record, difference, currency in differences]),
     ]
@@ -255,6 +281,17 @@ def _write_review(
     tables.write_private(bank_dir / REVIEW_FILE, "\n".join(lines))
     print(f"now also in the sheets: {len(in_sheets)}; changed in the app: {len(changed)}; breaks in the balance: {len(loaded.breaks)}")
     print(f"sheet records with no payment: {len(unpaid)}; rounded amounts: {len(differences)}")
+
+
+def _without_returned(result: Result, returned: list[tuple[str, str]]) -> Result:
+    """Sets aside the money that came back, unless a sheet record holds a side of it: then the user has to see it."""
+    aside = {row_id for pair in returned if not _records_of(result, *pair) for row_id in pair}
+    left = tuple(row_id for row_id in result.left_rows if row_id not in aside)
+    return replace(result, refunds=tuple(sorted({*result.refunds, *aside})), left_rows=left)
+
+
+def _records_of(result: Result, *bank_ids: str) -> list[str]:
+    return [record_id for found in result.matches if set(bank_ids) & set(found.bank_ids) for record_id in found.record_ids]
 
 
 def _now_in_sheets(result: Result, choices: Choices) -> list[tuple[str, tuple[str, ...]]]:
@@ -278,6 +315,18 @@ def _difference(found: Match, row_of: dict[str, BankRow], record_of: dict[str, S
     row, record = row_of[found.bank_ids[0]], record_of[found.record_ids[0]]
     paid = min((paid for currency, paid in row.values if currency == record.currency), key=lambda paid: abs(paid - abs(record.amount)))
     return row.id, record.id, _row_text(row), _record_text(record), paid - abs(record.amount), record.currency
+
+
+def _equal_to_moves(row_of: dict[str, BankRow], record_of: dict[str, SheetRow], result: Result) -> list[tuple[BankRow, SheetRow]]:
+    """Open records of the day and amount of an own move: the sheet may count moved money as spent or received."""
+    moved = {(row.day, row.amount < 0, value): row for row in map(row_of.get, result.own_moves) for value in row.values}
+    open_records = [record_of[record_id] for record_id in result.left_records]
+    found = [
+        (moved.get((record.day, record.direction != "income", (record.currency, abs(record.amount)))), record)
+        for record in open_records
+        if record.direction in ("spend", "income")
+    ]
+    return [(row, record) for row, record in found if row]
 
 
 def _equal_records(records: list[SheetRow], result: Result, first_day) -> list[tuple]:

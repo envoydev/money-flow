@@ -6,12 +6,13 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from tools.bank.labels import CASH_CODES, TRANSFER_CODES, Rules, own_labels, purchase_labels
+from tools.bank.labels import TRANSFER_CODES, Rules, own_labels, purchase_labels
 from tools.bank.match import MAX_PARTS_A_DAY, MAX_RECORDS, ROUNDING, BankRow, Result, SheetRow, paid_in
 from tools.sheets import daily_labels
 
 PURCHASE, TRANSFER, CASH, MONEY_IN, OWN_NAME, ON_HOLD = "purchase", "transfer", "cash", "money in", "own name", "on hold"
-KINDS = (PURCHASE, TRANSFER, CASH, MONEY_IN, OWN_NAME, ON_HOLD)
+FEE, CASH_IN = "bank fee", "cash put in"
+KINDS = (PURCHASE, TRANSFER, CASH, MONEY_IN, CASH_IN, OWN_NAME, ON_HOLD, FEE)
 YES = "yes"
 WINDOW = timedelta(days=3)
 NEAR_PERCENT = 10
@@ -56,8 +57,10 @@ def _kind(row: BankRow, is_owner_named: bool, newest: date) -> str:
     if is_owner_named:
         return OWN_NAME
     if row.amount > 0:
-        return MONEY_IN
-    if row.mcc in CASH_CODES:
+        return CASH_IN if row.is_cash else MONEY_IN
+    if row.is_fee:
+        return FEE
+    if row.is_cash:
         return CASH
     return TRANSFER if row.mcc in TRANSFER_CODES else PURCHASE
 

@@ -81,5 +81,39 @@ class LateRecordTests(unittest.TestCase):
         self.assertEqual(periods.summary_line(3), "late records moved to their period: 3")
 
 
+class FileMonthTests(unittest.TestCase):
+    def of_file(self, name, day, start="2021-12-16", end="2022-01-15"):
+        return record(day, start, end) | {"source": {"file": name}}
+
+    def test_a_copied_period_start_gives_way_to_the_month_of_the_file(self):
+        items = [self.of_file("2021/January.xlsx", None), self.of_file("2021/December.xlsx", None)]
+
+        moved = periods.use_file_months({"2021/January.xlsx": "2021-12-16", "2021/December.xlsx": "2021-12-16"}, items)
+
+        self.assertEqual([period_of(item) for item in items], [("2021-01-16", "2021-02-15"), ("2021-12-16", "2022-01-15")])
+        self.assertEqual(moved, ["2021/January.xlsx"])
+
+    def test_days_that_follow_the_copied_start_move_with_it(self):
+        items = [self.of_file("2021/January.xlsx", "2021-12-16"), self.of_file("2021/January.xlsx", "2022-01-03")]
+
+        periods.use_file_months({"2021/January.xlsx": "2021-12-16", "2021/December.xlsx": "2021-12-16"}, items)
+
+        self.assertEqual([item["date"] for item in items], ["2021-01-16", "2021-02-03"])
+
+    def test_typed_days_of_the_right_month_stay(self):
+        items = [self.of_file("2025/October.xlsx", day, "2025-09-16", "2025-10-15") for day in ("2025-10-20", "2025-10-14")]
+
+        periods.use_file_months({"2025/October.xlsx": "2025-09-16", "2025/September.xlsx": "2025-09-16"}, items)
+
+        self.assertEqual([item["date"] for item in items], ["2025-10-20", "2025-10-14"])
+        self.assertEqual({period_of(item) for item in items}, {("2025-10-16", "2025-11-15")})
+
+    def test_a_start_that_no_other_file_has_is_kept(self):
+        items = [self.of_file("2021/January.xlsx", None)]
+
+        self.assertEqual(periods.use_file_months({"2021/January.xlsx": "2021-12-16"}, items), [])
+        self.assertEqual(period_of(items[0]), ("2021-12-16", "2022-01-15"))
+
+
 if __name__ == "__main__":
     unittest.main()

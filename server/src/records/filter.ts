@@ -11,6 +11,7 @@ export interface RecordFilter {
   readonly account?: number;
   readonly flow?: 'deposit' | 'withdraw';
   readonly counted?: boolean;
+  readonly cameBack?: boolean;
   readonly planned?: boolean;
   /** Looked for in the note, in the labels and in the Ukrainian names. */
   readonly text?: string;
@@ -70,6 +71,7 @@ export function filterSql(userId: number, filter: RecordFilter): FilterSql {
     conditions.push(`(direction IN ('spend', 'planned')) ${same} (amount_minor > 0)`);
   }
   if (filter.counted !== undefined) conditions.push(`counted = ${bind(filter.counted)}`);
+  if (filter.cameBack !== undefined) conditions.push(`came_back = ${bind(filter.cameBack)}`);
   if (filter.planned !== undefined) {
     conditions.push(`direction ${filter.planned ? '=' : '<>'} 'planned'`);
   }

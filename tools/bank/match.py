@@ -1,4 +1,5 @@
 import itertools
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -34,6 +35,10 @@ OWN_MOVE_SECONDS = 120
 REFUND_DAYS = 60
 # The bank writes this before the shop when it gives the money back.
 CANCELLED = "Скасування. "
+# Merchant category codes of money taken out: a round sum in a period meets a record by chance.
+CASH_CODES = frozenset({6010, 6011})
+# monobank gives cash put in through a terminal the code of a transfer, so its name has to tell.
+TERMINAL = re.compile(r"термінал|\bibox\b", re.IGNORECASE)
 PAID_DIRECTIONS = ("spend", "transfer", "planned")
 
 
@@ -51,10 +56,17 @@ class BankRow:
     balance: int
     hold: bool
     values: frozenset[tuple[str, int]]
+    # What a UKRSIBBANK statement says that the bank did; such a row has a day and no time.
+    kind: str = ""
+    is_fee: bool = False
 
     @property
     def paid(self) -> int:
         return abs(self.amount)
+
+    @property
+    def is_cash(self) -> bool:
+        return self.mcc in CASH_CODES or (self.amount > 0 and TERMINAL.search(self.description) is not None)
 
 
 @dataclass(frozen=True)
@@ -136,8 +148,9 @@ def _day(text: str | None) -> date | None:
     return None if text is None else date.fromisoformat(text)
 
 
-def match(rows: list[BankRow], records: list[SheetRow], owner: str) -> Result:
-    own_moves = _own_moves(rows)
+def match(rows: list[BankRow], records: list[SheetRow], owner: str, moved: frozenset[str] = frozenset()) -> Result:
+    """Pairs the rows with the records; `moved` are rows already known as moves between the user's accounts."""
+    own_moves = moved | _own_moves([row for row in rows if row.id not in moved and not row.kind])
     refunds = _refunds([row for row in rows if row.id not in own_moves])
     compared = [row for row in rows if row.id not in own_moves | refunds]
     paid = _Side([row for row in compared if row.amount < 0], [record for record in records if _is_paid(record)])
@@ -224,7 +237,8 @@ class _Side:
             for before in days:
                 for record in by_day[row.day - timedelta(days=before)]:
                     difference = _difference(row, record)
-                    if difference is not None and difference <= tolerance:
+                    # One hryvnia of rounding is most of a small fee, so a fee has to be exact.
+                    if difference is not None and difference <= (0 if row.is_fee else tolerance):
                         pairs.append((before, difference, row.id, record.id))
         self._take_pairs(how, pairs, can_be_sure=days == (0,))
 
@@ -234,7 +248,7 @@ class _Side:
             (0, 0, row.id, record.id)
             for record in undated
             for row in self.rows.values()
-            if record.period_start <= row.day <= record.period_end and _difference(row, record) == 0
+            if not row.is_cash and record.period_start <= row.day <= record.period_end and _difference(row, record) == 0
         ]
         self._take_pairs(NO_DAY, pairs, can_be_sure=False)
 

@@ -43,8 +43,8 @@
               <span class="status" [class.overdue]="row.overdue">{{ row.status }}</span>
             }
             <span class="kind">{{ row.kind }}</span>
-            @if (row.notCounted) {
-              <span class="not-counted">{{ core().notCounted }}</span>
+            @if (row.leftOut; as text) {
+              <span class="not-counted">{{ text }}</span>
             }
           </td>
           <td

@@ -29,6 +29,9 @@ const COUNTED_TABLES = [
 const CELL = `coalesce(sc.extract_id, 'app ' || r.id)`;
 const FROM_CELLS = 'records AS r LEFT JOIN source_cells AS sc ON sc.id = r.source_cell_id';
 
+// NULL for a record with no mark, as before migration 0018.
+const CAME_BACK = `nullif(to_jsonb(r) ->> 'came_back', 'false')`;
+
 // A column added after migration 0011 is read through to_jsonb, which gives NULL where it does not
 // exist yet, so the same command runs before and after an update.
 const PARTS: Readonly<Record<string, string>> = {
@@ -36,7 +39,8 @@ const PARTS: Readonly<Record<string, string>> = {
     SELECT r.id, r.user_id, r.occurred_on, r.period_start, r.period_end, r.amount_minor, r.currency,
            r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
            r.source_cell_id, extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
-           to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref
+           to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref,
+           ${CAME_BACK} AS came_back
       FROM records AS r LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY r.id`,
   'record labels': `
@@ -47,7 +51,8 @@ const PARTS: Readonly<Record<string, string>> = {
     SELECT ${CELL} AS cell, r.user_id, r.occurred_on, r.period_start, r.period_end, r.amount_minor,
            r.currency, r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
            extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
-           to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref
+           to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref,
+           ${CAME_BACK} AS came_back
       FROM ${FROM_CELLS} LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY cell`,
   'labels by sheet cell': `

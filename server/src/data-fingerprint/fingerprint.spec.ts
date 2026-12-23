@@ -146,6 +146,19 @@ describe('fingerprint', () => {
     expect(differingParts(before, await fingerprint(pool)).sort()).toEqual([...parts].sort());
   });
 
+  it('names the parts that a mark for money that came back changes', async () => {
+    await migrate(pool);
+    await pool.query('UPDATE records SET counted = FALSE WHERE id = 1');
+    const before = await fingerprint(pool);
+
+    await pool.query('UPDATE records SET came_back = TRUE WHERE id = 1');
+
+    expect(differingParts(before, await fingerprint(pool))).toEqual([
+      'records',
+      'records by sheet cell',
+    ]);
+  });
+
   it('counts a part that is missing on either side as a difference', () => {
     expect(differingParts({ a: '1', b: '2' }, { a: '1' })).toEqual(['b']);
     expect(differingParts({ a: '1' }, { a: '1', c: '3' })).toEqual(['c']);

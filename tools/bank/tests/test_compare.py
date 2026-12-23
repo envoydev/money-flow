@@ -3,9 +3,10 @@ import json
 import stat
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import date, datetime
+from unittest import mock
 
-from tools.bank import compare
+from tools.bank import compare, ukrsib
 from tools.bank.match import KYIV
 from tools.sheets.tests import fixtures
 
@@ -127,6 +128,126 @@ class Folder:
             earlier = {mark["label"] for mark in record.get("bank_labels", [])}
             record["tags"] = [t for t in record["tags"] if t not in earlier] + [mark["label"] for mark in entry["labels"]]
             record["bank_labels"] = entry["labels"]
+
+
+SENT = "Переказ коштів на картку іншого банку в UKRSIB online"
+CASH = r"Отримання готівки в банкоматі банку\ZZATM001\UA\X\ZZBANK"
+FEE = "Комісія за переказ коштів"
+
+
+def statement_row(row_id, day, amount, text):
+    when = date.fromisoformat(day)
+    return ukrsib.bank_row(ukrsib.Operation(row_id, "ukrsib-1111", "", when, when, "", text, "UAH", amount, amount, 0))
+
+
+class TwoBankTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Folder(self)
+        (self.folder.bank / "ukrsibbank").mkdir()
+
+    def run_with(self, *rows, problems=()):
+        with mock.patch.object(ukrsib, "load", return_value=(list(rows), list(problems))):
+            return self.folder.run()
+
+    def test_a_transfer_between_the_banks_is_no_income_and_no_missing_payment(self):
+        self.folder.pay("in", "2025-03-10", 50_000, mcc=4829)
+        code, out = self.run_with(statement_row("u-sent", "2025-03-10", -50_000, SENT))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.folder.missing(), {})
+        self.assertIn("set aside: 2 rows of own moves", out)
+
+    def test_a_record_is_paid_from_the_second_bank(self):
+        self.folder.write_down("rent", "2025-03-10", "777.77")
+        self.run_with(statement_row("u-rent", "2025-03-10", -77_777, SENT))
+        section = self.folder.read("review.md").split("## Sheet records with no payment")[1].split("## ")[0]
+        self.assertNotIn("777.77", section)
+        self.assertEqual(self.folder.missing(), {})
+
+    def test_a_fee_is_listed_apart_and_never_marked(self):
+        self.run_with(statement_row("u-fee", "2025-03-10", -500, FEE))
+        self.assertEqual((self.folder.missing()["u-fee"]["Kind"], self.folder.missing()["u-fee"]["Add"]), ("bank fee", ""))
+
+    def test_a_fee_pays_no_record_that_is_only_near_it(self):
+        self.folder.write_down("near", "2025-03-10", "5.60")
+        self.run_with(statement_row("u-fee", "2025-03-10", -500, FEE))
+        self.assertIn("u-fee", self.folder.missing())
+
+    def test_a_statement_that_does_not_add_up_stops_the_run(self):
+        code, out = self.run_with(problems=["ukrsib-1111: the printed money in differs"])
+        self.assertEqual(code, 1)
+        self.assertIn("nothing is written", out)
+        self.assertFalse((self.folder.bank / "missing.md").exists())
+
+    def test_a_record_equal_to_a_move_is_shown_to_the_user(self):
+        self.folder.pay("in", "2025-03-10", 50_000, mcc=4829)
+        self.folder.write_down("moved", "2025-03-10", "500.00")
+        self.run_with(statement_row("u-sent", "2025-03-10", -50_000, SENT))
+        section = self.folder.read("review.md").split("## Records equal to a move")[1].split("## ")[0]
+        self.assertIn("ZZ-text moved", section)
+
+    def test_the_texts_of_the_statements_are_kept_for_the_privacy_check(self):
+        self.run_with(statement_row("u-cash", "2025-03-28", -30_000, CASH))
+        self.assertEqual(json.loads(self.folder.read("ukrsibbank/texts.json")), ["ZZATM001", "ZZBANK"])
+
+    def test_payments_that_differ_only_in_their_note_are_one_open_name(self):
+        text = "Поповнення рахунку безготівковим перерахуванням ____________ ZZ-note"
+        self.run_with(statement_row("a", "2025-03-28", 30_000, f"{text} 1"), statement_row("b", "2025-03-29", 40_000, f"{text} 2"))
+        self.assertIn("| Поповнення рахунку безготівковим перерахуванням | money in | 2 | 700 | 2025 |  |", self.folder.read("open-names.md"))
+
+    def test_the_overview_sets_the_banks_against_the_sheets_for_each_period(self):
+        self.folder.pay("back", "2025-03-28", 10_000, mcc=4829, description="Термінал ZZ")
+        self.folder.write_down("salary", None, "900.00", direction="income")
+        self.folder.write_down("market", "2025-03-30", "150.00")
+        self.run_with(
+            statement_row("u-in", "2025-03-02", 100_000, "Поповнення рахунку безготівковим перерахуванням"),
+            statement_row("u-cash", "2025-03-28", -30_000, CASH),
+        )
+        rows = [line for line in self.folder.read("overview.md").splitlines() if line.startswith("| 2025-03-01")]
+        self.assertEqual(rows, ["| 2025-03-01 | 1000 | 900 | 100 | 4341 | 200 | 4491 | 4341 | 150 |"])
+        self.assertEqual(stat.S_IMODE((self.folder.bank / "overview.md").stat().st_mode), 0o600)
+
+
+    def test_cash_put_in_through_a_terminal_is_no_income(self):
+        self.folder.pay("back", "2025-03-10", 90_000, mcc=4829, description="Термінал ZZ")
+        self.folder.write_down("salary", None, "900.00", direction="income")
+        self.run_with()
+        self.assertEqual(self.folder.missing()["back"]["Kind"], "cash put in")
+
+    def test_the_largest_sums_that_no_record_explains_are_listed_and_keep_the_answers(self):
+        for day in ("2025-03-10", "2025-03-12"):
+            self.folder.pay(f"p{day}", day, -500_000, mcc=4829, description="ZZ-payee")
+        self.folder.pay("in", "2025-03-14", 700_000, mcc=4829, description="ZZ-source")
+        self.run_with()
+        text = self.folder.read("open-names.md")
+        self.assertIn("| ZZ-payee | transfer | 2 | 10000 | 2025 |  |", text)
+        self.assertIn("| ZZ-source | money in | 1 | 7000 | 2025 |  |", text)
+        answered = text.replace("| ZZ-source | money in | 1 | 7000 | 2025 |  |", "| ZZ-source | money in | 1 | 7000 | 2025 | ZZ-loan |")
+        (self.folder.bank / "open-names.md").write_text(answered, encoding="utf-8")
+        self.run_with()
+        self.assertEqual(self.folder.read("open-names.md"), answered)
+
+
+class CameBackTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Folder(self)
+        self.folder.pay("lent", "2025-03-10", -500_000, mcc=4829, description="Zenon Q.")
+        self.folder.pay("back", "2025-03-20", 500_000, mcc=4829, description="Від: Quarz Zenon")
+
+    def test_money_that_came_back_is_neither_missing_nor_in_the_overview(self):
+        self.folder.run()
+        before = self.folder.read("overview.md")
+        self.assertEqual(self.folder.missing(), {})
+        self.assertNotIn("ZZ-text", self.folder.read("review.md").split("## Money that came back")[1].split("## ")[0])
+        for name in ("lent", "back"):
+            self.folder.payments["zz-980"] = [row for row in self.folder.payments["zz-980"] if row["id"] != name]
+        self.folder.run()
+        self.assertEqual(self.folder.read("overview.md"), before)
+
+    def test_a_sheet_record_of_one_side_is_shown_to_the_user(self):
+        self.folder.write_down("loan", "2025-03-10", "5000.00")
+        self.folder.run()
+        section = self.folder.read("review.md").split("## Money that came back")[1].split("## ")[0]
+        self.assertIn("ZZ-text loan", section)
 
 
 class OutputTests(unittest.TestCase):

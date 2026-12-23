@@ -63,6 +63,40 @@ class PrivacyCheckTests(unittest.TestCase):
 
         self.assertEqual(privacy_check.private_labels([records]), set())
 
+    def test_watches_the_texts_of_the_bank_but_not_the_tools_own_words(self):
+        bank = fixtures.temp_dir(self)
+        (bank / "monobank").mkdir()
+        (bank / "monobank" / "month.json").write_text(json.dumps([
+            {"id": "zzPayment1", "description": "ZZ-крамниця", "comment": "ZZ-note", "mcc": 5411, "currencyCode": 980},
+            {"counterName": "ZZ-person", "counterIban": "ZZ00123", "description": "ab", "cashbackType": "UAHx"},
+        ], ensure_ascii=False), encoding="utf-8")
+        (bank / "to-add.json").write_text(json.dumps([
+            {"note": "ZZ-bought", "labels": ["groceries"], "direction": "spend", "day": "2026-01-02", "newField": "ZZ-new"},
+        ]), encoding="utf-8")
+
+        self.assertEqual(privacy_check.bank_texts(bank), {
+            "zzPayment1", "ZZ-крамниця", "ZZ-note", "ZZ-person", "ZZ00123", "ZZ-bought", "ZZ-new"})
+
+    def test_has_no_bank_texts_without_a_bank_folder(self):
+        self.assertEqual(privacy_check.bank_texts(fixtures.temp_dir(self) / "bank"), set())
+
+    def test_finds_a_watched_text_in_the_middle_of_a_longer_word(self):
+        (self.root / "notes.md").write_text("first\nxZZ-крамницяy\n", encoding="utf-8")
+
+        self.assertEqual(self.scan(self.root, {"ZZ-крамниця", "ZZ-absent"}).hits, [("notes.md", 2)])
+
+    def test_finds_a_bank_text_as_a_whole_word_only(self):
+        (self.root / "code.md").write_text("ZZ-shops\nxZZ-shop\nat ZZ-shop.\nZZ-крамниця!\nZZ-крамницям\n", encoding="utf-8")
+
+        found = privacy_check.scan(set(), self.root, [self.root / "code.md"], set(), whole_words={"ZZ-shop", "ZZ-крамниця"})
+
+        self.assertEqual(found.hits, [("code.md", 3), ("code.md", 4)])
+
+    def test_an_allowlisted_bank_text_is_not_reported(self):
+        found = privacy_check.scan(set(), self.root, [self.root / "versions" / "v1.py"], {"ZZ-planted"}, whole_words={"ZZ-planted"})
+
+        self.assertEqual(found.hits, [])
+
     def test_lists_committable_files_and_leaves_ignored_ones_out(self):
         root = fixtures.temp_dir(self)
         subprocess.run(["git", "init", "-q", str(root)], check=True)

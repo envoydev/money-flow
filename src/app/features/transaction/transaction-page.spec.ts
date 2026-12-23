@@ -242,7 +242,12 @@ describe('TransactionPage', () => {
 
     const req = http.expectOne('/api/records/7');
     expect(req.request.method).toBe('PATCH');
-    expect(req.request.body).toEqual({ category: 'ZZ-rent', labels: ['ZZ-food'], counted: true });
+    expect(req.request.body).toEqual({
+      category: 'ZZ-rent',
+      labels: ['ZZ-food'],
+      counted: true,
+      cameBack: false,
+    });
     req.flush({ ...RECORD, category: 'ZZ-rent' });
 
     await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
@@ -286,6 +291,7 @@ describe('TransactionPage', () => {
       category: 'ZZ-daily',
       labels: ['ZZ-food'],
       counted: true,
+      cameBack: false,
       occurredOn: '2026-11-22',
       amountMinor: 2000,
     });
@@ -343,6 +349,39 @@ describe('TransactionPage', () => {
     await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
   });
 
+  it('takes a record from a sheet out of the totals when its money came back', async () => {
+    await openRecord({ ...RECORD, fromSheet: true });
+    const box = field<HTMLInputElement>('transaction-came-back-input');
+    expect(box.checked).toBe(false);
+
+    expect(root().textContent).toContain("turn off 'Include in totals'");
+    box.click();
+    await settle();
+    expect(root().querySelector('#transaction-counted')).toBeNull();
+    expect(root().textContent).not.toContain("turn off 'Include in totals'");
+    await submit();
+
+    const req = http.expectOne('/api/records/7');
+    expect(req.request.body).toMatchObject({ counted: false, cameBack: true });
+    req.flush({ ...RECORD, counted: false, cameBack: true });
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
+  it('counts a record again when its came back box is cleared', async () => {
+    await openRecord({ ...RECORD, counted: false, cameBack: true });
+    expect(root().querySelector('#transaction-counted')).toBeNull();
+
+    field<HTMLInputElement>('transaction-came-back-input').click();
+    await settle();
+    expect(field<HTMLInputElement>('transaction-counted-input').checked).toBe(true);
+    await submit();
+
+    const req = http.expectOne('/api/records/7');
+    expect(req.request.body).toMatchObject({ counted: true, cameBack: false });
+    req.flush(RECORD);
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
   it('starts with a clear box for a record that is not counted', async () => {
     await openRecord({ ...RECORD, counted: false });
 
@@ -356,6 +395,7 @@ describe('TransactionPage', () => {
     expect(root().querySelector('#transaction-day')).toBeNull();
     expect(root().querySelector('.locked')?.textContent).toContain('one side of a move');
     expect(root().textContent).toContain('This changes both sides of the move.');
+    expect(root().querySelector('#transaction-came-back')).toBeNull();
   });
 
   it('shows a record from a sheet as plain text and still saves its category', async () => {
@@ -371,6 +411,7 @@ describe('TransactionPage', () => {
       category: 'ZZ-daily',
       labels: ['ZZ-food'],
       counted: true,
+      cameBack: false,
     });
     again.flush(RECORD);
     await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));

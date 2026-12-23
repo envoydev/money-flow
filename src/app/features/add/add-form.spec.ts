@@ -267,6 +267,7 @@ describe('AddForm', () => {
       category: 'cafe',
       labels: [],
       counted: true,
+      cameBack: false,
       storageId: 4,
     });
     httpMock.expectNone(RECORDS_URL);
@@ -433,6 +434,17 @@ describe('AddForm', () => {
       labels: ['ZZ-food'],
       counted: false,
     });
+    sent.flush(...created());
+  });
+
+  it('sends money that came back as not counted', async () => {
+    await create();
+    await check('add-came-back');
+    expect(host.querySelector('#add-counted')).toBeNull();
+
+    const { body } = await saveWith('5');
+
+    expect(body).toMatchObject({ counted: false, cameBack: true });
     sent.flush(...created());
   });
 
@@ -1001,6 +1013,7 @@ const DRAFT: AddDraft = {
   accountId: '',
   labels: ['ZZ-work'],
   counted: true,
+  cameBack: false,
   notPaid: false,
   leftOver: false,
 };

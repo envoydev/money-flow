@@ -44,6 +44,7 @@ interface Classification {
   category: string | null;
   labels: string[];
   counted: boolean;
+  came_back: boolean;
   classified_at: string;
 }
 
@@ -148,9 +149,10 @@ async function keepClassifications(
   );
   await client.query(
     `UPDATE records AS r
-        SET category_id = k.category_id, user_classified_at = k.classified_at, counted = k.counted
-       FROM unnest($2::bigint[], $3::bigint[], $4::timestamptz[], $5::boolean[])
-              AS k (record_id, category_id, classified_at, counted)
+        SET category_id = k.category_id, user_classified_at = k.classified_at, counted = k.counted,
+            came_back = k.came_back
+       FROM unnest($2::bigint[], $3::bigint[], $4::timestamptz[], $5::boolean[], $6::boolean[])
+              AS k (record_id, category_id, classified_at, counted, came_back)
       WHERE r.id = k.record_id AND r.user_id = $1`,
     [
       userId,
@@ -160,6 +162,7 @@ async function keepClassifications(
       ),
       classified.map((c) => c.classified_at),
       classified.map((c) => c.counted),
+      classified.map((c) => c.came_back),
     ],
   );
   await client.query(
@@ -367,7 +370,7 @@ export async function loadExtraction(
   );
 
   const { rows: classified } = await client.query<Classification>(
-    `SELECT sc.extract_id, c.name AS category, r.user_classified_at::TEXT AS classified_at, r.counted,
+    `SELECT sc.extract_id, c.name AS category, r.user_classified_at::TEXT AS classified_at, r.counted, r.came_back,
             ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
                    WHERE rt.record_id = r.id ORDER BY t.name) AS labels
        FROM records AS r

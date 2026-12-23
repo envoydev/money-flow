@@ -347,8 +347,9 @@ async function recordOf(extractId: string) {
     labels: string[];
     classified: boolean;
     counted: boolean;
+    came_back: boolean;
   }>(
-    `SELECT r.id, c.name AS category, r.user_classified_at IS NOT NULL AS classified, r.counted,
+    `SELECT r.id, c.name AS category, r.user_classified_at IS NOT NULL AS classified, r.counted, r.came_back,
             ARRAY(SELECT t.name FROM record_tags AS rt JOIN tags AS t ON t.id = rt.tag_id
                    WHERE rt.record_id = r.id ORDER BY t.name) AS labels
        FROM records AS r
@@ -472,6 +473,23 @@ describe('the workbook verdicts and the cells to settle', () => {
 
     expect(await recordOf('aaaaaaaaaaaaaaa1')).toMatchObject({ counted: true });
     expect(await recordOf('aaaaaaaaaaaaaaa2')).toMatchObject({ counted: false });
+  });
+
+  it('keeps the mark for money that came back across a second import', async () => {
+    const fixture = anExtraction();
+    await load(fixture);
+    const record = await recordOf('aaaaaaaaaaaaaaa1');
+    await changeRecord(pool, alice.id, record!.id, {
+      category: 'ZZ-food',
+      labels: [],
+      cameBack: true,
+    });
+
+    await load(fixture);
+
+    const kept = await recordOf('aaaaaaaaaaaaaaa1');
+    expect(kept!.id).not.toBe(record!.id);
+    expect(kept).toMatchObject({ counted: false, came_back: true });
   });
 
   it('keeps a bill you marked as paid, with its account, while the sheet still plans it', async () => {

@@ -218,13 +218,24 @@
           }
           <div class="field-wide">
             <mat-checkbox
-              id="add-counted"
-              aria-describedby="add-counted-hint"
-              [formField]="form.counted"
-              >{{ m().counted }}</mat-checkbox
+              id="add-came-back"
+              aria-describedby="add-came-back-hint"
+              [formField]="form.cameBack"
+              >{{ m().cameBack }}</mat-checkbox
             >
-            <p class="hint" id="add-counted-hint">{{ m().countedHint }}</p>
+            <p class="hint" id="add-came-back-hint">{{ m().cameBackHint }}</p>
           </div>
+          @if (!form.cameBack().value()) {
+            <div class="field-wide">
+              <mat-checkbox
+                id="add-counted"
+                aria-describedby="add-counted-hint"
+                [formField]="form.counted"
+                >{{ m().counted }}</mat-checkbox
+              >
+              <p class="hint" id="add-counted-hint">{{ m().countedHint }}</p>
+            </div>
+          }
         </app-more-options>
 
         @if (formError(); as text) {

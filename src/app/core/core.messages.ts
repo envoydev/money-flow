@@ -94,6 +94,10 @@ export const CORE_MESSAGES = translations({
       withdraw: 'Withdraw',
     } satisfies Record<Flow, string>,
     notCounted: 'not counted',
+    cameBack: 'came back',
+    moneyCameBack: 'Money came back',
+    moneyCameBackHint:
+      'For money that you sent and got back, or got and gave back. It is neither spending nor income.',
     countInTotals: 'Include in totals',
     countInTotalsHint: 'Clear this when money only moves between your own places.',
     sheetTitles: {
@@ -167,6 +171,10 @@ export const CORE_MESSAGES = translations({
       withdraw: 'Списання',
     },
     notCounted: 'не враховано',
+    cameBack: 'повернулося',
+    moneyCameBack: 'Гроші повернулися',
+    moneyCameBackHint:
+      'Для грошей, які ви надіслали й отримали назад або отримали й віддали. Це ні витрата, ні дохід.',
     countInTotals: 'Враховувати в підсумках',
     countInTotalsHint: 'Зніміть позначку, якщо гроші лише переходять між вашими місцями.',
     sheetTitles: {

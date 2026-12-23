@@ -34,6 +34,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     categoryKind: null,
     labels: [],
     counted: true,
+    cameBack: false,
     createdAt: '2026-12-01T10:00:00Z',
     ...overrides,
   };

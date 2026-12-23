@@ -35,7 +35,7 @@ interface RecordRow {
   readonly title: string;
   readonly status: string | undefined;
   readonly overdue: boolean;
-  readonly notCounted: boolean;
+  readonly leftOut: string | undefined;
   readonly label: string | null;
   readonly labels: readonly { readonly name: string; readonly title: string }[];
   readonly storage: string | undefined;
@@ -114,7 +114,7 @@ export class RecordList {
       title: record.label ?? blockTitle(record.category, names),
       status: statusOf(record, today, m),
       overdue: isOverdue(record, today),
-      notCounted: !record.counted,
+      leftOut: record.cameBack ? core.cameBack : record.counted ? undefined : core.notCounted,
       label: record.label,
       labels: record.labels.map((name) => ({ name, title: labelTitle(name, names) })),
       storage: record.storageId === null ? undefined : this.storageNames().get(record.storageId),

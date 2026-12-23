@@ -351,6 +351,15 @@ describe('TransactionsPage', () => {
     expect(text()).not.toContain('By label');
   });
 
+  it('shows only the money that came back when its filter is in the address', async () => {
+    await open('/transactions?cameBack=yes');
+
+    const select = root().querySelector<HTMLSelectElement>('select[name="cameBack"]');
+    expect(select?.value).toBe('yes');
+    expect(listRequests().at(-1)?.params.get('cameBack')).toBe('yes');
+    expect(button('Clear filters')).toBeDefined();
+  });
+
   it('keeps the filters in the address when the category is chosen', async () => {
     await open('/transactions?period=2026-11-16');
     const select = root().querySelector<HTMLSelectElement>('select[name="category"]');

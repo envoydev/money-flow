@@ -2,13 +2,14 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from tools.bank import tables
-from tools.bank.match import BankRow, Match, SheetRow
+from tools.bank.match import CASH_CODES, BankRow, Match, SheetRow
 from tools.sheets import daily_labels
 
 SHOP, CODE = "shop", "code"
 # Merchant category codes of money sent, topped up or taken out: they do not say what was bought.
 TRANSFER_CODES = frozenset({4829, 6012, 6051, 6536, 6538})
-CASH_CODES = frozenset({6010, 6011})
+# UKRSIBBANK statements have no merchant category code.
+NO_CODE = 0
 
 MIN_CONTEXT_CODES = 8
 MAX_CONTEXT_PERCENT = 30
@@ -57,7 +58,7 @@ class Rules:
         if row.mcc in TRANSFER_CODES | CASH_CODES:
             return ()
         for kind, tally in ((SHOP, self.shops.get(shop_of(row))), (CODE, self.codes.get(row.mcc))):
-            if tally is None or self.precision[kind].is_weak:
+            if tally is None or (kind == CODE and row.mcc == NO_CODE) or self.precision[kind].is_weak:
                 continue
             rule = rule_name(kind, row)
             labels = [label for label in tally.without(own).proven(kind) if (rule, label) not in self.rejected]
@@ -107,10 +108,10 @@ def learn(
     context = _context_labels(pairs)
     named = [(row, labels - context) for row, labels in pairs if labels - context]
     shops = _tally((shop_of(row), labels) for row, labels in named)
-    codes = _tally((row.mcc, labels) for row, labels in named)
+    codes = _tally((row.mcc, labels) for row, labels in named if row.mcc != NO_CODE)
     precision = {
         SHOP: _precision(SHOP, ((shops[shop_of(row)], labels) for row, labels in named)),
-        CODE: _precision(CODE, ((codes[row.mcc], labels) for row, labels in named)),
+        CODE: _precision(CODE, ((codes[row.mcc], labels) for row, labels in named if row.mcc != NO_CODE)),
     }
     return Rules(shops, codes, context, precision, rejected)
 

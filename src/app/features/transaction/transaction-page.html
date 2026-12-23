@@ -136,17 +136,30 @@
         [suggestions]="labelNames()"
         (labelsChange)="setLabels($event)"
       />
-      <div class="field">
-        <mat-checkbox
-          id="transaction-counted"
-          aria-describedby="transaction-counted-hint"
-          [formField]="fields.counted"
-          >{{ core().countInTotals }}</mat-checkbox
-        >
-        <p class="hint" id="transaction-counted-hint">
-          {{ view.record.moveId === null ? core().countInTotalsHint : m().countsBothSides }}
-        </p>
-      </div>
+      @if (view.record.moveId === null) {
+        <div class="field">
+          <mat-checkbox
+            id="transaction-came-back"
+            aria-describedby="transaction-came-back-hint"
+            [formField]="fields.cameBack"
+            >{{ core().moneyCameBack }}</mat-checkbox
+          >
+          <p class="hint" id="transaction-came-back-hint">{{ core().moneyCameBackHint }}</p>
+        </div>
+      }
+      @if (!fields.cameBack().value()) {
+        <div class="field">
+          <mat-checkbox
+            id="transaction-counted"
+            aria-describedby="transaction-counted-hint"
+            [formField]="fields.counted"
+            >{{ core().countInTotals }}</mat-checkbox
+          >
+          <p class="hint" id="transaction-counted-hint">
+            {{ view.record.moveId === null ? core().countInTotalsHint : m().countsBothSides }}
+          </p>
+        </div>
+      }
       @if (error(); as text) {
         <p class="form-error" role="alert">
           <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
@@ -161,7 +174,12 @@
 
     <div class="delete">
       @if (view.record.fromSheet) {
-        <p class="hint">{{ m().sheetNoDelete(core().countInTotals) }}</p>
+        <p class="hint">
+          {{ m().sheetNoDelete }}
+          @if (!fields.cameBack().value()) {
+            <span>{{ m().sheetLeaveOut(core().countInTotals) }}</span>
+          }
+        </p>
       } @else if (confirming()) {
         <p id="transaction-delete-question">{{ view.confirmText }}</p>
         <button

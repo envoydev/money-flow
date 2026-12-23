@@ -65,6 +65,7 @@ interface TransactionModel {
   category: string;
   labels: string[];
   counted: boolean;
+  cameBack: boolean;
 }
 
 interface ModelSource {
@@ -86,7 +87,9 @@ function toModel({ record, exponent, category }: ModelSource): TransactionModel 
     storageId: String(record?.storageId ?? ''),
     category,
     labels: [...(record?.labels ?? [])],
-    counted: record?.counted ?? true,
+    // Money that came back never counts; with that mark off, the record counts again.
+    counted: record === undefined || record.counted || record.cameBack,
+    cameBack: record?.cameBack ?? false,
   };
 }
 
@@ -106,6 +109,7 @@ function rebased(
     category: pick('category'),
     labels: pick('labels'),
     counted: pick('counted'),
+    cameBack: pick('cameBack'),
   };
 }
 
@@ -332,7 +336,8 @@ export class TransactionPage {
       const saved = await this.#records.patch(view.record.id, {
         category: category === '' ? null : category,
         labels: this.#model().labels,
-        counted: this.#model().counted,
+        counted: this.#model().counted && !this.#model().cameBack,
+        cameBack: this.#model().cameBack,
         ...(correcting ? this.#correction(view.record) : {}),
       });
       this.#changed.notify();

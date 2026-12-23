@@ -32,6 +32,8 @@ export interface MoneyRecord {
   readonly categoryKind: CategoryKind | null;
   readonly labels: readonly string[];
   readonly counted: boolean;
+  /** Money that went out and came back, or the other way round; such a record never counts. */
+  readonly cameBack: boolean;
   readonly createdAt: string;
 }
 
@@ -51,6 +53,8 @@ export interface Correction {
 export interface RecordChange extends Classification {
   /** Whether the record enters the totals; absent keeps it as it is. */
   readonly counted?: boolean;
+  /** True takes the record out of the totals; absent keeps the mark, unless the record counts again. */
+  readonly cameBack?: boolean;
   readonly correction?: Correction;
 }
 
@@ -63,6 +67,7 @@ export interface NewRecord extends Classification {
   readonly storageId: number | null;
   readonly unsettledCellId: number | null;
   readonly counted: boolean;
+  readonly cameBack: boolean;
 }
 
 export interface Position {
@@ -89,6 +94,7 @@ export interface RecordRow {
   category_kind: CategoryKind | null;
   labels: string[];
   counted: boolean;
+  came_back: boolean;
   created_at: Date;
 }
 
@@ -107,7 +113,7 @@ async function canNameStorage(
 }
 
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction, label,
-  storage_id, move_id, unsettled_cell_id, source_cell_id, counted, created_at,
+  storage_id, move_id, unsettled_cell_id, source_cell_id, counted, came_back, created_at,
   ${CATEGORY_NAME} AS category, ${CATEGORY_KIND} AS category_kind,
   ARRAY(SELECT t.name FROM ${VISIBLE_TAGS} ORDER BY t.name) AS labels`;
 
@@ -129,6 +135,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     categoryKind: row.category_kind,
     labels: row.labels,
     counted: row.counted,
+    cameBack: row.came_back,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -196,8 +203,8 @@ export async function createRecord(
       if (cell.dismissed || cell.recorded) return { kind: 'cell_settled' };
     }
     const inserted = await client.query<{ id: number }>(
-      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id, counted)
-       SELECT $1, $2, p.period_start, p.period_end, $3, $4, $5, $6, $7, $8, $9
+      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id, counted, came_back)
+       SELECT $1, $2, p.period_start, p.period_end, $3, $4, $5, $6, $7, $8, $9, $10
          FROM period_for($1, $2) AS p
        RETURNING id`,
       [
@@ -209,7 +216,8 @@ export async function createRecord(
         input.label,
         input.storageId,
         input.unsettledCellId,
-        input.counted,
+        input.counted && !input.cameBack,
+        input.cameBack,
       ],
     );
     const id = inserted.rows[0]?.id;
@@ -257,7 +265,7 @@ async function refusalOf(
 ): Promise<ChangeRefusal | null> {
   const { correction } = change;
   if (correction && row.source_cell_id !== null) return 'sheet_record';
-  if (correction && row.move_id !== null) return 'move_leg';
+  if ((correction || change.cameBack) && row.move_id !== null) return 'move_leg';
   if (row.move_id !== null) return null;
   const storageId = correction?.storageId === undefined ? row.storage_id : correction.storageId;
   return storageId === null || (await canNameStorage(client, row.direction, change.category))
@@ -307,12 +315,12 @@ export async function changeRecord(
     if (why !== null) return { kind: 'refused', why };
     await classify(client, userId, id, change);
     if (change.correction) await correct(client, userId, id, change.correction);
-    if (change.counted !== undefined) {
-      await client.query(
-        'UPDATE records SET counted = $3 WHERE user_id = $1 AND id = ANY($2::bigint[])',
-        [userId, locked.map((row) => row.id), change.counted],
-      );
-    }
+    await mark(
+      client,
+      userId,
+      locked.map((leg) => leg.id),
+      change,
+    );
     await client.query(
       `UPDATE records SET user_classified_at = now(), updated_at = now(), version = version + 1
         WHERE id = $1 AND user_id = $2`,
@@ -320,6 +328,22 @@ export async function changeRecord(
     );
     return { kind: 'changed', record: await readRecord(client, userId, id) };
   });
+}
+
+async function mark(
+  client: pg.PoolClient,
+  userId: number,
+  ids: readonly number[],
+  change: RecordChange,
+): Promise<void> {
+  const counted = change.cameBack ? false : change.counted;
+  const cameBack = change.cameBack ?? (counted ? false : undefined);
+  if (counted === undefined && cameBack === undefined) return;
+  await client.query(
+    `UPDATE records SET counted = coalesce($3, counted), came_back = coalesce($4, came_back)
+      WHERE user_id = $1 AND id = ANY($2::bigint[])`,
+    [userId, ids, counted ?? null, cameBack ?? null],
+  );
 }
 
 async function classify(

@@ -44,6 +44,7 @@ describe('RecordsQuery', () => {
       account: 3,
       flow: 'withdraw',
       counted: 'yes',
+      cameBack: 'no',
       planned: 'no',
       text: 'tea & milk',
       textCategories: ['daily', 'pot:Tea'],
@@ -52,7 +53,7 @@ describe('RecordsQuery', () => {
 
     const req = httpMock.expectOne((r) => r.url === '/api/records');
     expect(req.request.params.toString()).toBe(
-      'year=2026&label=Food&account=3&flow=withdraw&counted=yes&planned=no&q=tea%20%26%20milk&qc=daily&qc=pot:Tea&limit=5',
+      'year=2026&label=Food&account=3&flow=withdraw&counted=yes&cameBack=no&planned=no&q=tea%20%26%20milk&qc=daily&qc=pot:Tea&limit=5',
     );
     req.flush({ items: [], nextCursor: null });
     await result;

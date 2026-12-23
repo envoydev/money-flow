@@ -272,6 +272,7 @@ export class AddForm {
         accountId: account === undefined ? '' : String(account.id),
         labels: [],
         counted: true,
+        cameBack: false,
         notPaid: request.notPaid ?? false,
         leftOver: false,
       };
@@ -527,6 +528,7 @@ export class AddForm {
       accountId: '',
       labels: [],
       counted: true,
+      cameBack: false,
       notPaid: false,
       leftOver: false,
     };
@@ -692,7 +694,8 @@ export class AddForm {
       direction,
       category: category === '' ? null : category,
       labels: model.labels,
-      counted: model.counted,
+      counted: model.counted && !model.cameBack,
+      cameBack: model.cameBack,
       ...(note === '' ? {} : { label: note }),
       ...(this.showAccounts() && model.accountId !== ''
         ? { storageId: Number(model.accountId) }

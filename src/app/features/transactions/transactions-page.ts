@@ -53,6 +53,7 @@ interface Address {
   readonly label: string;
   readonly type: TypeFilter | undefined;
   readonly counted: YesNo | undefined;
+  readonly cameBack: YesNo | undefined;
   readonly text: string;
   readonly period: string | undefined;
   readonly month: string | undefined;
@@ -92,6 +93,7 @@ function filterOf(
     ...(type === 'deposit' || type === 'withdraw' ? { flow: type } : {}),
     ...(type === 'planned' ? { planned: 'yes' as const } : {}),
     ...(address.counted === undefined ? {} : { counted: address.counted }),
+    ...(address.cameBack === undefined ? {} : { cameBack: address.cameBack }),
     ...(address.text === '' ? {} : { text: address.text, textCategories }),
   };
 }
@@ -171,6 +173,7 @@ export class TransactionsPage {
       label: params.get('label') ?? '',
       type: TYPES.find((known) => known === type),
       counted: yesNo(params.get('counted')),
+      cameBack: yesNo(params.get('cameBack')),
       text: params.get('q')?.trim() ?? '',
       period: isDay(period) ? period : undefined,
       month: MONTH_PATTERN.test(month) ? month : undefined,
@@ -280,6 +283,7 @@ export class TransactionsPage {
       a.label !== '' ||
       a.type !== undefined ||
       a.counted !== undefined ||
+      a.cameBack !== undefined ||
       a.text !== ''
     );
   });
@@ -304,6 +308,7 @@ export class TransactionsPage {
       label: a.label,
       type: a.type ?? '',
       counted: a.counted ?? '',
+      cameBack: a.cameBack ?? '',
     };
   });
 
@@ -362,6 +367,12 @@ export class TransactionsPage {
         name: 'counted',
         title: m.inTotals,
         value: value.counted,
+        options: [all, { value: 'yes', title: m.yes }, { value: 'no', title: m.no }],
+      },
+      {
+        name: 'cameBack',
+        title: m.cameBack,
+        value: value.cameBack,
         options: [all, { value: 'yes', title: m.yes }, { value: 'no', title: m.no }],
       },
     ];

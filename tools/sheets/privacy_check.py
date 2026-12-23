@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -10,6 +11,9 @@ from tools.sheets import extract, inventory
 MIN_LENGTH = 4
 PICTURES = {".png", ".ico"}
 ALLOWLIST_FILE = "privacy-allowlist.txt"
+BANK_DIR = inventory.PRIVATE_ROOT / "bank"
+# Every other text in private/bank is watched, so a field that the bank adds later is watched too.
+BANK_WORD_FIELDS = {"add", "cashbackType", "currency", "day", "direction", "labels", "permissions", "type"}
 
 
 @dataclass
@@ -59,44 +63,77 @@ def short_texts(paths: list[Path], block_labels: Path | None = None) -> set[str]
     return {text for text in _private_texts(paths, block_labels) if len(text) < MIN_LENGTH}
 
 
+def _bank_leaves(value, field_name: str = ""):
+    if isinstance(value, str):
+        if field_name not in BANK_WORD_FIELDS:
+            yield value.strip()
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _bank_leaves(item, key)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _bank_leaves(item, field_name)
+
+
+def bank_texts(bank_dir: Path) -> set[str]:
+    return {text for path in bank_dir.rglob("*.json")
+            for text in _bank_leaves(json.loads(path.read_text(encoding="utf-8"))) if len(text) >= MIN_LENGTH}
+
+
+def _possible(watched: set[str], texts: list[str]) -> set[str]:
+    """Drops the texts that cannot be in any file, so that the search by line stays fast."""
+    pieces = {text[start:start + MIN_LENGTH] for text in texts for start in range(len(text) - MIN_LENGTH + 1)}
+    return {label for label in watched
+            if all(label[start:start + MIN_LENGTH] in pieces for start in range(len(label) - MIN_LENGTH + 1))}
+
+
 def committable_files(root: Path) -> list[Path]:
     listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=root,
                             capture_output=True, check=True).stdout.decode("utf-8")
     return sorted(root / name for name in listed.split("\0") if name and (root / name).is_file())
 
 
-def scan(labels: set[str], root: Path, files: list[Path], allowlist: set[str]) -> Scan:
-    watched = labels - allowlist
+def _whole_word(text: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(text)}(?!\w)")
+
+
+def scan(labels: set[str], root: Path, files: list[Path], allowlist: set[str],
+         whole_words: frozenset[str] | set[str] = frozenset()) -> Scan:
+    """Finds a label anywhere in a line, and a text of whole_words only where no letter or digit touches it."""
     found = Scan()
+    texts = {}
     for path in files:
         name = path.relative_to(root).as_posix()
         try:
-            text = path.read_text(encoding="utf-8")
+            texts[name] = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             if path.suffix.lower() in PICTURES:
                 found.pictures += 1
             else:
                 found.unread.append(name)
-            continue
+    watched = _possible(labels - allowlist, list(texts.values()))
+    words = [_whole_word(text) for text in _possible(whole_words - allowlist, list(texts.values()))]
+    for name, text in texts.items():
         found.hits += [(name, number) for number, line in enumerate(text.splitlines(), start=1)
-                       if any(label in line for label in watched)]
+                       if any(label in line for label in watched) or any(word.search(line) for word in words)]
     return found
 
 
 def main() -> int:
     analysis = inventory.ANALYSIS_DIR
     sources = [analysis / "records.jsonl", analysis / "balances.jsonl"], analysis / extract.LABELS_FILE
+    of_bank = bank_texts(BANK_DIR)
     labels = private_labels(*sources)
     allowlist_path = analysis / ALLOWLIST_FILE
     allowlist = {line.strip() for line in allowlist_path.read_text(encoding="utf-8").splitlines() if line.strip()} if allowlist_path.exists() else set()
     root = inventory.PROJECT_ROOT
-    found = scan(labels, root, committable_files(root), allowlist)
+    found = scan(labels, root, committable_files(root), allowlist, whole_words=of_bank)
     for file, count in sorted(Counter(file for file, _ in found.hits).items()):
         lines = ", ".join(str(number) for hit_file, number in found.hits if hit_file == file)
         print(f"  {file}: lines {lines} ({count} hits)")
     for file in found.unread:
         print(f"  {file}: not text, so not checked")
-    print(f"private labels watched: {len(labels - allowlist)} (too short to watch: {len(short_texts(*sources))})")
+    print(f"private labels watched: {len(labels - allowlist)}, bank texts: {len(of_bank - allowlist)} (too short to watch: {len(short_texts(*sources))})")
     print(f"files not checked: {len(found.unread)}, and {found.pictures} pictures")
     print(f"private labels in committable files: {len(found.hits)}")
     return 1 if found.hits or found.unread else 0

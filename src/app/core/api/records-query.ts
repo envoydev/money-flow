@@ -18,6 +18,7 @@ export interface SumsFilter {
   readonly account?: number;
   readonly flow?: 'deposit' | 'withdraw';
   readonly counted?: YesNo;
+  readonly cameBack?: YesNo;
   readonly planned?: YesNo;
   /** Looked for in the note and in the labels. */
   readonly text?: string;
@@ -52,8 +53,19 @@ export interface LabelSums extends Sums {
 }
 
 function sumsParams(filter: SumsFilter): HttpParams {
-  const { period, year, category, label, account, flow, counted, planned, text } = filter;
-  const named = { period, year, category, label, account, flow, counted, planned, q: text };
+  const { period, year, category, label, account, flow, counted, cameBack, planned, text } = filter;
+  const named = {
+    period,
+    year,
+    category,
+    label,
+    account,
+    flow,
+    counted,
+    cameBack,
+    planned,
+    q: text,
+  };
   let params = new HttpParams();
   for (const [name, value] of Object.entries(named)) {
     if (value !== undefined) params = params.set(name, value);

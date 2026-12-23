@@ -26,6 +26,8 @@ export interface MoneyRecord {
   labels: string[];
   /** Whether the record enters the totals. */
   counted: boolean;
+  /** Money that went out and came back, or the other way round; such a record never counts. */
+  cameBack: boolean;
   createdAt: string;
 }
 
@@ -54,12 +56,14 @@ export interface NewRecord {
   labels?: string[];
   unsettledCellId?: number;
   counted?: boolean;
+  cameBack?: boolean;
 }
 
 export interface Classification {
   category: string | null;
   labels: string[];
   counted?: boolean;
+  cameBack?: boolean;
   /** The four a person may correct; the server refuses them on a sheet record or a side of a move. */
   occurredOn?: string;
   amountMinor?: number;

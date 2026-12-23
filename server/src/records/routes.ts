@@ -46,6 +46,7 @@ interface FilterQuery {
   readonly account?: string;
   readonly flow?: 'deposit' | 'withdraw';
   readonly counted?: 'yes' | 'no';
+  readonly cameBack?: 'yes' | 'no';
   readonly planned?: 'yes' | 'no';
   readonly q?: string;
   readonly qc?: string | readonly string[];
@@ -60,6 +61,7 @@ interface ClassifyBody {
   readonly category: string | null;
   readonly labels: readonly string[];
   readonly counted?: boolean;
+  readonly cameBack?: boolean;
   readonly occurredOn?: string;
   readonly amountMinor?: number;
   readonly label?: string | null;
@@ -77,6 +79,7 @@ interface CreateBody {
   readonly labels?: readonly string[];
   readonly unsettledCellId?: number;
   readonly counted?: boolean;
+  readonly cameBack?: boolean;
 }
 
 const categorySchema = { type: ['string', 'null'], maxLength: 200 } as const;
@@ -97,6 +100,7 @@ const filterProperties = {
   account: { type: 'string', pattern: ID_PATTERN },
   flow: { type: 'string', enum: ['deposit', 'withdraw'] },
   counted: yesNoSchema,
+  cameBack: yesNoSchema,
   planned: yesNoSchema,
   q: { type: 'string', minLength: 1, maxLength: MAX_NOTE },
   // One value arrives as a string and more as an array; nothing coerces it here.
@@ -142,6 +146,7 @@ const createSchema = {
       labels: labelsSchema,
       unsettledCellId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
       counted: { type: 'boolean' },
+      cameBack: { type: 'boolean' },
     },
   },
 } as const;
@@ -165,6 +170,7 @@ const classifySchema = {
       category: categorySchema,
       labels: labelsSchema,
       counted: { type: 'boolean' },
+      cameBack: { type: 'boolean' },
       occurredOn: { type: 'string', pattern: DAY_PATTERN },
       amountMinor: amountSchema,
       label: { type: ['string', 'null'], maxLength: 1000 },
@@ -287,7 +293,7 @@ function changeRefused(why: ChangeRefusal): AppError {
 }
 
 function parseFilter(query: FilterQuery): RecordFilter {
-  const { period, year, category, label, account, flow, counted, planned, q, qc } = query;
+  const { period, year, category, label, account, flow, counted, cameBack, planned, q, qc } = query;
   if (period !== undefined && !isRealDay(period))
     throw invalid('not_a_day', 'period must be a real day.');
   return {
@@ -298,6 +304,7 @@ function parseFilter(query: FilterQuery): RecordFilter {
     ...(account === undefined ? {} : { account: Number(account) }),
     ...(flow === undefined ? {} : { flow }),
     ...(counted === undefined ? {} : { counted: counted === 'yes' }),
+    ...(cameBack === undefined ? {} : { cameBack: cameBack === 'yes' }),
     ...(planned === undefined ? {} : { planned: planned === 'yes' }),
     ...(q === undefined ? {} : { text: q }),
     ...(qc === undefined ? {} : { textCategories: typeof qc === 'string' ? [qc] : qc }),
@@ -368,6 +375,7 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             storageId,
             unsettledCellId,
             counted: body.counted ?? true,
+            cameBack: body.cameBack ?? false,
             ...classification,
           });
           if (result.kind === 'storage_needs_direction') throw storageNeedsDirection();
@@ -416,11 +424,12 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
       async (request) => {
         const { user } = authOf(request);
         const id = Number(request.params.id);
-        const { category, labels, counted } = request.body;
+        const { category, labels, counted, cameBack } = request.body;
         const correction = parseCorrection(request.body);
         const change = {
           ...parseClassification(category, labels),
           ...(counted === undefined ? {} : { counted }),
+          ...(cameBack === undefined ? {} : { cameBack }),
           ...(correction === null ? {} : { correction }),
         };
         const result = await changeRecord(pool, user.id, id, change).catch((error: unknown) => {

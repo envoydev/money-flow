@@ -161,6 +161,14 @@ describe('RecordList', () => {
     expect(rows[1]?.textContent).not.toContain('not counted');
   });
 
+  it('says that money came back instead of not counted', async () => {
+    await render([aRecord({ id: 1, counted: false, cameBack: true })]);
+
+    const row = root().querySelector('tbody tr');
+    expect(row?.textContent).toContain('came back');
+    expect(row?.textContent).not.toContain('not counted');
+  });
+
   it('shows every amount with no sign, a spend and an income in their colours', async () => {
     await render([
       aRecord({ id: 1, direction: 'spend', amountMinor: 1250 }),

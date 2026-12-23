@@ -88,6 +88,7 @@ describe('POST /api/records', () => {
       categoryKind: null,
       labels: [],
       counted: true,
+      cameBack: false,
       createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
     });
     expect((await page()).items).toEqual([created]);
@@ -611,6 +612,72 @@ describe('blocks and labels', () => {
   });
 });
 
+describe('the mark for money that came back', () => {
+  const same = { category: null, labels: [] };
+  const back = { counted: false, cameBack: true };
+
+  it('takes a new record out of the totals, whatever the counted mark says', async () => {
+    const id = await idOf({ cameBack: true, counted: true });
+
+    expect((await getOne(id)).json()).toMatchObject(back);
+  });
+
+  it('takes a record out of the totals, and a change that names no mark keeps it', async () => {
+    const id = await idOf({});
+
+    expect((await patch(id, { ...same, cameBack: true })).json()).toMatchObject(back);
+    expect((await patch(id, same)).json()).toMatchObject(back);
+  });
+
+  it('goes away with the mark off, and when the record counts again', async () => {
+    const counts = { counted: true, cameBack: false };
+    const id = await idOf({ cameBack: true });
+
+    expect((await patch(id, { ...same, ...counts })).json()).toMatchObject(counts);
+    await patch(id, { ...same, cameBack: true });
+    expect((await patch(id, { ...same, counted: true })).json()).toMatchObject(counts);
+  });
+
+  it('works on a record from a sheet', async () => {
+    const id = await imported(alice.id, NOVEMBER);
+
+    expect((await patch(id, { ...same, cameBack: true })).json()).toMatchObject(back);
+  });
+
+  it('is refused on a side of a move, which never counts', async () => {
+    const [out] = await moveLegs();
+
+    const res = await patch(out, { ...same, cameBack: true });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.reason).toBe('move_leg');
+    expect((await patch(out, { ...same, cameBack: false })).statusCode).toBe(200);
+  });
+
+  it("leaves another user's record as it is", async () => {
+    const id = await imported(bob.id, NOVEMBER);
+
+    expect((await patch(id, { ...same, cameBack: true })).statusCode).toBe(404);
+    const { rows } = await pool.query('SELECT came_back FROM records WHERE id = $1', [id]);
+    expect(rows).toEqual([{ came_back: false }]);
+  });
+
+  it.each(['no', 0, null])('refuses the mark %j', async (cameBack) => {
+    const id = await idOf({});
+
+    expect((await patch(id, { ...same, cameBack })).statusCode).toBe(400);
+    expect((await create({ ...valid, cameBack })).statusCode).toBe(400);
+  });
+
+  it('filters the list', async () => {
+    const marked = await idOf({ cameBack: true });
+    const plain = await idOf({ counted: false });
+
+    expect(await idsOf('?cameBack=yes')).toEqual([marked]);
+    expect(await idsOf('?cameBack=no')).toEqual([plain]);
+  });
+});
+
 describe('the counted mark', () => {
   const same = { category: null, labels: [] };
 
@@ -911,6 +978,7 @@ describe('searching and filtering the list', () => {
     '?q=',
     '?flow=up',
     '?counted=maybe',
+    '?cameBack=maybe',
     '?planned=1',
     '?account=x',
     '?year=26',

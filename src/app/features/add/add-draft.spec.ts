@@ -12,6 +12,7 @@ const DRAFT: AddDraft = {
   accountId: '3',
   labels: ['ZZ-food'],
   counted: false,
+  cameBack: false,
   notPaid: false,
   leftOver: true,
 };

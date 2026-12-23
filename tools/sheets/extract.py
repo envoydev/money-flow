@@ -277,7 +277,7 @@ def _flag_shared_periods(extraction: Extraction, files: list[str]) -> None:
             extraction.unknowns.append({
                 "source": {"file": relative, "sheet": title, "range": "B1"},
                 "seen": f"the period start in B1 equals the one in {', '.join(sharing)}",
-                "unclear": "which file's period is right; every record of this file keeps the sheet's own dates",
+                "unclear": "which file's period is right; the file whose month differs from it takes the month of its name",
             })
 
 
@@ -356,6 +356,8 @@ def main(arguments: list[str]) -> int:
         return 1
     labels = json.loads((ANALYSIS_DIR / LABELS_FILE).read_text(encoding="utf-8"))
     extraction = extract(inventory.INVENTORY_DIR, groups, labels)
+    starts = {file: start for file, (start, _) in extraction.periods.items()}
+    copied = periods.use_file_months(starts, extraction.records + extraction.balances)
     split = split_items.split_rows(extraction.records, extraction.unknowns, record_id)
     extraction.records, extraction.unknowns = split.records, split.unknowns
     moved = periods.move_late_records(extraction.records)
@@ -366,6 +368,7 @@ def main(arguments: list[str]) -> int:
     write_outputs(extraction, ANALYSIS_DIR)
     _report(extraction)
     print(split_items.summary_line(split.count))
+    print(periods.file_months_line(copied))
     print(periods.summary_line(moved))
     print(daily_labels.summary_line(labelled))
     print(list_flows.summary_line(flows))

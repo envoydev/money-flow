@@ -13,6 +13,7 @@ export interface AddDraft {
   accountId: string;
   labels: string[];
   counted: boolean;
+  cameBack: boolean;
   notPaid: boolean;
   leftOver: boolean;
 }
@@ -24,7 +25,7 @@ interface StoredDraft {
 
 const STORAGE_KEY = 'money-flow.add-draft';
 const TEXT_FIELDS = ['occurredOn', 'amount', 'currency', 'note', 'category', 'accountId'] as const;
-const FLAG_FIELDS = ['refund', 'counted', 'notPaid', 'leftOver'] as const;
+const FLAG_FIELDS = ['refund', 'counted', 'cameBack', 'notPaid', 'leftOver'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
