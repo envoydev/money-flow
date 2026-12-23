@@ -50,6 +50,33 @@ def came_back(rows: list[BankRow]) -> list[tuple[str, str]]:
     })
 
 
+def told(rows: list[BankRow], known: dict) -> set[str]:
+    """The rows that the user says only moved: single rows, names, and what a person sent back of the money given."""
+    names = {name.casefold() for name in known.get("moved_names", [])}
+    aside = {row.id for row in rows if row.id in known.get("moved_rows", []) or _name_of(row) in names}
+    for person in known.get("people", []):
+        own = {name.casefold() for name in person}
+        aside |= _given_back([row for row in rows if row.id not in aside and _name_of(row) in own])
+    return aside
+
+
+def _name_of(row: BankRow) -> str:
+    return row.description.removeprefix(FROM_PERSON).casefold().strip()
+
+
+def _given_back(rows: list[BankRow]) -> set[str]:
+    """All that came back, and the oldest payments that it covers; the others were given away."""
+    aside = {row.id for row in rows if row.amount > 0}
+    left = defaultdict(int)
+    for row in rows:
+        left[row.currency] += max(row.amount, 0)
+    for row in sorted(rows, key=lambda row: row.time):
+        if row.amount < 0 and row.paid <= left[row.currency]:
+            left[row.currency] -= row.paid
+            aside.add(row.id)
+    return aside
+
+
 def _is_same_person(paid: BankRow, received: BankRow) -> bool:
     payee, payer = paid.description.casefold().strip(), received.description.removeprefix(FROM_PERSON).casefold()
     words = payer.split()

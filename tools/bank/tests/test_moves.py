@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from datetime import date, datetime
 
 from tools.bank import moves, ukrsib
@@ -89,6 +90,37 @@ class CameBack(unittest.TestCase):
             mono_row("in", 6, 50_000, name="Від: Quarz Zenon"),
         ]
         self.assertEqual(moves.came_back(rows), [("b", "in")])
+
+
+class ToldByTheUser(unittest.TestCase):
+    PERSON = {"people": [["Ada Zed", "Zeddy"]]}
+
+    def test_named_rows_and_names_are_money_that_only_moved(self):
+        rows = [mono_row("a", 3, -50_000, name="Zorro Exchange"), mono_row("b", 4, 70_000, name="Від: Ivo Q"), mono_row("c", 5, -900)]
+        told = {"moved_rows": ["b"], "moved_names": ["zorro exchange"]}
+        self.assertEqual(moves.told(rows, told), {"a", "b"})
+
+    def test_a_person_gives_back_the_oldest_money_first_and_the_rest_was_given_away(self):
+        rows = [
+            mono_row("new", 9, -30_000, name="Zeddy"), mono_row("old", 2, -40_000, name="Zeddy"),
+            mono_row("back", 12, 45_000, name="Від: Ada Zed"),
+        ]
+        self.assertEqual(moves.told(rows, self.PERSON), {"old", "back"})
+
+    def test_a_smaller_later_payment_still_fits_in_what_came_back(self):
+        rows = [
+            mono_row("large", 2, -90_000, name="Zeddy"), mono_row("small", 3, -10_000, name="Zeddy"),
+            mono_row("back", 12, 20_000, name="Від: Ada Zed"),
+        ]
+        self.assertEqual(moves.told(rows, self.PERSON), {"small", "back"})
+
+    def test_a_longer_name_and_another_currency_are_not_the_person(self):
+        dollars = replace(mono_row("usd", 2, -10_000, name="Zeddy"), currency="USD")
+        rows = [mono_row("shop", 2, -10_000, name="Zeddy Pizza"), dollars, mono_row("back", 12, 45_000, name="Від: Ada Zed")]
+        self.assertEqual(moves.told(rows, self.PERSON), {"back"})
+
+    def test_nothing_told_sets_nothing_aside(self):
+        self.assertEqual(moves.told([mono_row("a", 3, -50_000)], {}), set())
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ DOWNLOAD_DIRNAME, STATEMENTS_DIRNAME = "monobank", "ukrsibbank"
 # The privacy check reads JSON files only, so it gets the texts of the PDF statements from this one.
 TEXTS_FILE = "texts.json"
 OVERVIEW_FILE, NAMES_FILE = "overview.md", "open-names.md"
+# What the user said about payments that the banks cannot explain; the keys are read in moves.told.
+TOLD_FILE = "told.json"
 MISSING_FILE, DEFAULTS_FILE, TO_ADD_FILE = "missing.md", "missing-defaults.json", "to-add.json"
 REVIEW_FILE, RULES_FILE, CHANGED_FILE = "review.md", "rules.md", "app-changed.tsv"
 LABELS_FILE = "bank-labels.json"
@@ -81,6 +83,10 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     result = replace(result, matches=tuple(replace(m, sure=m.sure and not chance.is_weak(m.how)) for m in result.matches))
     returned = moves.came_back([row for row in loaded.rows if row.id not in {*result.own_moves, *result.refunds}])
     result = _without_returned(result, returned)
+    left = set(result.left_rows)
+    told = moves.told([row for row in loaded.rows if row.id in left], _read_told(bank_dir / TOLD_FILE))
+    result = _set_aside(result, told)
+    print(f"told by you: {len(told)} rows set aside")
     rules = labels.learn(list(result.matches), loaded.rows, records, rejected)
     changes = labels.label_changes(list(result.matches), loaded.rows, records, rules)
     open_rows = missing.missing_rows(loaded.rows, records, result, rules)
@@ -286,6 +292,14 @@ def _write_review(
 def _without_returned(result: Result, returned: list[tuple[str, str]]) -> Result:
     """Sets aside the money that came back, unless a sheet record holds a side of it: then the user has to see it."""
     aside = {row_id for pair in returned if not _records_of(result, *pair) for row_id in pair}
+    return _set_aside(result, aside)
+
+
+def _read_told(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _set_aside(result: Result, aside: set[str]) -> Result:
     left = tuple(row_id for row_id in result.left_rows if row_id not in aside)
     return replace(result, refunds=tuple(sorted({*result.refunds, *aside})), left_rows=left)
 

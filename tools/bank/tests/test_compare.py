@@ -249,6 +249,17 @@ class CameBackTests(unittest.TestCase):
         section = self.folder.read("review.md").split("## Money that came back")[1].split("## ")[0]
         self.assertIn("ZZ-text loan", section)
 
+    def test_what_the_user_told_is_set_aside_but_not_a_payment_with_a_record(self):
+        self.folder.pay("known", "2025-03-11", -70_000, mcc=4829, description="Zorro Exchange")
+        self.folder.pay("noted", "2025-03-12", -81_234, mcc=4829, description="Zorro Exchange")
+        self.folder.write_down("noted", "2025-03-12", "812.34")
+        self.folder.run()
+        self.assertEqual(list(self.folder.missing()), ["known"])
+        (self.folder.bank / "told.json").write_text('{"moved_names": ["Zorro Exchange"]}', encoding="utf-8")
+        _, out = self.folder.run()
+        self.assertEqual(self.folder.missing(), {})
+        self.assertIn("told by you: 1 rows set aside", out)
+
 
 class OutputTests(unittest.TestCase):
     def setUp(self):
