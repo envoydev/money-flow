@@ -9,6 +9,7 @@ A personal money tracker for one household. The Angular app talks to a Node HTTP
 - **Budget:** plan a spend per category, month and currency, or copy last month's plans; the Add form shows what was planned, spent and left for the category.
 - **Bills:** what is to pay, overdue and paid in the period. 'Mark as paid' turns a bill into a spend, and Undo turns it back.
 - **Savings:** what each saving and each sum set aside for spending holds, with a target amount and a date when you set them. Money put into a saving leaves the account you name.
+- **From where:** each spend shows the card, the wallet or the saving that paid it. For a record from the sheets the bank's payments name it, with 'probably' where no payment proves it; pick another account on the transaction's page and the next import keeps your choice. These accounts do not move a balance.
 - **Language and theme:** English or Ukrainian, switched in Settings or on the sign-in page, and a light, dark or system theme, switched in the menu or in Settings. Both are kept in the browser.
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
@@ -165,7 +166,7 @@ docker compose up -d --wait
 docker compose run --rm -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --compare /backups/before.json
 ```
 
-- A sheet import gives the sheet records new ids, so after an import `records`, `record labels`, `record flags` and `workbook balances` always differ. The parts `... by sheet cell` name each row by its cell: they differ only where the sheets changed.
+- A sheet import gives the sheet records new ids, so after an import `records`, `record labels`, `record flags` and `workbook balances` always differ. The parts `... by sheet cell` name each row by its cell: they differ only where the sheets changed, and `records by sheet cell` also where an account changed.
 
 - If the first database start failed half way, the `money_flow` role may be missing while PostgreSQL reports healthy. Rerun the init script by hand: `docker compose -f compose.db.yaml exec postgres bash /docker-entrypoint-initdb.d/10-money-flow.sh`. It prints `role money_flow created` or `role money_flow updated`.
 
@@ -240,6 +241,8 @@ docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sh
 - The load is all or nothing, in one transaction. It is saved only when every loaded record, balance and total matches the extraction.
 - A record with no day shows in its sheet's month and counts in the month and year totals.
 - A second run replaces only that user's imported records and balances; records entered in the app stay. The category, the labels and the counted mark you set on an imported record stay, and a bill you marked as paid stays paid. They follow the record when its row moves in the sheet. The app does not delete an imported record, because the next import would bring it back: turn off 'Include in totals' on it instead.
+- The import names the account that paid each spend when `private/analysis/paid-from.json` exists, which `-m tools.bank.compare` writes. It prints `paid from: bank N, probably N, chosen by you N, saving N, no account N`, and adds the accounts it needs. It never adds one twice and never replaces an account that you chose.
+- Take a dump before the import (see above): it is the way back, also for the accounts, because the records get new ids.
 - A bill you paid in the app that the sheet now calls paid keeps the sheet's version. The import names the record, so that you can look at its day.
 
 The import saves nothing and exits 1 in these cases. A dry run stops in the same way:

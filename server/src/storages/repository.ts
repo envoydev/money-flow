@@ -45,6 +45,8 @@ interface BalanceRow {
   amount_minor: number | null;
 }
 
+// A record with a basis only says where its money came from: the incomes beside it are not there, so
+// counting it would make the balance false.
 const LIST_SQL = `
   WITH mine AS (
     SELECT id, name, kind, archived_at IS NOT NULL AS archived FROM storages
@@ -58,7 +60,7 @@ const LIST_SQL = `
            CASE WHEN direction = 'spend' OR (direction = 'transfer' AND move_id IS NULL)
                 THEN -amount_minor ELSE amount_minor END
       FROM records
-     WHERE user_id = $1 AND storage_id IS NOT NULL
+     WHERE user_id = $1 AND storage_id IS NOT NULL AND storage_basis IS NULL
   ), sums AS (
     SELECT storage_id, currency, SUM(amount_minor)::bigint AS amount_minor
       FROM movements

@@ -28,7 +28,11 @@ const NAMES = {
   categories: [aCategory('ZZ-daily'), aCategory('ZZ-rent')],
   labels: [aLabel('ZZ-food')],
 };
-const STORAGES = [aStorage({ id: 1, name: 'ZZ-wallet' }), aStorage({ id: 2, name: 'ZZ-bank' })];
+const STORAGES = [
+  aStorage({ id: 1, name: 'ZZ-wallet' }),
+  aStorage({ id: 2, name: 'ZZ-bank' }),
+  aStorage({ id: 3, name: 'ZZ-closed', archived: true }),
+];
 
 const SAVINGS_URL = '/api/savings?period=2026-12-07';
 const asksForSavings = (record: MoneyRecord): boolean =>
@@ -478,6 +482,67 @@ describe('TransactionPage', () => {
       fact.textContent.trim(),
     );
     expect(facts.slice(-2)).toEqual(['From where?', 'ZZ']);
+    expect(root().querySelector('#transaction-account')).toBeNull();
+  });
+
+  const FROM_SHEET = { ...RECORD, fromSheet: true, storageId: 1, storageGuessed: true };
+  const accountHint = (): string | undefined => {
+    const id = field('transaction-account').getAttribute('aria-describedby');
+    return id === null ? undefined : root().querySelector(`#${id}`)?.textContent.trim();
+  };
+
+  it('lets the user name the account of a sheet record, a closed one too, but no saving', async () => {
+    await openRecord(FROM_SHEET, 7, withSaving);
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank', 'ZZ-closed']);
+    expect(root().querySelector('.edit')?.textContent).toContain('From where?');
+    expect(root().querySelector('.facts')?.textContent).not.toContain('ZZ-wallet');
+    expect(root().querySelector('.locked')?.textContent).not.toContain('account');
+
+    const body = await sentAfter(() => type('transaction-account', '2'));
+
+    expect(body).toEqual({ ...UNCHANGED, storageId: 2 });
+  });
+
+  it.each(['transfer', 'income'] as const)(
+    'keeps the account of a sheet %s as a fact, for only a spend was paid from one',
+    async (direction) => {
+      await openRecord({ ...RECORD, fromSheet: true, direction });
+
+      expect(root().querySelector('#transaction-account')).toBeNull();
+      expect(root().querySelector('.facts')?.textContent).toContain('No account');
+    },
+  );
+
+  it('clears the account of a sheet record', async () => {
+    await openRecord(FROM_SHEET);
+
+    const body = await sentAfter(() => type('transaction-account', ''));
+
+    expect(body).toEqual({ ...UNCHANGED, storageId: null });
+  });
+
+  it('sends no account when only a label of a sheet record changes, so a guess stays one', async () => {
+    await openRecord(FROM_SHEET);
+
+    const body = await sentAfter(async () => {
+      await type('transaction-labels', 'ZZ-new');
+    });
+
+    expect(body).toEqual({ ...UNCHANGED, labels: ['ZZ-food', 'ZZ-new'] });
+  });
+
+  it('says beside the field that the account is a guess, until another one is picked', async () => {
+    await openRecord(FROM_SHEET);
+    expect(accountHint()).toContain('Probably');
+
+    await type('transaction-account', '2');
+    expect(accountHint()).toBeUndefined();
+  });
+
+  it('calls a proven account no guess', async () => {
+    await openRecord({ ...FROM_SHEET, storageGuessed: false });
+
+    expect(accountHint()).toBeUndefined();
   });
 
   it('shows the failure and offers no form when the savings do not load', async () => {
@@ -578,6 +643,8 @@ describe('TransactionPage', () => {
     expect(root().querySelector('.locked')?.textContent).toContain('one side of a move');
     expect(root().textContent).toContain('This changes both sides of the move.');
     expect(root().querySelector('#transaction-came-back')).toBeNull();
+    expect(root().querySelector('#transaction-account')).toBeNull();
+    expect(root().querySelector('.facts')?.textContent).toContain('No account');
   });
 
   it('shows a record from a sheet as plain text and still saves its category', async () => {
@@ -613,11 +680,13 @@ describe('TransactionPage', () => {
 
   it('explains in Ukrainian why a record from a sheet has no Delete', async () => {
     TestBed.inject(I18n).setLang('uk');
-    await openRecord({ ...RECORD, fromSheet: true });
+    await openRecord({ ...RECORD, fromSheet: true, storageId: 1, storageGuessed: true });
 
+    expect(root().textContent).toContain('Ймовірно');
+    expect(root().querySelector('.locked')?.textContent).not.toContain('рахунок');
     expect(button('Видалити')).toBeUndefined();
     expect(root().querySelector('.delete')?.textContent).toContain('«Враховувати в підсумках»');
-    expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food', 'ZZ-wallet', 'ZZ-bank', 'UAH']);
+    expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food', 'ZZ-wallet', 'ZZ-bank', 'ZZ-closed', 'UAH']);
   });
 
   it('deletes after the confirm, notifies and opens the list', async () => {

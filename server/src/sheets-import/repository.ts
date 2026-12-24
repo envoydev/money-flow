@@ -9,6 +9,13 @@ import { type Double, findBankDoubles, findDoubles } from './doubles.ts';
 import { ExtractionError, toMinor, type ExtractedRecord, type Extraction } from './extraction.ts';
 import { readLastImport } from './last-import.ts';
 import { freshRecords, placeMarks, type SheetRecord } from './marks.ts';
+import {
+  countPaidFrom,
+  keepChosenAccounts,
+  namePaidFrom,
+  readChosenAccounts,
+  type PaidFromCounts,
+} from './paid-from.ts';
 
 export interface ImportCounts {
   readonly records: number;
@@ -24,6 +31,9 @@ export interface ImportCounts {
   /** Settled cells that are open again, because the sheet moved and their new place is not clear. */
   readonly settledCellsReopened: number;
   readonly paidBillsKept: number;
+  readonly paidFrom: PaidFromCounts;
+  /** Accounts of the user that got a key of the banks because they had its name. */
+  readonly accountsMatchedByName: number;
   /** Marked records found again at another address. */
   readonly marksMoved: number;
   /** The ids, from before the load, of the marked records that were not found again. */
@@ -423,6 +433,8 @@ export async function loadExtraction(
     [userId],
   );
 
+  const chosenAccounts = await readChosenAccounts(client, userId);
+
   const { rows: categoryMarks } = await client.query<{ id: number }>(
     `SELECT DISTINCT t.id FROM tags AS t
        JOIN record_tags AS rt ON rt.user_id = t.user_id AND rt.tag_id = t.id
@@ -553,6 +565,11 @@ export async function loadExtraction(
   const paidAgain = atTargets(paid, placed.targets);
   const paidBillsKept = await keepPayments(client, userId, paidAgain, recordIdOf);
   await keepSavings(client, userId, atTargets(fromSaving, placed.targets), recordIdOf);
+  const chosenAgain = atTargets(chosenAccounts, placed.targets);
+  await keepChosenAccounts(client, userId, chosenAgain, recordIdOf);
+  const accountsMatchedByName = extraction.paidFrom
+    ? await namePaidFrom(client, userId, extraction.paidFrom, recordIdOf)
+    : 0;
 
   const flags = extraction.flags;
   const flagged = await client.query(
@@ -605,6 +622,8 @@ export async function loadExtraction(
     classificationsKept: kept.length,
     classificationsLost: classified.length - kept.length,
     paidBillsKept,
+    paidFrom: await countPaidFrom(client, userId),
+    accountsMatchedByName,
     marksMoved: placed.moved,
     lostMarks: placed.lost,
     billsPaidInSheet,

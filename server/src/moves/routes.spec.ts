@@ -87,6 +87,7 @@ describe('POST /api/moves', () => {
       periodEnd: '2026-03-15',
       direction: 'transfer',
       note: null,
+      storageGuessed: false,
       moveId: body.id,
       unsettledCellId: null,
       fromSheet: false,

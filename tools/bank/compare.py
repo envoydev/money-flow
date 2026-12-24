@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 
-from tools.bank import download, labels, missing, moves, overview, tables, ukrsib
+from tools.bank import download, labels, missing, moves, overview, paid_from, tables, ukrsib
 from tools.bank.match import DAYS_BEFORE_ROUNDED, PASSES, SAME_DAY, SAME_DAY_ROUNDED, BankRow, Match, Result, SheetRow, match, sheet_row
 from tools.sheets import inventory
 
@@ -15,11 +15,12 @@ DOWNLOAD_DIRNAME, STATEMENTS_DIRNAME = "monobank", "ukrsibbank"
 # The privacy check reads JSON files only, so it gets the texts of the PDF statements from this one.
 TEXTS_FILE = "texts.json"
 OVERVIEW_FILE, NAMES_FILE = "overview.md", "open-names.md"
-# What the user said about payments that the banks cannot explain; the keys are read in moves.told.
+# What the user said about payments that the banks cannot explain; the keys are read in moves.told and paid_from.
 TOLD_FILE = "told.json"
 MISSING_FILE, DEFAULTS_FILE, TO_ADD_FILE = "missing.md", "missing-defaults.json", "to-add.json"
 REVIEW_FILE, RULES_FILE, CHANGED_FILE = "review.md", "rules.md", "app-changed.tsv"
 LABELS_FILE = "bank-labels.json"
+PAID_FROM_FILE = "paid-from.json"
 
 MISSING_COLUMNS = ("Bank id", "Kind", "Day", "Amount", "Currency", "Note", "Labels", "Add", "Why")
 RULE_COLUMNS = ("Rule", "Label", "Matches", "Right", "Wrong", "Shops", "Use")
@@ -61,6 +62,8 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
         choices = _read_choices(bank_dir)
         rejected = _read_rejected(bank_dir / RULES_FILE)
         named = tables.read_table(bank_dir / NAMES_FILE, overview.OPEN_COLUMNS)
+        known = _read_told(bank_dir / TOLD_FILE)
+        paid_from.unsure_answer(known)
     except ValueError as error:
         print(f"stopped: {error}")
         return 1
@@ -68,6 +71,11 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     if loaded.problems:
         print("partial: the download or a statement is not whole, nothing is written")
         print("\n".join(f"  {problem}" for problem in loaded.problems))
+        return 1
+    try:
+        paid_from.account_names(loaded.rows)
+    except ValueError as error:
+        print(f"stopped: {error}")
         return 1
     lines = (analysis_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()
     raw_records = {record["id"]: record for record in map(json.loads, lines)}
@@ -84,19 +92,22 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     returned = moves.came_back([row for row in loaded.rows if row.id not in {*result.own_moves, *result.refunds}])
     result = _without_returned(result, returned)
     left = set(result.left_rows)
-    told = moves.told([row for row in loaded.rows if row.id in left], _read_told(bank_dir / TOLD_FILE))
+    told = moves.told([row for row in loaded.rows if row.id in left], known)
     result = _set_aside(result, told)
     print(f"told by you: {len(told)} rows set aside")
     rules = labels.learn(list(result.matches), loaded.rows, records, rejected)
     changes = labels.label_changes(list(result.matches), loaded.rows, records, rules)
     open_rows = missing.missing_rows(loaded.rows, records, result, rules)
-    _write_missing(bank_dir, open_rows, choices)
+    marked = _write_missing(bank_dir, open_rows, choices)
     tables.write_json(analysis_dir / LABELS_FILE, _bank_labels(changes.additions, raw_records))
+    paid = paid_from.build(loaded.rows, list(raw_records.values()), result.matches, known, marked)
+    tables.write_json(analysis_dir / PAID_FROM_FILE, paid.content)
     _write_rules(bank_dir / RULES_FILE, rules, loaded.rows, result)
     _write_review(bank_dir, loaded, records, result, changes, choices, returned)
     tables.write_private(bank_dir / OVERVIEW_FILE, overview.text(loaded.rows, records, result))
     tables.write_private(bank_dir / NAMES_FILE, overview.open_names(open_rows, named))
     _print_labels(changes, rules)
+    print(paid.summary())
     _print_missing(bank_dir, open_rows)
     return 0
 
@@ -144,7 +155,8 @@ def _read_rejected(path: Path) -> frozenset[tuple[str, str]]:
     return frozenset((row["Rule"], row["Label"]) for row in rows if row["Use"].casefold() == "no")
 
 
-def _write_missing(bank_dir: Path, open_rows: list[missing.MissingRow], choices: Choices) -> None:
+def _write_missing(bank_dir: Path, open_rows: list[missing.MissingRow], choices: Choices) -> frozenset[str]:
+    """Writes the open rows and gives the payments that were ever marked for the app."""
     lines, defaults, to_add = [], {}, []
     for item in open_rows:
         row, own = item.row, choices.cells.get(item.row.id, {})
@@ -166,6 +178,7 @@ def _write_missing(bank_dir: Path, open_rows: list[missing.MissingRow], choices:
     marked = choices.marked | {purchase["bankRef"] for purchase in to_add}
     tables.write_json(bank_dir / DEFAULTS_FILE, {"defaults": defaults, "marked": sorted(marked)})
     tables.write_json(bank_dir / TO_ADD_FILE, to_add)
+    return marked
 
 
 def _why(item: missing.MissingRow) -> str:

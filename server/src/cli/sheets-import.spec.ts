@@ -2,7 +2,7 @@ import { access, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestPool, resetDatabase, truncateUsers } from '../../test/db.ts';
-import { aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts';
+import { aPaidFrom, aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts';
 import { createTestUser } from '../../test/users.ts';
 import { migrate } from '../db/migrate.ts';
 import { runSheetsImport } from './sheets-import.ts';
@@ -66,6 +66,7 @@ const SETTLE =
   'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 0, paid bills kept: 0';
 const MARKS = 'marks moved: 0, lost: 0, bills paid in the sheet: 0';
 const TEXTS = 'texts translated by known words 0, no translation yet 0';
+const NO_ACCOUNTS = 'paid-from.json is missing, no account is given';
 
 async function mark(extractId: string, change: string): Promise<number> {
   const { rows } = await pool.query<{ id: number }>(
@@ -99,7 +100,7 @@ describe('sheets:import', () => {
     const dir = await dirFor();
 
     expect(await runSheetsImport(['alice', dir, '--dry-run'], run.deps)).toBe(0);
-    expect(run.out).toEqual([COUNTS, SETTLE, MARKS, TEXTS, 'dry run - nothing saved']);
+    expect(run.out).toEqual([COUNTS, SETTLE, MARKS, TEXTS, NO_ACCOUNTS, 'dry run - nothing saved']);
     expect(await recordCount()).toBe(0);
     expect(await exists(join(dir, 'import-report.md'))).toBe(false);
   });
@@ -114,6 +115,7 @@ describe('sheets:import', () => {
       SETTLE,
       MARKS,
       TEXTS,
+      NO_ACCOUNTS,
       `report written to ${join(dir, 'import-report.md')}`,
     ]);
     expect(run.err).toEqual([]);
@@ -121,6 +123,23 @@ describe('sheets:import', () => {
     const report = await readFile(join(dir, 'import-report.md'), 'utf8');
     expect(report).toContain('| ZZ-2026/ZZ-april.xlsx | ZZ-sheet | H9 | text in an amount cell |');
     expect(report).toContain('| ZZ-2026/ZZ-april.xlsx | ZZ-sheet!D20 |');
+  });
+
+  it('says how many spends each kind of account paid, and which accounts it found by name', async () => {
+    const run = io();
+    const fixture = anExtraction();
+    fixture.paidFrom = aPaidFrom(fixture.records, { aaaaaaaaaaaaaaa1: ['zz-card-980', 'bank'] });
+    await pool.query(
+      `INSERT INTO storages (user_id, name, kind) SELECT id, 'zz-card', 'bank_account' FROM users`,
+    );
+
+    expect(await runSheetsImport(['alice', await dirFor(fixture), '--dry-run'], run.deps)).toBe(0);
+
+    expect(run.out).toContain(
+      'paid from: bank 1, probably 1, chosen by you 0, saving 0, no account 0',
+    );
+    expect(run.out).toContain('accounts matched by name: 1');
+    expect(run.out).not.toContain(NO_ACCOUNTS);
   });
 
   it('prints the usage line for a flag it does not know', async () => {
@@ -151,6 +170,7 @@ describe('sheets:import', () => {
       'cells to settle: 1, totals failing: 1, classifications kept: 0, lost: 1, paid bills kept: 0',
       'marks moved: 0, lost: 1, bills paid in the sheet: 0',
       TEXTS,
+      NO_ACCOUNTS,
     ];
 
     it.each([{ flags: [] }, { flags: ['--dry-run'] }])(

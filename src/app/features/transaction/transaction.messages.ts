@@ -15,6 +15,8 @@ export const TRANSACTION_MESSAGES = translations({
     account: 'Account',
     paidFrom: 'From where?',
     noAccount: 'No account',
+    accountGuessed:
+      'Probably: no payment of the bank proves it. Pick another place if it is wrong.',
     savings: 'Savings',
     category: 'Category',
     chooseDay: 'Choose a day.',
@@ -22,7 +24,7 @@ export const TRANSACTION_MESSAGES = translations({
     lockedMove:
       'This is one side of a move, so its amount, day, note and account stay as they are. To change them, delete the move and add it again.',
     lockedSheet:
-      'This transaction comes from a sheet, so its amount, day, note and account stay as they are. Change it in the sheet and import again.',
+      'This transaction comes from a sheet, so its amount, day and note stay as they are. Change it in the sheet and import again.',
     sheetNoDelete: 'A transaction from a sheet cannot be deleted here.',
     sheetLeaveOut: (counted: string) =>
       `To leave it out of the totals, turn off '${counted}' and save.`,
@@ -51,6 +53,8 @@ export const TRANSACTION_MESSAGES = translations({
     account: 'Рахунок',
     paidFrom: 'Звідки?',
     noAccount: 'Без рахунку',
+    accountGuessed:
+      'Ймовірно: жоден платіж банку цього не доводить. Якщо це не так, оберіть інше місце.',
     savings: 'Заощадження',
     category: 'Категорія',
     chooseDay: 'Оберіть день.',
@@ -58,7 +62,7 @@ export const TRANSACTION_MESSAGES = translations({
     lockedMove:
       'Це одна сторона переказу, тож її сума, день, нотатка й рахунок не змінюються. Щоб їх змінити, видаліть переказ і додайте його знову.',
     lockedSheet:
-      'Ця операція із таблиці, тож її сума, день, нотатка й рахунок не змінюються. Змініть її в таблиці й імпортуйте ще раз.',
+      'Ця операція із таблиці, тож її сума, день і нотатка не змінюються. Змініть її в таблиці й імпортуйте ще раз.',
     sheetNoDelete: 'Операцію з таблиці тут не можна видалити.',
     sheetLeaveOut: (counted: string) =>
       `Щоб не враховувати її в підсумках, зніміть позначку «${counted}» і збережіть.`,

@@ -16,11 +16,13 @@ export interface MoneyRecord {
   direction: Direction;
   note: string | null;
   storageId: number | null;
+  /** The import named this account and no payment proves it. */
+  storageGuessed: boolean;
   moveId: number | null;
   /** The name of the saving that paid this spend; its balance goes down with it. */
   saving: string | null;
   unsettledCellId: number | null;
-  /** Its amount, day, note and account change only in the workbook. */
+  /** Its amount, day and note change only in the workbook. */
   fromSheet: boolean;
   category: string | null;
   /** Null for a record with no category. */

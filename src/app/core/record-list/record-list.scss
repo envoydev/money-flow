@@ -50,6 +50,7 @@
 }
 
 .when,
+.guess,
 .period,
 .flow,
 .kind,
@@ -86,11 +87,13 @@
 }
 
 .kind,
+.guess,
 .period,
 .not-counted {
   font: var(--mat-sys-body-small);
 }
 
+.guess,
 .not-counted {
   font-style: italic;
 }

@@ -220,6 +220,36 @@ describe('fingerprint', () => {
     ]);
   });
 
+  it('names an account that was filled in, and 0 differences across migration 0022', async () => {
+    await migrate(pool, { upTo: 21 });
+    const before = await fingerprint(pool);
+    await migrate(pool, { upTo: 22 });
+    expect(differingParts(before, await fingerprint(pool))).toEqual([]);
+
+    await pool.query('UPDATE records SET storage_id = NULL WHERE id = 1');
+    const unnamed = await fingerprint(pool);
+    await pool.query(
+      `UPDATE records SET storage_id = (SELECT min(id) FROM storages), storage_basis = 'guess' WHERE id = 1`,
+    );
+
+    expect(differingParts(unnamed, await fingerprint(pool))).toEqual([
+      'records',
+      'records by sheet cell',
+    ]);
+  });
+
+  it('names the records parts when only the reason of an account changes', async () => {
+    await migrate(pool, { upTo: 22 });
+    await pool.query(`UPDATE records SET storage_basis = 'guess' WHERE id = 1`);
+    const guessed = await fingerprint(pool);
+    await pool.query(`UPDATE records SET storage_basis = 'bank' WHERE id = 1`);
+
+    expect(differingParts(guessed, await fingerprint(pool))).toEqual([
+      'records',
+      'records by sheet cell',
+    ]);
+  });
+
   it('counts a part that is missing on either side as a difference', () => {
     expect(differingParts({ a: '1', b: '2' }, { a: '1' })).toEqual(['b']);
     expect(differingParts({ a: '1' }, { a: '1', c: '3' })).toEqual(['c']);

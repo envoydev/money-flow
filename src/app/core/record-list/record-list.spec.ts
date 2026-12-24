@@ -16,6 +16,11 @@ describe('RecordList', () => {
 
   const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
 
+  const places = (): string[] =>
+    [...root().querySelectorAll('tbody td.account')].map((td) =>
+      td.textContent.trim().replace(/\s+/g, ' '),
+    );
+
   async function render(records: MoneyRecord[]): Promise<void> {
     fixture.componentRef.setInput('records', records);
     fixture.componentRef.setInput('exponents', new Map([['USD', 2]]));
@@ -136,8 +141,16 @@ describe('RecordList', () => {
       aRecord({ id: 2, category: 'savings:ZZ-car', saving: 'savings:ZZ-car' }),
     ]);
 
-    const places = [...root().querySelectorAll('tbody td.account')].map((td) => td.textContent);
-    expect(places).toEqual(['ZZ-car', '']);
+    expect(places()).toEqual(['ZZ-car', '']);
+  });
+
+  it('says that an account is probable only where no payment proves it', async () => {
+    await render([
+      aRecord({ id: 1, storageId: 3, storageGuessed: true }),
+      aRecord({ id: 2, storageId: 3 }),
+    ]);
+
+    expect(places()).toEqual(['ZZ-bank probably', 'ZZ-bank']);
   });
 
   it('names each record period beside its day when asked', async () => {
@@ -225,8 +238,10 @@ describe('RecordList', () => {
       aRecord({ id: 1, direction: 'planned', occurredOn: null, labels: ['ZZ-food'] }),
       aRecord({ id: 2, direction: 'spend', amountMinor: -100, storageId: 3, category: 'daily' }),
       aRecord({ id: 3, moveId: 4, direction: 'transfer', amountMinor: -100, counted: false }),
+      aRecord({ id: 4, storageId: 3, storageGuessed: true }),
     ]);
 
+    expect(root().textContent).toContain('ймовірно');
     expect(root().textContent).toContain('без дня');
     expect(root().textContent).toContain('не враховано');
     expectNoEnglish(root(), ['ZZ-food', 'ZZ-bank']);

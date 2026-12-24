@@ -12,6 +12,7 @@ import {
   SAVING_NAME,
   VISIBLE_TAGS,
 } from './filter.ts';
+import { basisAfterChange, sameMarks } from './account.ts';
 import { savingIdSql, savingRefusal, type SavingRefusal } from './saving.ts';
 
 export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
@@ -27,6 +28,8 @@ export interface MoneyRecord {
   readonly direction: Direction;
   readonly note: string | null;
   readonly storageId: number | null;
+  /** The account comes from an import that could not prove it. */
+  readonly storageGuessed: boolean;
   readonly moveId: number | null;
   /** The name of the saving that paid this spend; its balance goes down with it. */
   readonly saving: string | null;
@@ -94,6 +97,7 @@ export interface RecordRow {
   direction: Direction;
   label: string | null;
   storage_id: number | null;
+  storage_guessed: boolean;
   move_id: number | null;
   saving: string | null;
   source_cell_id: number | null;
@@ -121,7 +125,8 @@ async function canNameStorage(
 }
 
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction,
-  storage_id, move_id, unsettled_cell_id, source_cell_id, counted, came_back, created_at,
+  storage_id, storage_basis IS NOT DISTINCT FROM 'guess' AS storage_guessed,
+  move_id, unsettled_cell_id, source_cell_id, counted, came_back, created_at,
   ${shownText('records')} AS label,
   ${CATEGORY_NAME} AS category, ${CATEGORY_KIND} AS category_kind, ${SAVING_NAME} AS saving,
   ARRAY(SELECT t.name FROM ${VISIBLE_TAGS} ORDER BY t.name) AS labels`;
@@ -137,6 +142,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     direction: row.direction,
     note: row.label,
     storageId: row.storage_id,
+    storageGuessed: row.storage_guessed,
     moveId: row.move_id,
     saving: row.saving,
     unsettledCellId: row.unsettled_cell_id,
@@ -248,6 +254,8 @@ interface LockedRow {
   source_cell_id: number | null;
   direction: Direction;
   storage_id: number | null;
+  bank_ref: string | null;
+  paid_on: string | null;
   saving: string | null;
 }
 
@@ -258,7 +266,7 @@ async function lockWithMove(
   id: number,
 ): Promise<LockedRow[]> {
   const { rows } = await client.query<LockedRow>(
-    `SELECT id, move_id, source_cell_id, direction, storage_id, ${SAVING_NAME} AS saving FROM records
+    `SELECT id, move_id, source_cell_id, direction, storage_id, bank_ref, paid_on, ${SAVING_NAME} AS saving FROM records
       WHERE user_id = $2
         AND (id = $1 OR move_id = (SELECT move_id FROM records WHERE id = $1 AND user_id = $2))
       ORDER BY id
@@ -275,6 +283,12 @@ export type ChangeResult =
   | { readonly kind: 'changed'; readonly record: MoneyRecord }
   | { readonly kind: 'refused'; readonly why: ChangeRefusal };
 
+/** A sheet holds no account, so an import keeps the user's; everything else it would write back. */
+function changesAccountOnly(row: LockedRow, correction: Correction): boolean {
+  const { storageId: _account, ...rest } = correction;
+  return row.saving === null && Object.values(rest).every((value) => value === undefined);
+}
+
 async function refusalOf(
   client: pg.PoolClient,
   userId: number,
@@ -282,7 +296,9 @@ async function refusalOf(
   change: RecordChange,
 ): Promise<ChangeRefusal | null> {
   const { correction } = change;
-  if (correction && row.source_cell_id !== null) return 'sheet_record';
+  if (correction && row.source_cell_id !== null && !changesAccountOnly(row, correction)) {
+    return 'sheet_record';
+  }
   if ((correction || change.cameBack) && row.move_id !== null) return 'move_leg';
   if (row.move_id !== null) return null;
   const storageId = correction?.storageId === undefined ? row.storage_id : correction.storageId;
@@ -302,6 +318,7 @@ async function correct(
   client: pg.PoolClient,
   userId: number,
   id: number,
+  row: LockedRow,
   { occurredOn, amountMinor, note, storageId, saving }: Correction,
 ): Promise<void> {
   const values: unknown[] = [id, userId];
@@ -311,6 +328,16 @@ async function correct(
   if (note !== undefined) sets.push(`label = ${bind(note)}`);
   if (storageId !== undefined) sets.push(`storage_id = ${bind(storageId)}`);
   if (saving !== undefined) sets.push(`saving_id = ${savingIdSql('$2', bind(saving))}`);
+  if (storageId !== undefined || saving !== undefined) {
+    const basis = basisAfterChange({
+      fromSheet: row.source_cell_id !== null,
+      fromBank: row.bank_ref !== null,
+      paidInApp: row.paid_on !== null,
+      storageId: storageId === undefined ? row.storage_id : storageId,
+      saving: saving === undefined ? row.saving : saving,
+    });
+    sets.push(`storage_basis = ${bind(basis)}`);
+  }
   if (occurredOn !== undefined) {
     const day = `${bind(occurredOn)}::date`;
     sets.push(
@@ -339,8 +366,10 @@ export async function changeRecord(
     if (!row) return { kind: 'refused', why: 'missing' };
     const why = await refusalOf(client, userId, row, change);
     if (why !== null) return { kind: 'refused', why };
+    const namesAccount = change.correction?.storageId !== undefined;
+    const accountOnly = namesAccount && sameMarks(await readRecord(client, userId, id), change);
     await classify(client, userId, id, change);
-    if (change.correction) await correct(client, userId, id, change.correction);
+    if (change.correction) await correct(client, userId, id, row, change.correction);
     await mark(
       client,
       userId,
@@ -348,9 +377,11 @@ export async function changeRecord(
       change,
     );
     await client.query(
-      `UPDATE records SET user_classified_at = now(), updated_at = now(), version = version + 1
+      `UPDATE records
+          SET user_classified_at = CASE WHEN $3 THEN user_classified_at ELSE now() END,
+              updated_at = now(), version = version + 1
         WHERE id = $1 AND user_id = $2`,
-      [id, userId],
+      [id, userId, accountOnly],
     );
     return { kind: 'changed', record: await readRecord(client, userId, id) };
   });

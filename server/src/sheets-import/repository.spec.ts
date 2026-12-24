@@ -92,6 +92,8 @@ const LOADED = {
     doubled: [],
     textsTranslated: 0,
     textsUntranslated: 0,
+    paidFrom: { bank: 0, guess: 0, chosen: 0, saving: 0, none: 2 },
+    accountsMatchedByName: 0,
   },
 } as const;
 
@@ -225,7 +227,8 @@ describe('importSheets', () => {
 
     const again = await importSheets(pool, 'alice', await extractionOf(), { dryRun: false });
 
-    expect(again).toEqual(LOADED);
+    const paidFrom = { ...LOADED.counts.paidFrom, none: 3 };
+    expect(again).toEqual({ ...LOADED, counts: { ...LOADED.counts, paidFrom } });
     expect(await rowCounts()).toEqual(after);
     const { rows } = await pool.query<{ label: string; amount_minor: number }>(
       'SELECT label, amount_minor FROM records WHERE id = $1',

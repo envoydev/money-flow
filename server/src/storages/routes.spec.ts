@@ -274,6 +274,24 @@ describe('GET /api/storages', () => {
     expect((await list())[0]!.balances).toEqual([{ currency: 'UAH', amountMinor: 75000 }]);
   });
 
+  it('leaves an account that was filled in later out of the balance', async () => {
+    const id = await createdId({
+      name: 'Bank',
+      kind: 'bank_account',
+      openings: [{ currency: 'UAH', amountMinor: 10000 }],
+    });
+    for (const basis of ['bank', 'guess', 'chosen']) {
+      await addRecord(alice.id, id, 'spend', 5000);
+      await pool.query(
+        'UPDATE records SET storage_basis = $1 WHERE id = (SELECT max(id) FROM records)',
+        [basis],
+      );
+    }
+    await addRecord(alice.id, id, 'spend', 1000);
+
+    expect((await list())[0]!.balances).toEqual([{ currency: 'UAH', amountMinor: 9000 }]);
+  });
+
   it('takes money put into savings out of the account, and gives money taken out back to it', async () => {
     const bank = await createdId({
       name: 'Bank',

@@ -61,6 +61,12 @@ import { TRANSACTION_MESSAGES } from './transaction.messages';
 const LIST_PATH = '/transactions';
 const DIRECTIONS_WITH_ACCOUNT: readonly Direction[] = ['spend', 'income', 'transfer'];
 
+/** A move holds its own two accounts; of the sheet records only a spend that no saving paid takes one. */
+function picksAccount(record: MoneyRecord): boolean {
+  if (record.fromSheet) return record.direction === 'spend' && record.saving === null;
+  return DIRECTIONS_WITH_ACCOUNT.includes(record.direction) && record.moveId === null;
+}
+
 interface TransactionModel {
   amount: string;
   day: string;
@@ -251,6 +257,8 @@ export class TransactionPage {
     const storages = this.#storages.value().items;
     const stored = storages.find((s) => s.id === record.storageId);
     const savings = this.#savingsToPick(record);
+    const isSheetSpend = record.fromSheet && record.direction === 'spend';
+    const asksFromWhere = record.saving !== null || savings.length > 0 || isSheetSpend;
     return {
       record,
       amount: formatMoney(Math.abs(record.amountMinor), exponent, record.currency),
@@ -269,11 +277,21 @@ export class TransactionPage {
           ? (stored?.name ?? m.noAccount)
           : categoryTitle(record.saving, this.#nameTexts()),
       hasAccount: DIRECTIONS_WITH_ACCOUNT.includes(record.direction),
-      accounts: storages.filter((s: Storage) => !s.archived || s.id === record.storageId),
-      accountLabel: record.saving === null && savings.length === 0 ? m.account : m.paidFrom,
+      picksAccount: picksAccount(record),
+      // A closed account may have paid an old spend of a sheet.
+      accounts: storages.filter(
+        (s: Storage) => record.fromSheet || !s.archived || s.id === record.storageId,
+      ),
+      accountLabel: asksFromWhere ? m.paidFrom : m.account,
       savings,
       confirmText: record.moveId === null ? m.deleteOne : m.deleteMove,
     };
+  });
+
+  /** Whether the field still holds the account that the import guessed. */
+  protected readonly accountGuessed = computed(() => {
+    const record = this.#loaded();
+    return record?.storageGuessed === true && this.#model().paidFrom === paidFromValue(record);
   });
 
   /** The savings in the currency of the record, and the one that paid it. */
@@ -388,6 +406,7 @@ export class TransactionPage {
         counted: this.#model().counted && !this.#model().cameBack,
         cameBack: this.#model().cameBack,
         ...(correcting ? this.#correction(view.record) : {}),
+        ...(view.picksAccount ? this.#newPlace(view.record) : {}),
       });
       this.#changed.notify();
       const moved = saved.periodStart !== view.record.periodStart;
@@ -490,13 +509,19 @@ export class TransactionPage {
     const parsed = parseAmount(model.amount, this.#exponent() ?? 0);
     const stored = Math.abs(record.amountMinor);
     const note = model.note.trim();
-    const { storageId, saving } = paidFromOf(model.paidFrom);
     return {
       ...(parsed.ok && parsed.minor !== stored
         ? { amountMinor: record.amountMinor < 0 ? -parsed.minor : parsed.minor }
         : {}),
       ...(model.day !== '' && model.day !== record.occurredOn ? { occurredOn: model.day } : {}),
       ...(note !== (record.note ?? '') ? { note: note === '' ? null : note } : {}),
+    };
+  }
+
+  /** The account or the saving that the user picked in place of the stored one. */
+  #newPlace(record: MoneyRecord): Correction {
+    const { storageId, saving } = paidFromOf(this.#model().paidFrom);
+    return {
       ...(storageId !== record.storageId ? { storageId } : {}),
       ...(saving !== record.saving ? { saving } : {}),
     };

@@ -4,7 +4,7 @@ import type { MarkedRecord, SheetRecord } from './marks.ts';
 
 export interface LastImport {
   readonly records: readonly SheetRecord[];
-  /** The records that the user classified, paid or paid from a saving, one row for each. */
+  /** The records that the user classified, paid, paid from a saving or gave an account, one row each. */
   readonly marked: readonly MarkedRecord[];
   readonly unread: readonly UnreadCell[];
   /** The records that the user added for an unread cell. */
@@ -21,7 +21,8 @@ export async function readLastImport(client: pg.ClientBase, userId: number): Pro
             r.currency, r.label AS text,
             CASE WHEN r.paid_on IS NULL THEN r.direction ELSE 'planned' END AS direction,
             r.user_classified_at IS NOT NULL OR r.paid_on IS NOT NULL
-              OR (r.saving_id IS NOT NULL AND r.saving_id IS DISTINCT FROM r.category_id) AS "isMarked"
+              OR (r.saving_id IS NOT NULL AND r.saving_id IS DISTINCT FROM r.category_id)
+              OR coalesce(r.storage_basis IN ('chosen', 'cleared'), false) AS "isMarked"
      FROM records AS r
      JOIN source_cells AS c ON c.id = r.source_cell_id
      JOIN source_files AS f ON f.id = c.source_file_id

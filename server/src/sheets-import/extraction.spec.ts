@@ -1,7 +1,7 @@
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts';
+import { aPaidFrom, aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts';
 import { loggedError } from '../http/logged-error.ts';
 import { ExtractionError, readExtraction, toMinor } from './extraction.ts';
 
@@ -266,5 +266,88 @@ describe('readExtraction', () => {
 
     expect(error.message).toContain('manifest');
     expect(error.message).not.toContain('ZZ-');
+  });
+});
+
+describe('the accounts that paid the spends', () => {
+  const ID = 'aaaaaaaaaaaaaaa1';
+  const OTHER = 'aaaaaaaaaaaaaaa2';
+
+  function withAccounts() {
+    const fixture = anExtraction();
+    const paidFrom = aPaidFrom(fixture.records, {
+      [ID]: ['zz-card-980', 'bank'],
+      [OTHER]: [null, null],
+    });
+    paidFrom.bankRows = [{ bankRef: 'zz-ref', account: 'cash', basis: 'chosen' }];
+    return { ...fixture, paidFrom };
+  }
+
+  it('are read from their file, a spend with no account too', async () => {
+    const { paidFrom } = await readExtraction(await dirFor(withAccounts()));
+
+    expect(paidFrom).toEqual({
+      accounts: [
+        { key: 'zz-card-980', name: 'ZZ-Card', kind: 'bank_account', closed: false },
+        { key: 'cash', name: 'ZZ-Wallet', kind: 'wallet', closed: false },
+      ],
+      spends: [
+        { recordId: ID, account: 'zz-card-980', basis: 'bank' },
+        { recordId: OTHER, account: null, basis: null },
+      ],
+      bankRows: [{ bankRef: 'zz-ref', account: 'cash', basis: 'chosen' }],
+    });
+  });
+
+  it('are nothing when the bank comparison never wrote the file', async () => {
+    expect((await readExtraction(await dirFor(anExtraction()))).paidFrom).toBeNull();
+  });
+
+  it.each([
+    ['another amount', { amount: '12.50' }],
+    ['another day', { day: '2026-03-21' }],
+    ['another note', { note: 'ZZ-other' }],
+  ])('refuse %s than the record has, by its id and with no note', async (_, change) => {
+    const fixture = withAccounts();
+    Object.assign(fixture.paidFrom.records[0]!, change);
+
+    expect((await readError(await dirFor(fixture))).message).toBe(
+      `paid-from.json ${ID}: not a spend of records.jsonl as it is now - run tools.bank.compare again`,
+    );
+  });
+
+  it('refuse a record that is not in the extraction', async () => {
+    const fixture = withAccounts();
+    fixture.paidFrom.records[0]!['id'] = 'zz-unknown';
+
+    expect((await readError(await dirFor(fixture))).message).toContain(
+      'paid-from.json zz-unknown:',
+    );
+  });
+
+  it('refuse a spend that has no entry, and one that has two', async () => {
+    const missing = withAccounts();
+    const [first] = missing.paidFrom.records.splice(0, 1);
+    expect((await readError(await dirFor(missing))).message).toBe(
+      `paid-from.json: no entry for ${ID} - run tools.bank.compare again`,
+    );
+
+    const twice = withAccounts();
+    twice.paidFrom.records.push(first!);
+    expect((await readError(await dirFor(twice))).message).toContain(`paid-from.json ${ID}:`);
+  });
+
+  it.each([
+    ['a missing field', { basis: undefined }, 'bad basis'],
+    ['an unknown basis', { basis: 'zz' }, 'bad basis'],
+    ['an account that the file does not list', { account: 'zz-none' }, 'bad account'],
+    ['an account with no basis', { basis: null }, 'bad basis'],
+  ])('refuse %s', async (_, change, message) => {
+    const fixture = withAccounts();
+    Object.assign(fixture.paidFrom.records[0]!, change);
+
+    expect((await readError(await dirFor(fixture))).message).toBe(
+      `paid-from.json ${ID}: ${message}`,
+    );
   });
 });

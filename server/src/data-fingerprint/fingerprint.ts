@@ -45,7 +45,8 @@ const PARTS: Readonly<Record<string, string>> = {
            r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
            r.source_cell_id, extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
            to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref,
-           ${CAME_BACK} AS came_back, ${SAVING} AS saving
+           ${CAME_BACK} AS came_back, ${SAVING} AS saving,
+           to_jsonb(r) ->> 'storage_basis' AS storage_basis
       FROM records AS r LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY r.id`,
   'record labels': `
@@ -57,7 +58,8 @@ const PARTS: Readonly<Record<string, string>> = {
            r.currency, r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
            extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
            to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref,
-           ${CAME_BACK} AS came_back, ${SAVING} AS saving
+           ${CAME_BACK} AS came_back, ${SAVING} AS saving,
+           to_jsonb(r) ->> 'storage_basis' AS storage_basis
       FROM ${FROM_CELLS} LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY cell`,
   'labels by sheet cell': `
@@ -86,7 +88,8 @@ const PARTS: Readonly<Record<string, string>> = {
             SELECT storage_id, currency,
                    CASE WHEN direction = 'spend' OR (direction = 'transfer' AND move_id IS NULL)
                         THEN -amount_minor ELSE amount_minor END
-              FROM records WHERE storage_id IS NOT NULL) AS moved
+              FROM records AS r
+             WHERE storage_id IS NOT NULL AND to_jsonb(r) ->> 'storage_basis' IS NULL) AS moved
      GROUP BY storage_id, currency
      ORDER BY storage_id, currency`,
   'workbook balances': `

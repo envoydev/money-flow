@@ -63,6 +63,20 @@ function failureLine(error: unknown): string {
   return `import failed: ${errorLabel(error)} - nothing loaded`;
 }
 
+function accountLines(
+  { paidFrom, accountsMatchedByName }: ImportCounts,
+  extraction: Extraction,
+): string[] {
+  if (extraction.paidFrom === null) return ['paid-from.json is missing, no account is given'];
+  const { bank, guess, chosen, saving, none } = paidFrom;
+  const lines = [
+    `paid from: bank ${bank}, probably ${guess}, chosen by you ${chosen}, saving ${saving}, ` +
+      `no account ${none}`,
+  ];
+  if (accountsMatchedByName > 0) lines.push(`accounts matched by name: ${accountsMatchedByName}`);
+  return lines;
+}
+
 function countLines(counts: ImportCounts, extraction: Extraction): string[] {
   return [
     `records ${counts.records}, balances ${counts.balances}, flags ${counts.flags}, ` +
@@ -74,6 +88,7 @@ function countLines(counts: ImportCounts, extraction: Extraction): string[] {
       `bills paid in the sheet: ${counts.billsPaidInSheet.length}`,
     `texts translated by known words ${counts.textsTranslated}, ` +
       `no translation yet ${counts.textsUntranslated}`,
+    ...accountLines(counts, extraction),
   ];
 }
 

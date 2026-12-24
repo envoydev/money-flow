@@ -126,8 +126,8 @@ export function payBill(
       if (why !== null) return why;
       await client.query(
         `UPDATE records
-            SET direction = 'spend', paid_on = $3::date, storage_id = $4, saving_id = ${savingIdSql('$2', '$5')},
-                updated_at = now(), version = version + 1
+            SET direction = 'spend', paid_on = $3::date, storage_id = $4, storage_basis = NULL,
+                saving_id = ${savingIdSql('$2', '$5')}, updated_at = now(), version = version + 1
           WHERE id = $1 AND user_id = $2`,
         [id, userId, paidOn, storageId, saving],
       );
@@ -152,8 +152,8 @@ export function undoPayment(
     async (client) => {
       await client.query(
         `UPDATE records
-            SET direction = 'planned', paid_on = NULL, storage_id = NULL, saving_id = NULL,
-                updated_at = now(), version = version + 1
+            SET direction = 'planned', paid_on = NULL, storage_id = NULL, storage_basis = NULL,
+                saving_id = NULL, updated_at = now(), version = version + 1
           WHERE id = $1 AND user_id = $2`,
         [id, userId],
       );

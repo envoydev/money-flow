@@ -235,6 +235,20 @@ describe('PUT and DELETE /api/bills/:id/paid', () => {
     expect(res.json()).toMatchObject({ status: 'to_pay', saving: null });
   });
 
+  it('pays and undoes a bill whose account was changed on the page of the record', async () => {
+    const id = await add('mandatory', 'planned');
+    await pool.query(`UPDATE records SET storage_basis = 'cleared' WHERE id = $1`, [id]);
+
+    expect(
+      (await pay(id, { paidOn: '2026-12-02', storageId: await account(alice.id) })).json(),
+    ).toMatchObject({ status: 'paid' });
+    expect(await balance()).toBe(-500);
+    await pool.query(`UPDATE records SET storage_basis = 'chosen' WHERE id = $1`, [id]);
+
+    expect((await undo(id)).json()).toMatchObject({ status: 'to_pay' });
+    expect(await balance()).toBe(0);
+  });
+
   it('refuses an account and a saving together and a saving of nobody here, and pays nothing', async () => {
     const saving = await savingFor(alice.id);
     await savingFor(bob.id, 'savings:ZZ-bob');

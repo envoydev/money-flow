@@ -30,7 +30,12 @@
               </span>
             </div>
           </td>
-          <td class="account">{{ row.storage }}</td>
+          <td class="account">
+            {{ row.storage }}
+            @if (row.storageGuessed) {
+              <span class="guess">{{ m().probably }}</span>
+            }
+          </td>
           <td class="date">
             <span class="when">{{ row.when }}</span>
             @if (showPeriod()) {

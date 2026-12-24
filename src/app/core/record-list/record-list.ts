@@ -39,6 +39,7 @@ interface RecordRow {
   readonly note: string | null;
   readonly labels: readonly { readonly name: string; readonly title: string }[];
   readonly storage: string | undefined;
+  readonly storageGuessed: boolean;
 }
 
 function kindText(record: MoneyRecord, core: CoreMessages, m: ListMessages): string {
@@ -118,6 +119,7 @@ export class RecordList {
       note: record.note,
       labels: record.labels.map((name) => ({ name, title: labelTitle(name, names) })),
       storage: this.#paidFrom(record, names),
+      storageGuessed: record.storageGuessed,
     }));
   });
 

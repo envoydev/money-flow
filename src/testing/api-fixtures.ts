@@ -28,6 +28,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     direction: 'spend',
     note: null,
     storageId: null,
+    storageGuessed: false,
     moveId: null,
     saving: null,
     unsettledCellId: null,

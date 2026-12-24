@@ -52,6 +52,12 @@ export interface FixtureTotal {
   reason: string;
 }
 
+export interface FixturePaidFrom {
+  accounts: Record<string, unknown>[];
+  records: Record<string, unknown>[];
+  bankRows: Record<string, unknown>[];
+}
+
 export interface FixtureExtraction {
   records: FixtureRecord[];
   balances: FixtureBalance[];
@@ -59,6 +65,7 @@ export interface FixtureExtraction {
   groups: { id: string; files: string[] }[];
   manifest: { file: string; sha256: string }[];
   reconciliation: { file: string; status: string; failing: string[]; totals: FixtureTotal[] }[];
+  paidFrom?: FixturePaidFrom;
 }
 
 const FILE_A = 'ZZ-2026/ZZ-march.xlsx';
@@ -179,6 +186,31 @@ export function anExtraction(): FixtureExtraction {
   };
 }
 
+export const CARD = {
+  key: 'zz-card-980',
+  name: 'ZZ-Card',
+  kind: 'bank_account',
+  closed: false,
+};
+export const CASH = { key: 'cash', name: 'ZZ-Wallet', kind: 'wallet', closed: false };
+
+/** What `tools.bank.compare` says about each spend: cash, unless `paidBy` names an account or nothing. */
+export function aPaidFrom(
+  records: readonly FixtureRecord[],
+  paidBy: Record<string, readonly [account: string | null, basis: string | null]> = {},
+): FixturePaidFrom {
+  return {
+    accounts: [CARD, CASH],
+    records: records
+      .filter((record) => record.direction === 'spend')
+      .map(({ id, date, amount, label }) => {
+        const [account, basis] = paidBy[id] ?? [CASH.key, 'guess'];
+        return { id, day: date, amount, note: label, account, basis };
+      }),
+    bankRows: [],
+  };
+}
+
 function jsonLines(items: readonly unknown[]): string {
   return items.map((item) => `${JSON.stringify(item)}\n`).join('');
 }
@@ -197,6 +229,7 @@ export async function writeExtraction(
     'inventory/manifest.json': JSON.stringify({ files: extraction.manifest }),
     'reconciliation.json': JSON.stringify({ files: extraction.reconciliation }),
   };
+  if (extraction.paidFrom) files['paid-from.json'] = JSON.stringify(extraction.paidFrom);
   for (const [name, text] of Object.entries(files)) {
     if (!omit.includes(name)) await writeFile(join(dir, name), text, 'utf8');
   }

@@ -81,6 +81,7 @@ describe('POST /api/records', () => {
       direction: 'spend',
       note: 'groceries',
       storageId: null,
+      storageGuessed: false,
       moveId: null,
       saving: null,
       unsettledCellId: null,
@@ -1349,6 +1350,138 @@ describe('correcting a saved record', () => {
       expect((await patch(id, { ...same, ...change })).statusCode).toBe(400);
     },
   );
+});
+
+describe('the account of a record from a sheet', () => {
+  const asStored = { category: 'daily', labels: [] };
+
+  async function stored(id: number) {
+    const { rows } = await pool.query(
+      `SELECT storage_id, storage_basis, user_classified_at IS NOT NULL AS classified
+         FROM records WHERE id = $1`,
+      [id],
+    );
+    return rows[0];
+  }
+
+  async function guessed(): Promise<{ id: number; card: number }> {
+    const card = await storageOf(alice.id, 'Card');
+    const id = await imported(alice.id, NOVEMBER, 'daily');
+    await pool.query(`UPDATE records SET storage_id = $2, storage_basis = 'guess' WHERE id = $1`, [
+      id,
+      card,
+    ]);
+    return { id, card };
+  }
+
+  it('says that an account is a guess', async () => {
+    const { id, card } = await guessed();
+
+    expect((await getOne(id)).json()).toMatchObject({ storageId: card, storageGuessed: true });
+    await pool.query(`UPDATE records SET storage_basis = 'bank' WHERE id = $1`, [id]);
+    expect((await getOne(id)).json()).toMatchObject({ storageId: card, storageGuessed: false });
+  });
+
+  it('takes a new account and nothing else, so the sheet keeps its labels', async () => {
+    const { id } = await guessed();
+    const cash = await storageOf(alice.id, 'Cash');
+
+    const res = await patch(id, { ...asStored, storageId: cash });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      storageId: cash,
+      storageGuessed: false,
+      category: 'daily',
+      labels: [],
+    });
+    expect(await stored(id)).toEqual({
+      storage_id: cash,
+      storage_basis: 'chosen',
+      classified: false,
+    });
+    expect(await balanceOf(cash)).toBeUndefined();
+  });
+
+  it('marks the labels as the user own when one changes beside the account', async () => {
+    const { id, card } = await guessed();
+
+    await patch(id, { ...asStored, labels: ['ZZ-new'], storageId: card });
+
+    expect(await stored(id)).toEqual({
+      storage_id: card,
+      storage_basis: 'chosen',
+      classified: true,
+    });
+  });
+
+  it('remembers that the user wants no account', async () => {
+    const { id } = await guessed();
+
+    const res = await patch(id, { ...asStored, storageId: null });
+
+    expect(res.json()).toMatchObject({ storageId: null, storageGuessed: false });
+    expect(await stored(id)).toEqual({
+      storage_id: null,
+      storage_basis: 'cleared',
+      classified: false,
+    });
+  });
+
+  it('refuses the note and a saving beside the account, and any account where a saving paid', async () => {
+    const { id, card } = await guessed();
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+    const paidBySaving = await imported(alice.id, NOVEMBER, 'daily');
+    await pool.query(
+      `UPDATE records SET saving_id = (SELECT id FROM categories WHERE name = $2) WHERE id = $1`,
+      [paidBySaving, saving],
+    );
+
+    for (const [record, change] of [
+      [id, { storageId: card, note: 'ZZ-new' }],
+      [id, { storageId: null, saving }],
+      [paidBySaving, { storageId: card }],
+    ] as const) {
+      const res = await patch(record, { ...asStored, ...change });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.reason).toBe('sheet_record');
+    }
+    expect(await stored(id)).toMatchObject({ storage_id: card, storage_basis: 'guess' });
+  });
+
+  it("refuses another user's account", async () => {
+    const { id } = await guessed();
+
+    const res = await patch(id, { ...asStored, storageId: await storageOf(bob.id, 'Bank') });
+
+    expect(res.json().error.reason).toBe('storage_unknown');
+  });
+
+  it('moves the balance for a bill that was paid in the app', async () => {
+    const id = await imported(alice.id, NOVEMBER, 'mandatory');
+    await pool.query(`UPDATE records SET paid_on = '2026-11-20' WHERE id = $1`, [id]);
+    const cash = await storageOf(alice.id, 'Cash');
+
+    await patch(id, { category: 'mandatory', labels: [], storageId: cash });
+
+    expect(await stored(id)).toMatchObject({ storage_id: cash, storage_basis: null });
+    expect(await balanceOf(cash)).toBe(-100);
+  });
+
+  it('forgets the account of a bank record that a saving paid', async () => {
+    const card = await storageOf(alice.id, 'Card');
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+    const id = await idOf({ storageId: card });
+    await pool.query(`UPDATE records SET bank_ref = 'zz-1', storage_basis = 'bank' WHERE id = $1`, [
+      id,
+    ]);
+
+    const res = await patch(id, { category: null, labels: [], storageId: null, saving });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ saving });
+    expect(await stored(id)).toMatchObject({ storage_id: null, storage_basis: null });
+  });
 });
 
 async function savingFor(userId: number, name: string): Promise<string> {

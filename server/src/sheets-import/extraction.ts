@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isRealDay, MAX_AMOUNT } from '../http/validation.ts';
 import { type Direction, DIRECTIONS } from '../records/repository.ts';
+import { STORAGE_KINDS } from '../storages/repository.ts';
+import type { PaidFrom, PaidSpend } from './paid-from.ts';
 
 // Errors name a file, an extract id (a hash) and a field - never a cell value or label, which are private.
 export class ExtractionError extends Error {
@@ -83,6 +85,8 @@ export interface Extraction {
   readonly files: readonly SourceFile[];
   readonly mismatches: readonly TotalMismatch[];
   readonly totals: readonly SheetTotal[];
+  /** Nothing when the banks were never compared with the sheets. */
+  readonly paidFrom: PaidFrom | null;
 }
 
 const AMOUNT = /^(-?)([0-9]+)(?:\.([0-9]+))?$/;
@@ -132,6 +136,15 @@ class Reader {
     return typeof value === 'string' ? value : this.#fail(field);
   }
 
+  nullableText(field: string): string | null {
+    return this.#fields[field] === null ? null : this.text(field);
+  }
+
+  flag(field: string): boolean {
+    const value = this.#fields[field];
+    return typeof value === 'boolean' ? value : this.#fail(field);
+  }
+
   day(field: string): string {
     const value = this.#fields[field];
     return isRealDay(value) ? value : this.#fail(field);
@@ -151,6 +164,10 @@ class Reader {
   oneOf<T extends string>(field: string, allowed: readonly T[]): T {
     const value = this.#fields[field];
     return allowed.find((candidate) => candidate === value) ?? this.#fail(field);
+  }
+
+  nullableOneOf<T extends string>(field: string, allowed: readonly T[]): T | null {
+    return this.#fields[field] === null ? null : this.oneOf(field, allowed);
   }
 
   texts(field: string): readonly string[] {
@@ -183,15 +200,19 @@ class Reader {
   }
 }
 
-async function readText(dir: string, name: string, missing: string): Promise<string> {
+async function readOptionalText(dir: string, name: string): Promise<string | null> {
   try {
     return await readFile(join(dir, name), 'utf8');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      throw new ExtractionError(missing, { cause: error });
-    }
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
     throw error;
   }
+}
+
+async function readText(dir: string, name: string, missing: string): Promise<string> {
+  const text = await readOptionalText(dir, name);
+  if (text === null) throw new ExtractionError(missing);
+  return text;
 }
 
 function parseJson(name: string, text: string): unknown {
@@ -262,6 +283,72 @@ function toBalance(item: unknown, index: number): ExtractedBalance {
     label: r.optionalText('label'),
     source: source(r),
   };
+}
+
+const PAID_FROM = 'paid-from.json';
+const COMPARE_AGAIN = 'run tools.bank.compare again';
+
+/** An id is an address, so a row added above moves it: each entry has to repeat what its spend says. */
+function toPaidSpends(
+  items: readonly unknown[],
+  accountKeys: readonly string[],
+  records: readonly ExtractedRecord[],
+): PaidSpend[] {
+  const open = new Map(records.filter((r) => r.direction === 'spend').map((r) => [r.id, r]));
+  const spends = items.map((item, index): PaidSpend => {
+    const where = itemWhere(PAID_FROM, item, index);
+    const entry = new Reader(where, item);
+    const recordId = entry.text('id');
+    const [day, amount, note] = [
+      entry.optionalDay('day'),
+      entry.text('amount'),
+      entry.nullableText('note'),
+    ];
+    const spend = open.get(recordId);
+    if (spend?.date !== day || spend.amount !== amount || spend.label !== note) {
+      throw new ExtractionError(
+        `${where}: not a spend of records.jsonl as it is now - ${COMPARE_AGAIN}`,
+      );
+    }
+    open.delete(recordId);
+    const account = entry.nullableOneOf('account', accountKeys);
+    const basis = entry.nullableOneOf('basis', ['bank', 'guess']);
+    if ((account === null) !== (basis === null)) throw new ExtractionError(`${where}: bad basis`);
+    return { recordId, account, basis };
+  });
+  const [missing] = open.keys();
+  if (missing !== undefined) {
+    throw new ExtractionError(`${PAID_FROM}: no entry for ${missing} - ${COMPARE_AGAIN}`);
+  }
+  return spends;
+}
+
+async function readPaidFrom(
+  dir: string,
+  records: readonly ExtractedRecord[],
+): Promise<PaidFrom | null> {
+  const text = await readOptionalText(dir, PAID_FROM);
+  if (text === null) return null;
+  const file = new Reader(PAID_FROM, parseJson(PAID_FROM, text));
+  const accounts = file.list('accounts').map((item, index) => {
+    const account = new Reader(`${PAID_FROM} account ${index + 1}`, item);
+    return {
+      key: account.text('key'),
+      name: account.text('name'),
+      kind: account.oneOf('kind', STORAGE_KINDS),
+      closed: account.flag('closed'),
+    };
+  });
+  const keys = accounts.map((account) => account.key);
+  const bankRows = file.list('bankRows').map((item, index) => {
+    const row = new Reader(`${PAID_FROM} bank row ${index + 1}`, item);
+    return {
+      bankRef: row.text('bankRef'),
+      account: row.oneOf('account', keys),
+      basis: row.oneOf('basis', ['bank', 'chosen']),
+    };
+  });
+  return { accounts, spends: toPaidSpends(file.list('records'), keys, records), bankRows };
 }
 
 export async function readExtraction(dir: string): Promise<Extraction> {
@@ -376,5 +463,6 @@ export async function readExtraction(dir: string): Promise<Extraction> {
     });
   });
 
-  return { records, balances, flags, skipped, files, mismatches, totals };
+  const paidFrom = await readPaidFrom(dir, records);
+  return { records, balances, flags, skipped, files, mismatches, totals, paidFrom };
 }

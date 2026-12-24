@@ -122,6 +122,9 @@ class Folder:
     def bank_labels(self):
         return json.loads((self.analysis / "bank-labels.json").read_text(encoding="utf-8"))
 
+    def paid_from(self):
+        return json.loads((self.analysis / "paid-from.json").read_text(encoding="utf-8"))
+
     def apply_labels(self):
         for record_id, entry in self.bank_labels().items():
             record = next(record for record in self.records if record["id"] == record_id)
@@ -291,10 +294,31 @@ class OutputTests(unittest.TestCase):
         )
         self.assertIn("with a general label: 1", out)
 
+    def test_every_spend_gets_the_account_that_paid_it(self):
+        self.folder.write_down("cash", "2025-03-10", "43.21")
+        _, out = self.folder.run()
+        paid = {entry["id"]: (entry["account"], entry["basis"]) for entry in self.folder.paid_from()["records"]}
+        self.assertEqual((paid["rf0"], paid["cash"]), (("zz-980", "bank"), ("cash", "guess")))
+        self.assertEqual(len(paid), FILLERS + 1)
+        self.assertIn(f"paid from: {FILLERS} proven, 0 probably a card, 1 probably cash", out)
+
+    def test_a_payment_marked_for_the_app_names_its_account(self):
+        self.folder.pay("n1", "2025-03-10", -4321, mcc=5411)
+        self.folder.run()
+        self.assertEqual(self.folder.paid_from()["bankRows"], [{"bankRef": "n1", "account": "zz-980", "basis": "bank"}])
+
+    def test_an_answer_that_nobody_knows_stops_the_run_before_it_writes(self):
+        (self.folder.bank / "told.json").write_text('{"unsure": "maybe"}', encoding="utf-8")
+        code, out = self.folder.run()
+        self.assertEqual(code, 1)
+        self.assertIn("stopped: told.json", out)
+        self.assertFalse((self.folder.bank / "to-add.json").exists())
+        self.assertFalse((self.folder.analysis / "paid-from.json").exists())
+
     def test_every_written_file_is_for_the_user_alone(self):
         self.folder.run()
         files = [self.folder.bank / name for name in ("missing.md", "missing-defaults.json", "to-add.json", "review.md", "rules.md")]
-        modes = {stat.S_IMODE(path.stat().st_mode) for path in [*files, self.folder.analysis / "bank-labels.json"]}
+        modes = {stat.S_IMODE(path.stat().st_mode) for path in [*files, *self.folder.analysis.glob("*-*.json")]}
         self.assertEqual(modes, {0o600})
 
     def test_a_bar_or_a_line_break_in_a_note_keeps_the_row_whole(self):
@@ -412,6 +436,7 @@ class DownloadTests(unittest.TestCase):
         self.assertIn("partial", out)
         self.assertFalse((self.folder.bank / "to-add.json").exists())
         self.assertFalse((self.folder.analysis / "bank-labels.json").exists())
+        self.assertFalse((self.folder.analysis / "paid-from.json").exists())
 
     def test_a_missing_month_stops_the_run(self):
         self.folder.pay("n1", "2025-04-10", -4321)

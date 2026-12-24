@@ -4,6 +4,7 @@ export const RECORD_LIST_MESSAGES = translations({
   en: {
     what: 'What',
     account: 'Account',
+    probably: 'probably',
     date: 'Date',
     type: 'Type',
     amount: 'Amount',
@@ -17,6 +18,7 @@ export const RECORD_LIST_MESSAGES = translations({
   uk: {
     what: 'Що',
     account: 'Рахунок',
+    probably: 'ймовірно',
     date: 'Дата',
     type: 'Тип',
     amount: 'Сума',
