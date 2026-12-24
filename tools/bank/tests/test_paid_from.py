@@ -1,6 +1,7 @@
 import unittest
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 from tools.bank import paid_from, ukrsib
 from tools.bank.match import DAYS_BEFORE, NO_DAY, SAME_DAY, SAME_DAY_ROUNDED, SEVERAL_PAYMENTS, SEVERAL_RECORDS, Match
@@ -37,8 +38,9 @@ def statement_row(row_id, account, day="2025-03-10"):
     return ukrsib.bank_row(ukrsib.Operation(row_id, account, "", when, when, "", "ZZ", "UAH", -100, -100, 0))
 
 
-def build(records, rows=(), matches=(), told=None, marked=()):
-    return paid_from.build([FIRST, *rows, LAST], records, matches, told or {}, frozenset(marked))
+def build(records, rows=(), matches=(), told=None, marked=(), likely=None, can_pay=True, by_chance=()):
+    probable = SimpleNamespace(accounts=likely or {}, by_chance=set(by_chance), can_pay=lambda account, record_id: can_pay)
+    return paid_from.build([FIRST, *rows, LAST], records, matches, told or {}, frozenset(marked), probable)
 
 
 def answers(*args, **options):
@@ -86,6 +88,18 @@ class CashTests(unittest.TestCase):
             self.assertEqual(answers([raw("r1")], rows, [pair("b1", "r1", how, False)]), {"r1": ("cash", "guess")})
 
 
+class LikelyTests(unittest.TestCase):
+    def test_an_open_payment_that_fits_the_record_names_its_card(self):
+        rows = [payment("b1", "2025-03-11", -12345, account=DOLLARS)]
+        found = answers([raw("r1"), raw("r2")], rows, likely={"r1": DOLLARS})
+        self.assertEqual(found, {"r1": (DOLLARS, "guess"), "r2": ("cash", "guess")})
+        self.assertEqual(answers([raw("r1", "2024-01-01")], likely={"r1": CARD}), {"r1": (None, None)})
+
+    def test_a_proven_payment_wins_over_it(self):
+        rows = [payment("b1", "2025-03-10", -12345, account=CARD)]
+        self.assertEqual(answers([raw("r1")], rows, [pair("b1", "r1")], likely={"r1": DOLLARS}), {"r1": (CARD, "bank")})
+
+
 class BankDaysTests(unittest.TestCase):
     def test_a_spend_outside_the_bank_days_has_no_account(self):
         records = [
@@ -121,6 +135,10 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(self.found(three), (CARD, "guess"))
         self.assertEqual(self.found(three[:2]), ("cash", "guess"))
 
+    def test_an_account_with_no_payment_that_can_hold_the_record_did_not_pay_it(self):
+        three = [("2025-03-01", CARD, "ZZ-shop"), ("2025-03-02", CARD, "ZZ-shop"), ("2025-03-03", CARD, "ZZ-shop")]
+        self.assertEqual(self.found(three, can_pay=False), ("cash", "guess"))
+
     def test_the_account_is_that_of_the_nearest_record_in_time(self):
         proven = [("2025-03-01", CARD, "ZZ-shop"), ("2025-03-02", CARD, "ZZ-shop"), ("2025-09-03", DOLLARS, "ZZ-shop")]
         self.assertEqual(self.found(proven, day="2025-04-01"), (CARD, "guess"))
@@ -151,6 +169,11 @@ class UnsureTests(unittest.TestCase):
             for told, expected in (({}, (None, None)), ({"unsure": "card"}, (CARD, "guess")), ({"unsure": "cash"}, ("cash", "guess"))):
                 with self.subTest(how=how, told=told):
                     self.assertEqual(answers(self.records, self.rows, [pair("b1", "r1", how, sure)], told), {"r1": expected})
+
+    def test_a_pair_that_fits_only_by_chance_was_probably_paid_in_cash(self):
+        chance = [pair("b1", "r1", NO_DAY, False)]
+        for told in ({}, {"unsure": "card"}):
+            self.assertEqual(answers(self.records, self.rows, chance, told, by_chance=["r1"]), {"r1": ("cash", "guess")})
 
     def test_payments_from_two_accounts_name_neither(self):
         both = [pair("b1 b2", "r1", SEVERAL_PAYMENTS, False)]

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 
-from tools.bank import download, labels, missing, moves, overview, paid_from, tables, ukrsib
+from tools.bank import download, labels, likely, missing, moves, overview, paid_from, tables, ukrsib
 from tools.bank.match import DAYS_BEFORE_ROUNDED, PASSES, SAME_DAY, SAME_DAY_ROUNDED, BankRow, Match, Result, SheetRow, match, sheet_row
 from tools.sheets import inventory
 
@@ -100,7 +100,8 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     open_rows = missing.missing_rows(loaded.rows, records, result, rules)
     marked = _write_missing(bank_dir, open_rows, choices)
     tables.write_json(analysis_dir / LABELS_FILE, _bank_labels(changes.additions, raw_records))
-    paid = paid_from.build(loaded.rows, list(raw_records.values()), result.matches, known, marked)
+    probable = likely.find(loaded.rows, records, result)
+    paid = paid_from.build(loaded.rows, list(raw_records.values()), result.matches, known, marked, probable)
     tables.write_json(analysis_dir / PAID_FROM_FILE, paid.content)
     _write_rules(bank_dir / RULES_FILE, rules, loaded.rows, result)
     _write_review(bank_dir, loaded, records, result, changes, choices, returned)

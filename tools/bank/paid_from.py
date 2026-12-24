@@ -5,7 +5,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from tools.bank.match import NO_DAY, SAME_DAY, SAME_DAY_ROUNDED, SEVERAL_PAYMENTS, BankRow, Match
+from tools.bank.likely import HELD, Likely
+from tools.bank.match import SAME_DAY, SAME_DAY_ROUNDED, BankRow, Match
 
 BANK, GUESS, CHOSEN = "bank", "guess", "chosen"
 CASH = "cash"
@@ -13,9 +14,8 @@ CARD = "card"
 UNSURE = "unsure"
 OUTSIDE = "outside"
 
-# The passes whose only fit is real; a pair of any other pass that is listed here is real about 6 times in 10.
+# The passes whose only fit is real; a pair of any other pass in HELD is real about 6 times in 10.
 PROVEN = (SAME_DAY, SAME_DAY_ROUNDED)
-PAIRED = (*PROVEN, SEVERAL_PAYMENTS, NO_DAY)
 MIN_SAME_NOTES = 3
 MIN_SAME_NOTES_PERCENT = 70
 CLOSED_AFTER = timedelta(days=180)
@@ -37,10 +37,10 @@ class PaidFrom:
         )
 
 
-def build(rows: list[BankRow], records: list[dict], matches, told: dict, marked: frozenset[str]) -> PaidFrom:
+def build(rows: list[BankRow], records: list[dict], matches, told: dict, marked: frozenset[str], likely: Likely) -> PaidFrom:
     """The accounts, one entry for each spend of the extraction, and the payments that the app holds as records."""
     spends = [record for record in records if record["direction"] == "spend"]
-    found = _accounts_of_spends(rows, spends, matches, unsure_answer(told))
+    found = _accounts_of_spends(rows, spends, matches, unsure_answer(told), likely)
     bank_rows = _bank_rows(rows, marked, told.get("cash_refs", []))
     named = {account for account, _, _ in found.values() if account} | {entry["account"] for entry in bank_rows}
     entries = [
@@ -92,7 +92,7 @@ def _accounts(rows: list[BankRow], named: set[str]) -> list[dict]:
     return accounts + ([CASH_ACCOUNT] if CASH in named else [])
 
 
-def _accounts_of_spends(rows, spends, matches, answer) -> dict[str, tuple[str | None, str | None, str]]:
+def _accounts_of_spends(rows, spends, matches, answer, likely) -> dict[str, tuple[str | None, str | None, str]]:
     """For each spend its account, how sure that is, and the way it is counted; the first rule that fits decides."""
     account_of = {row.id: row.account for row in rows}
     # Cash taken out went to the wallet first, so it is no payment by card.
@@ -100,7 +100,7 @@ def _accounts_of_spends(rows, spends, matches, answer) -> dict[str, tuple[str | 
     paid_by = {
         record_id: found
         for found in matches
-        if found.how in PAIRED and not taken_out.issuperset(found.bank_ids)
+        if found.how in HELD and not taken_out.issuperset(found.bank_ids)
         for record_id in found.record_ids
     }
     proven = {
@@ -115,9 +115,11 @@ def _accounts_of_spends(rows, spends, matches, answer) -> dict[str, tuple[str | 
             found[raw["id"]] = (None, None, OUTSIDE)
         elif raw["id"] in proven:
             found[raw["id"]] = (proven[raw["id"]], BANK, BANK)
-        elif (account := usual.of(raw)) is not None:
+        elif (account := likely.accounts.get(raw["id"])) is not None:
             found[raw["id"]] = (account, GUESS, CARD)
-        elif pair is None or answer == CASH:
+        elif (account := usual.of(raw)) is not None and (pair is not None or likely.can_pay(account, raw["id"])):
+            found[raw["id"]] = (account, GUESS, CARD)
+        elif pair is None or raw["id"] in likely.by_chance or answer == CASH:
             found[raw["id"]] = (CASH, GUESS, CASH)
         else:
             found[raw["id"]] = _unsure({account_of[row_id] for row_id in pair.bank_ids}, answer)

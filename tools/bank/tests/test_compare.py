@@ -302,6 +302,14 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(len(paid), FILLERS + 1)
         self.assertIn(f"paid from: {FILLERS} proven, 0 probably a card, 1 probably cash", out)
 
+    def test_a_large_spend_written_the_day_before_its_payment_was_probably_paid_by_card(self):
+        self.folder.write_down("lamp", "2025-03-09", "1500.00")
+        self.folder.pay("n1", "2025-03-10", -150_000, mcc=5411)
+        _, out = self.folder.run()
+        paid = {entry["id"]: (entry["account"], entry["basis"]) for entry in self.folder.paid_from()["records"]}
+        self.assertEqual(paid["lamp"], ("zz-980", "guess"))
+        self.assertIn("1 probably a card, 0 probably cash", out)
+
     def test_a_payment_marked_for_the_app_names_its_account(self):
         self.folder.pay("n1", "2025-03-10", -4321, mcc=5411)
         self.folder.run()
