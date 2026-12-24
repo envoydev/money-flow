@@ -4,9 +4,16 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { aCell, aUser } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
+import type { EmailState } from '../../core/api/api-types';
 import { I18n } from '../../core/i18n/i18n';
 import { Session } from '../../core/auth/session';
 import { SettingsPage } from './settings-page';
+
+const NO_EMAIL: EmailState = {
+  email: null,
+  waitingEmail: null,
+  mail: { ready: true, missingKeys: [] },
+};
 
 describe('SettingsPage', () => {
   let fixture: ComponentFixture<SettingsPage>;
@@ -61,6 +68,7 @@ describe('SettingsPage', () => {
       items: [aCell({ id: 1 }), aCell({ id: 2 }), aCell({ id: 3 })],
       nextCursor: null,
     });
+    await answer('/api/account/email', NO_EMAIL);
     await settle();
   });
 
@@ -110,6 +118,11 @@ describe('SettingsPage', () => {
     expect(card?.textContent).toContain('zz-sam');
     expect(root().querySelector('app-language-switch button')).not.toBeNull();
     expect(root().querySelectorAll('.themes button')).toHaveLength(3);
+  });
+
+  it('shows the email card and the password card', () => {
+    const titles = [...root().querySelectorAll('h2')].map((title) => title.textContent.trim());
+    expect(titles).toEqual(expect.arrayContaining(['Email', 'Password']));
   });
 
   it('links the three pages and shows the number of open cells on the cells link', () => {
@@ -167,6 +180,7 @@ describe('SettingsPage', () => {
       { error: { code: 'internal', message: 'x' } },
       { status: 500, statusText: 'Server Error' },
     );
+    await answer('/api/account/email', NO_EMAIL);
     await settle();
 
     const alert = (): HTMLElement | null => root().querySelector('[role="alert"]');
@@ -200,6 +214,7 @@ describe('SettingsPage', () => {
       });
       request.flush({}, { status: 500, statusText: 'Server Error' });
     }
+    await answer('/api/account/email', NO_EMAIL);
     await settle();
 
     const alerts = [...root().querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim());

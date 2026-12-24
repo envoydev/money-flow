@@ -52,6 +52,7 @@ const NAV: readonly { readonly key: NavKey; readonly path: string }[] = [
   { key: 'settings', path: '/settings' },
 ];
 
+const SIGNED_OUT_PATHS: readonly string[] = ['/login', '/forgot-password', '/reset-password'];
 const TABLET_WIDTH = 600;
 const BAR_BEFORE_ADD: readonly NavKey[] = ['home', 'transactions'];
 const BAR_AFTER_ADD: readonly NavKey[] = ['budget'];
@@ -131,9 +132,10 @@ export class App {
   protected readonly notLoaded = signal(false);
   /** The address of the page on the screen; '' once 'Try again' has run before any page opened. */
   readonly #path = signal<string | undefined>(undefined);
-  /** A signed-out user sees no page but the login one, even while its chunk does not arrive. */
+  /** A signed-out user sees only the pages that need no login, even while a chunk does not arrive. */
   protected readonly pageHidden = computed(
-    () => this.#session.state().kind === 'signed-out' && this.#path() !== '/login',
+    () =>
+      this.#session.state().kind === 'signed-out' && !SIGNED_OUT_PATHS.includes(this.#path() ?? ''),
   );
   private readonly sideMenu = viewChild<ElementRef<HTMLElement>>('sideMenu');
   private readonly phoneBar = viewChild(PhoneBar);

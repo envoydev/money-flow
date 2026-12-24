@@ -1,4 +1,5 @@
 import { MAX_PASSWORD, MIN_PASSWORD, USERNAME, normalizeUsername } from './auth/credentials.ts';
+import { isEmailAddress } from './mail/address.ts';
 
 export class ConfigError extends Error {
   override name = 'ConfigError';
@@ -18,6 +19,23 @@ export interface SeedConfig {
   readonly dir: string;
 }
 
+export interface SmtpConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly user: string;
+  readonly password: string;
+}
+
+/** `keys` names what is missing or wrong, never a value. */
+export type MailConfig =
+  | {
+      readonly ready: true;
+      readonly smtp: SmtpConfig;
+      readonly from: string;
+      readonly appUrl: string;
+    }
+  | { readonly ready: false; readonly keys: readonly string[] };
+
 export interface Config {
   readonly port: number;
   readonly tlsCertFile: string;
@@ -26,6 +44,7 @@ export interface Config {
   readonly logLevel: string;
   readonly pg: PgConfig;
   readonly seed: SeedConfig | null;
+  readonly mail: MailConfig;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -38,11 +57,16 @@ function required(env: Env, name: string): string {
   return value;
 }
 
+function portNumber(raw: string): number | null {
+  const value = Number(raw);
+  return /^[0-9]+$/.test(raw) && value >= 1 && value <= 65535 ? value : null;
+}
+
 function port(env: Env, name: string, fallback: number): number {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
-  const value = Number(raw);
-  if (!/^[0-9]+$/.test(raw) || value < 1 || value > 65535) {
+  const value = portNumber(raw);
+  if (value === null) {
     throw new ConfigError(`environment variable ${name} must be a port number`);
   }
   return value;
@@ -78,6 +102,51 @@ function parseSeed(env: Env): SeedConfig | null {
   return Object.freeze({ username, password, dir: env['SEED_DIR'] || '/seed' });
 }
 
+/** `address` or `Name <address>`, on one line. */
+function mailFrom(raw: string): string | null {
+  const address = /^[^<>\r\n]*<([^<>]+)>$/.exec(raw)?.[1] ?? raw;
+  return isEmailAddress(address) ? raw : null;
+}
+
+/** The app's address alone, because every link in a mail is built on it. */
+function appUrl(raw: string): string | null {
+  if (!URL.canParse(raw)) return null;
+  const { protocol, origin, href } = new URL(raw);
+  return protocol === 'https:' && href === `${origin}/` ? origin : null;
+}
+
+/** Unlike the other keys, a missing or a wrong one never stops the start: the app runs without mail. */
+function parseMail(env: Env): MailConfig {
+  const text = (name: string): string | null => env[name] || null;
+  const host = text('SMTP_HOST');
+  const smtpPort = portNumber(env['SMTP_PORT'] ?? '');
+  const user = text('SMTP_USER');
+  const password = text('SMTP_PASSWORD');
+  const from = mailFrom(env['MAIL_FROM'] ?? '');
+  const url = appUrl(env['APP_URL'] ?? '');
+  if (
+    host !== null &&
+    smtpPort !== null &&
+    user !== null &&
+    password !== null &&
+    from !== null &&
+    url !== null
+  ) {
+    const smtp = Object.freeze({ host, port: smtpPort, user, password });
+    return Object.freeze({ ready: true, smtp, from, appUrl: url });
+  }
+  const values = {
+    SMTP_HOST: host,
+    SMTP_PORT: smtpPort,
+    SMTP_USER: user,
+    SMTP_PASSWORD: password,
+    MAIL_FROM: from,
+    APP_URL: url,
+  };
+  const keys = Object.entries(values).flatMap(([key, value]) => (value === null ? [key] : []));
+  return Object.freeze({ ready: false, keys });
+}
+
 export function parseConfig(env: Env): Config {
   return Object.freeze({
     port: port(env, 'PORT', 8443),
@@ -87,5 +156,6 @@ export function parseConfig(env: Env): Config {
     logLevel: env['LOG_LEVEL'] || 'info',
     pg: parsePgConfig(env),
     seed: parseSeed(env),
+    mail: parseMail(env),
   });
 }

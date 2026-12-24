@@ -19,6 +19,13 @@ services:
       SEED_USERNAME: ${SEED_USERNAME:-}
       SEED_PASSWORD: ${SEED_PASSWORD:-}
       SEED_DIR: /seed
+      # A missing one never stops the app: Settings shows which.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
       TLS_CERT_FILE: /run/secrets/tls_cert
       TLS_KEY_FILE: /run/secrets/tls_key
     secrets:

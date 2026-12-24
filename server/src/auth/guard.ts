@@ -1,5 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { FastifyReply, FastifyRequest, onRequestAsyncHookHandler } from 'fastify';
+import type {
+  FastifyReply,
+  FastifyRequest,
+  onRequestAsyncHookHandler,
+  preHandlerAsyncHookHandler,
+} from 'fastify';
 import type pg from 'pg';
 import { envelope } from '../http/errors.ts';
 import {
@@ -19,6 +24,7 @@ export interface AuthContext {
 declare module 'fastify' {
   interface FastifyInstance {
     requireAuth: onRequestAsyncHookHandler;
+    limitPasswordTries: preHandlerAsyncHookHandler;
   }
   interface FastifyRequest {
     auth: AuthContext | null;

@@ -153,3 +153,82 @@ describe('testEnvFile', () => {
     expect(testEnvFile({ MONEY_FLOW_PRIVATE: '~/zz' })).toBe(join(homedir(), 'zz', '.env.test'));
   });
 });
+
+describe('parseConfig mail', () => {
+  const MAIL = {
+    SMTP_HOST: 'smtp.example.test',
+    SMTP_PORT: '465',
+    SMTP_USER: 'zz-mailer',
+    SMTP_PASSWORD: 'ZZ-smtp-value',
+    MAIL_FROM: 'Money Flow <zz-from@example.test>',
+    APP_URL: 'https://money.example.test:8443',
+  };
+
+  it('starts with no mail key and names all six', () => {
+    expect(parseConfig(BASE).mail).toEqual({
+      ready: false,
+      keys: ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM', 'APP_URL'],
+    });
+  });
+
+  it('is ready with all six keys', () => {
+    expect(parseConfig({ ...BASE, ...MAIL }).mail).toEqual({
+      ready: true,
+      smtp: { host: 'smtp.example.test', port: 465, user: 'zz-mailer', password: 'ZZ-smtp-value' },
+      from: 'Money Flow <zz-from@example.test>',
+      appUrl: 'https://money.example.test:8443',
+    });
+  });
+
+  it.each(Object.keys(MAIL))('names %s alone when Compose passes it empty', (key) => {
+    expect(parseConfig({ ...BASE, ...MAIL, [key]: '' }).mail).toEqual({
+      ready: false,
+      keys: [key],
+    });
+  });
+
+  it.each([
+    ['SMTP_PORT', 'abc'],
+    ['SMTP_PORT', '0'],
+    ['SMTP_PORT', '65536'],
+    ['MAIL_FROM', 'Money Flow'],
+    ['MAIL_FROM', 'zz-from@example.test\nBcc: zz-other@example.test'],
+    ['APP_URL', 'http://money.example.test'],
+    ['APP_URL', 'https://money.example.test/app'],
+    ['APP_URL', 'https://money.example.test?a=1'],
+    ['APP_URL', 'https://money.example.test#a'],
+    ['APP_URL', 'https://zz-user@money.example.test'],
+    ['APP_URL', 'money.example.test'],
+    ['APP_URL', 'https://money.example.test//'],
+  ])('names %s for the wrong value %j and does not throw', (key, value) => {
+    expect(parseConfig({ ...BASE, ...MAIL, [key]: value }).mail).toEqual({
+      ready: false,
+      keys: [key],
+    });
+  });
+
+  it.each([
+    ['https://ZZ-Mac.local:8443', 'https://zz-mac.local:8443'],
+    ['https://money.example.test:443/', 'https://money.example.test'],
+  ])('takes the address %s, which a browser spells %s', (value, appUrl) => {
+    expect(parseConfig({ ...BASE, ...MAIL, APP_URL: value }).mail).toMatchObject({
+      ready: true,
+      appUrl,
+    });
+  });
+
+  it('takes an address with a slash at its end, and a plain sender address', () => {
+    const { mail } = parseConfig({
+      ...BASE,
+      ...MAIL,
+      APP_URL: 'https://money.example.test/',
+      MAIL_FROM: 'zz-from@example.test',
+    });
+
+    expect(mail).toMatchObject({
+      ready: true,
+      appUrl: 'https://money.example.test',
+      from: 'zz-from@example.test',
+    });
+  });
+});

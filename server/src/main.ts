@@ -1,10 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
-import { type Config, ConfigError, parseConfig } from './config.ts';
+import { type Config, ConfigError, type MailConfig, parseConfig } from './config.ts';
 import { migrate } from './db/migrate.ts';
 import { createPool } from './db/pool.ts';
+import type { BaseAppOptions } from './http/base.ts';
 import { loggedError } from './http/logged-error.ts';
+import { type AppMail, createSmtpSender } from './mail/sender.ts';
 import { seedFirstUser } from './seed/seed.ts';
 
 export interface Running {
@@ -13,7 +15,7 @@ export interface Running {
 }
 
 export interface StartOptions {
-  readonly logger?: boolean;
+  readonly logger?: BaseAppOptions['logger'];
 }
 
 async function readPem(variable: string, path: string): Promise<Buffer> {
@@ -30,6 +32,12 @@ function listeningPort(app: FastifyInstance): number {
   return address.port;
 }
 
+function appMail(config: MailConfig): AppMail {
+  if (!config.ready) return config;
+  const { smtp, from, appUrl } = config;
+  return { ready: true, sender: createSmtpSender(smtp, from), appUrl };
+}
+
 export async function start(config: Config, opts: StartOptions = {}): Promise<Running> {
   const [cert, key] = await Promise.all([
     readPem('TLS_CERT_FILE', config.tlsCertFile),
@@ -41,10 +49,12 @@ export async function start(config: Config, opts: StartOptions = {}): Promise<Ru
     const app = await buildApp({
       pool,
       staticDir: config.staticDir,
-      logger: opts.logger === false ? false : { level: config.logLevel },
+      logger: opts.logger ?? { level: config.logLevel },
       https: { cert, key },
+      mail: appMail(config.mail),
     });
     log = app.log;
+    if (!config.mail.ready) app.log.warn({ missing: config.mail.keys }, 'email is not set up');
     try {
       await migrate(pool, { log: app.log });
       if (config.seed !== null) await seedFirstUser(pool, config.seed, app.log);

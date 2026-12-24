@@ -41,7 +41,13 @@ export type Reason =
   | 'label_missing'
   | 'record_missing'
   | 'storage_missing'
-  | 'cell_missing';
+  | 'cell_missing'
+  | 'current_password_wrong'
+  | 'password_too_short'
+  | 'email_invalid'
+  | 'email_taken'
+  | 'email_not_set_up'
+  | 'link_invalid';
 
 /** Numbers only, so no user input travels in a refusal. */
 export type ReasonParams = Readonly<Record<string, number>>;

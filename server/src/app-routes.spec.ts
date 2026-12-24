@@ -31,7 +31,7 @@ async function buildAppWithRoutes() {
 }
 
 describe('buildApp registers the API routes behind the session guard', () => {
-  it('lets only the login and the health check answer without a session', async () => {
+  it('lets only the login, the two steps of a forgotten password and the health check answer without a session', async () => {
     const { app, routes } = await buildAppWithRoutes();
     const open: string[] = [];
     for (const { method, url } of routes) {
@@ -47,6 +47,12 @@ describe('buildApp registers the API routes behind the session guard', () => {
       if (!refused) open.push(`${method} ${url}`);
     }
     await app.close();
-    expect(open.sort()).toEqual(['GET /api/health', 'HEAD /api/health', 'POST /api/auth/login']);
+    expect(open.sort()).toEqual([
+      'GET /api/health',
+      'HEAD /api/health',
+      'POST /api/auth/login',
+      'POST /api/auth/password/forgot',
+      'POST /api/auth/password/reset',
+    ]);
   });
 });

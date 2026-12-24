@@ -33,11 +33,11 @@ curl --cacert private/secrets/tls/ca.crt https://localhost:8443/api/health
 
 The health check answers `{"status":"ok"}`. Both scripts write only git-ignored files. They never overwrite a password or the home CA; `make-certs.sh` makes a new server key and certificate each time, valid for 825 days:
 
-| File                   | Used by           | Holds                                                                                                                                              |
-| ---------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.alfred/.secrets`     | `compose.db.yaml` | `PG_SUPER_USER_PASSWORD` (the superuser) and `PG_PASSWORD` (the app's role)                                                                        |
-| `.alfred/.secrets`     | `compose.yaml`    | `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USER` and `PG_PASSWORD` (the app's role); `SEED_USERNAME` and `SEED_PASSWORD` (the first user, see below) |
-| `private/secrets/tls/` | `compose.yaml`    | the home CA and the server certificate                                                                                                             |
+| File                   | Used by           | Holds                                                                                                                                                                                 |
+| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.alfred/.secrets`     | `compose.db.yaml` | `PG_SUPER_USER_PASSWORD` (the superuser) and `PG_PASSWORD` (the app's role)                                                                                                           |
+| `.alfred/.secrets`     | `compose.yaml`    | `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USER` and `PG_PASSWORD` (the app's role); `SEED_USERNAME` and `SEED_PASSWORD` (the first user, see below); the mail keys (see 'Email' below) |
+| `private/secrets/tls/` | `compose.yaml`    | the home CA and the server certificate                                                                                                                                                |
 
 `docker/env-examples/secrets.example` shows the keys of `.alfred/.secrets` with placeholder values. Each Compose file includes its services from `docker/`, where every key it takes is named, so other keys in the file never reach a container. `make-certs.sh` puts `localhost`, `127.0.0.1`, the Mac's `.local` name and its current LAN address into the server certificate; when the LAN address changes or the certificate expires, run it again and then `docker compose restart money-flow`.
 
@@ -69,13 +69,30 @@ Create any other user (the command asks for the password twice; 12 to 256 charac
 docker compose exec -it money-flow npm run user:add -- <username>
 ```
 
-If a password is known to someone else, or a phone that is signed in is lost, set a new password. The command asks for it twice and signs that user out on every device:
+If a password is known to someone else, or a phone that is signed in is lost, set a new password. The command asks for it twice, signs that user out on every device and removes the user's email, because a stranger could have set it; save the email again in Settings afterwards:
 
 ```bash
 docker compose exec -it money-flow npm run user:password -- <username>
 ```
 
+A user who knows the current password changes it in Settings, which signs out every other device. If a stranger knew the password, also check the email on the same page. A user who forgot it uses 'Forgot password?' on the login page, once an email is set up (below).
+
 Then open `https://localhost:8443` on the Mac, or `https://<mac-name>.local:8443` on a phone in the same network.
+
+### Email
+
+The app sends two mails: the link that confirms an email saved in Settings, and the link that sets a new password. It needs these keys in `.alfred/.secrets`; put a value with `$`, `#` or a space in single quotes:
+
+| Key                          | Holds                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`, `SMTP_PORT`     | the mail server; port 465 uses TLS from the start, any other port must offer STARTTLS                                  |
+| `SMTP_USER`, `SMTP_PASSWORD` | the login at the mail server                                                                                           |
+| `MAIL_FROM`                  | the sender, for example `you@example.com` or `'Money Flow <you@example.com>'`                                          |
+| `APP_URL`                    | the `https` address that the phone or the Mac opens, for example `https://my-mac.local:8443`; each link starts with it |
+
+Run `docker compose up -d` after you change a key. When a key is missing or wrong, the app still starts: Settings and the start log name the keys, and nobody can save an email or ask for a link.
+
+Save your email in Settings with your current password, then open the link in the mail within 24 hours. Only a confirmed email gets a link to set a new password. That link works once, for 30 minutes, and the new password signs the user out on every device.
 
 ### Trusting the home certificate
 
@@ -117,11 +134,14 @@ docker compose -f compose.db.yaml exec -T postgres psql -U postgres -v ON_ERROR_
   -c 'REVOKE ALL ON DATABASE money_flow FROM PUBLIC'
 ```
 
-- If you changed a password after the dump, the old one works again now. Set the new one before you start the app:
+- If you changed a password after the dump, the old one works again now. Set the new one before you start the app. The first command brings an older dump to the schema that the second one needs:
 
 ```bash
+docker compose run --rm money-flow npm run migrate
 docker compose run --rm money-flow npm run user:password -- <username>
 ```
+
+If you go back to the kept image (below), leave the first command out and put `MONEY_FLOW_IMAGE=money-flow:prev` before the second one.
 
 - Start the app:
 

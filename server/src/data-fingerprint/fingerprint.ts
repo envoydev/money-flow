@@ -24,6 +24,7 @@ const COUNTED_TABLES = [
   'category_plans',
   'savings_goals',
   'text_translations',
+  'user_emails',
 ] as const;
 
 // An import gives a sheet's rows new ids, so these parts name a row by its cell in the sheet.
@@ -112,6 +113,8 @@ const PARTS: Readonly<Record<string, string>> = {
     SELECT user_id, category_id, period_month, currency, amount_minor FROM category_plans ORDER BY id`,
   'savings goals': `
     SELECT user_id, category_id, currency, target_minor, due_on FROM savings_goals ORDER BY id`,
+  emails: `
+    SELECT user_id, email, confirmed_at IS NOT NULL AS confirmed FROM user_emails ORDER BY id`,
   settings: 'SELECT id, name, username, period_start_day FROM users ORDER BY id',
 };
 
@@ -119,6 +122,7 @@ const PARTS: Readonly<Record<string, string>> = {
 const PART_TABLES: Readonly<Record<string, string>> = {
   'savings goals': 'savings_goals',
   'Ukrainian texts': 'text_translations',
+  emails: 'user_emails',
 };
 
 export async function fingerprint(pool: pg.Pool): Promise<Fingerprint> {

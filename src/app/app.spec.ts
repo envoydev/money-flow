@@ -25,6 +25,11 @@ const LIST: PeriodList = {
 const SETTINGS_LOADS: Record<string, object> = {
   '/api/settings': { periodStartDay: 16 },
   '/api/unsettled': { items: [], nextCursor: null },
+  '/api/account/email': {
+    email: null,
+    waitingEmail: null,
+    mail: { ready: true, missingKeys: [] },
+  },
 };
 const HOME_BUDGET = {
   month: '2026-11',
@@ -428,6 +433,25 @@ describe('App', () => {
     expect(root().querySelectorAll('app-theme-toggle')).toHaveLength(1);
     expect(root().querySelectorAll('app-language-switch')).toHaveLength(1);
   });
+
+  it.each(['/forgot-password', '/reset-password#ZZ-token'])(
+    'shows %s to a signed-out user',
+    async (url) => {
+      void TestBed.inject(Router).navigateByUrl(url);
+      (await vi.waitFor(() => http.expectOne(ME_URL))).flush(
+        { error: { code: 'unauthenticated', message: 'No session.' } },
+        { status: 401, statusText: 'Unauthorized' },
+      );
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(TestBed.inject(Router).url).toBe(url);
+        const form = root().querySelector('form');
+        expect(form).not.toBeNull();
+        expect(form?.closest('[hidden]')).toBeNull();
+      });
+    },
+  );
 
   it('speaks only Ukrainian in the side menu and the phone bar in uk mode', async () => {
     TestBed.inject(I18n).setLang('uk');

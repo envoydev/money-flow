@@ -1,0 +1,15 @@
+<app-page-header
+  [title]="m().title"
+  [withPeriod]="false"
+  [back]="{ to: '/settings', text: m().backToSettings }"
+/>
+<section class="card" [attr.aria-label]="m().title">
+  <p role="status" class="status">{{ status() }}</p>
+  @if (invalid()) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ m().invalid }}
+    </p>
+  } @else if (problemText(); as text) {
+    <app-load-failed [text]="text" (retry)="send()" />
+  }
+</section>

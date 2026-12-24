@@ -19,8 +19,13 @@ export async function runUserPassword(
   }
   const password = await askNewPassword(deps);
   if (password === undefined) return 1;
-  const ended = await changePassword(deps.pool, user.id, await hashPassword(password));
+  const { ended, emailRemoved } = await changePassword(
+    deps.pool,
+    user.id,
+    await hashPassword(password),
+  );
   deps.out(`password of ${username} changed, ${ended} sessions ended`);
+  if (emailRemoved) deps.out(`the email of ${username} is removed, save it again in Settings`);
   return 0;
 }
 

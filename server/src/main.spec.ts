@@ -51,6 +51,7 @@ beforeAll(async () => {
     logLevel: 'silent',
     pg: parsePgConfig(process.env),
     seed: null,
+    mail: { ready: false, keys: ['SMTP_HOST'] },
   };
 });
 
@@ -91,6 +92,21 @@ describe('start', () => {
       await running.stop();
     }
     await expect(health(running.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+
+  it('starts without the mail keys and logs their names', async () => {
+    const lines: string[] = [];
+    const mail = { ready: false, keys: ['SMTP_HOST', 'APP_URL'] } as const;
+
+    const running = await start(
+      { ...config, mail },
+      { logger: { level: 'warn', stream: { write: (line: string) => void lines.push(line) } } },
+    );
+    await running.stop();
+
+    expect(lines.map((line) => JSON.parse(line) as object)).toEqual([
+      expect.objectContaining({ msg: 'email is not set up', missing: ['SMTP_HOST', 'APP_URL'] }),
+    ]);
   });
 
   it('seeds the first user before it serves', async () => {

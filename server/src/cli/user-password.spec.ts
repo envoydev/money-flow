@@ -71,6 +71,28 @@ describe('user:password', () => {
     expect(await findActiveSession(pool, other.token)).not.toBeNull();
   });
 
+  it('removes the email of that user only, which a stranger with the old password could have set', async () => {
+    for (const [userId, email] of [
+      [alice.id, 'zz-a@example.test'],
+      [bob.id, 'zz-b@example.test'],
+    ]) {
+      await pool.query(
+        'INSERT INTO user_emails (user_id, email, confirmed_at) VALUES ($1, $2, now())',
+        [userId, email],
+      );
+    }
+    const run = io([NEW_PASSWORD, NEW_PASSWORD]);
+
+    expect(await runUserPassword(['alice'], run.deps)).toBe(0);
+
+    expect(run.out).toEqual([
+      'password of alice changed, 0 sessions ended',
+      'the email of alice is removed, save it again in Settings',
+    ]);
+    const { rows } = await pool.query('SELECT user_id FROM user_emails');
+    expect(rows).toEqual([{ user_id: bob.id }]);
+  });
+
   it('gives no session to a sign-in that checked the old password', async () => {
     const checked = { id: alice.id, passwordHash: await hashOf(alice.id) };
     await changePassword(pool, alice.id, 'ZZ-new hash');

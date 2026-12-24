@@ -25,6 +25,8 @@ import { LanguageSwitch } from '../../core/i18n/language-switch';
 import { LoadFailed } from '../../core/load-failed/load-failed';
 import { PageHeader } from '../../core/page-header/page-header';
 import { Theme, type ThemeMode } from '../../core/theme/theme';
+import { EmailCard } from './email-card';
+import { PasswordCard } from './password-card';
 import { SETTINGS_MESSAGES } from './settings.messages';
 
 const DAYS = Array.from({ length: 28 }, (_, index) => String(index + 1));
@@ -33,6 +35,7 @@ const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
 @Component({
   selector: 'app-settings-page',
   imports: [
+    EmailCard,
     FormField,
     LanguageSwitch,
     LoadFailed,
@@ -40,6 +43,7 @@ const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
     MatFormFieldModule,
     MatInputModule,
     PageHeader,
+    PasswordCard,
     RouterLink,
   ],
   providers: [provideFormFieldDefaults()],

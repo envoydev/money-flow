@@ -1,0 +1,86 @@
+<section class="card" aria-labelledby="email-title">
+  <h2 id="email-title" tabindex="-1">{{ m().title }}</h2>
+  @if (emails(); as state) {
+    <p class="hint">{{ m().hint }}</p>
+    @if (state.email; as email) {
+      <p>{{ m().confirmed(email) }}</p>
+    }
+    @if (state.waitingEmail; as email) {
+      <p>{{ m().waiting(email) }}</p>
+      <p class="hint">{{ m().waitingHint }}</p>
+    }
+    @if (!hasEmail()) {
+      <p>{{ m().none }}</p>
+    }
+    @if (state.mail.ready) {
+      <form novalidate (submit)="onSubmit($event)">
+        <!-- A password manager would take the email for the login name without this field. -->
+        <input
+          type="text"
+          name="username"
+          autocomplete="username"
+          readonly
+          hidden
+          [value]="user()?.username ?? ''"
+        />
+        <mat-form-field>
+          <mat-label>{{ m().email }}</mat-label>
+          <input
+            matInput
+            id="account-email"
+            type="email"
+            autocomplete="email"
+            [attr.aria-describedby]="emailError() ? 'account-email-error' : null"
+            [formField]="form.email"
+          />
+          @if (emailError(); as text) {
+            <mat-error id="account-email-error">{{ text }}</mat-error>
+          }
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>{{ m().currentPassword }}</mat-label>
+          <input
+            matInput
+            id="account-email-password"
+            type="password"
+            autocomplete="current-password"
+            [attr.aria-describedby]="passwordError() ? 'account-email-password-error' : null"
+            [formField]="form.currentPassword"
+          />
+          @if (passwordError(); as text) {
+            <mat-error id="account-email-password-error">{{ text }}</mat-error>
+          }
+        </mat-form-field>
+        <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
+          {{ m().save }}
+        </button>
+      </form>
+    } @else {
+      <p>{{ m().notSetUp }}</p>
+      <p>
+        {{ m().keys }} <code>{{ missingKeys() }}</code>
+      </p>
+    }
+    @if (hasEmail()) {
+      <button
+        matButton="outlined"
+        type="button"
+        disabledInteractive
+        [disabled]="busy()"
+        (click)="remove()"
+      >
+        {{ m().remove }}
+      </button>
+    }
+    @if (error(); as text) {
+      <p class="form-error" role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+  } @else if (loadFailed()) {
+    <app-load-failed [text]="m().loadFailed" (retry)="retry()" />
+  } @else {
+    <p class="loading">{{ m().loading }}</p>
+  }
+  <p class="status" role="status">{{ status() }}</p>
+</section>

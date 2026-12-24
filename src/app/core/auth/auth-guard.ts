@@ -24,4 +24,10 @@ export const signedInGuard = guardSession(true, (router, url) => {
   });
 });
 
+/** For a page that opens signed in and signed out: the shell shows no page before the check ends. */
+export const sessionKnownGuard: CanActivateFn = async () => {
+  await inject(AuthService).restore();
+  return true;
+};
+
 export const signedOutGuard = guardSession(false, (router) => router.parseUrl('/'));

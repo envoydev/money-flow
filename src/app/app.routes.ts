@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { type RedirectFunction, Router, type Routes } from '@angular/router';
 
-import { signedInGuard, signedOutGuard } from './core/auth/auth-guard';
+import { sessionKnownGuard, signedInGuard, signedOutGuard } from './core/auth/auth-guard';
 import { titleKey } from './core/i18n/titles.messages';
 
 /** An old address opens its new one with the same query values. */
@@ -15,6 +15,25 @@ export const routes: Routes = [
     title: titleKey('login'),
     canActivate: [signedOutGuard],
     loadComponent: () => import('./features/login/login-page').then((m) => m.LoginPage),
+  },
+  {
+    path: 'forgot-password',
+    title: titleKey('forgot'),
+    canActivate: [sessionKnownGuard],
+    loadComponent: () => import('./features/login/forgot-page').then((m) => m.ForgotPage),
+  },
+  {
+    path: 'reset-password',
+    title: titleKey('reset'),
+    canActivate: [sessionKnownGuard],
+    loadComponent: () => import('./features/login/reset-page').then((m) => m.ResetPage),
+  },
+  {
+    path: 'confirm-email',
+    title: titleKey('confirmEmail'),
+    canActivate: [signedInGuard],
+    loadComponent: () =>
+      import('./features/settings/confirm-email-page').then((m) => m.ConfirmEmailPage),
   },
   {
     path: '',

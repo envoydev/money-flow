@@ -3,16 +3,13 @@ import { FormField, FormRoot, form, maxLength, required } from '@angular/forms/s
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { provideFormFieldDefaults } from '../../core/form-field-defaults';
 import { ApiProblem, asApiProblem, problemText } from '../../core/api/api-error';
 import { AuthService } from '../../core/auth/auth';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { I18n } from '../../core/i18n/i18n';
-import { LanguageSwitch } from '../../core/i18n/language-switch';
-import { Icon } from '../../core/icon/icon';
-import { brandIcon } from '../../core/icon/icons';
-import { ThemeToggle } from '../../core/theme/theme-toggle';
+import { LoginScreen } from './login-screen';
 import { LOGIN_MESSAGES } from './login.messages';
 
 interface LoginModel {
@@ -39,16 +36,15 @@ function safeReturnUrl(value: string | null): string {
   imports: [
     FormField,
     FormRoot,
-    Icon,
-    LanguageSwitch,
+    LoginScreen,
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
-    ThemeToggle,
+    RouterLink,
   ],
   providers: [provideFormFieldDefaults()],
   templateUrl: './login-page.html',
-  styleUrl: './login-page.scss',
+  styleUrl: './login-form.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoginPage {
@@ -61,8 +57,8 @@ export class LoginPage {
   readonly #core = this.#i18n.text(CORE_MESSAGES);
   protected readonly m = this.#i18n.text(LOGIN_MESSAGES);
 
-  protected readonly brandIcon = brandIcon;
   protected readonly sessionExpired = this.#query.get('expired') === '1';
+  protected readonly passwordSet = this.#query.get('reset') === '1';
 
   readonly #model = signal<LoginModel>({ username: '', password: '' });
   readonly #problem = signal<ApiProblem | undefined>(undefined);

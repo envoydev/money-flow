@@ -24,6 +24,7 @@
     "@fastify/static": "11.0.0",
     "fastify": "5.12.8",
     "fastify-plugin": "6.0.1",
+    "nodemailer": "10.6.11",
     "pg": "8.23.1"
   },
   "devDependencies": {

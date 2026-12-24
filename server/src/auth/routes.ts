@@ -3,8 +3,14 @@ import rateLimit from '@fastify/rate-limit';
 import type { FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import type pg from 'pg';
+import { inTransaction } from '../db/transaction.ts';
 import { AppError } from '../http/errors.ts';
-import { MAX_PASSWORD, normalizeUsername } from './credentials.ts';
+import { MAX_PASSWORD, checkNewPassword, normalizeUsername } from './credentials.ts';
+import {
+  CURRENT_PASSWORD_LIMIT,
+  checkCurrentPassword,
+  lockUserWithHash,
+} from './current-password.ts';
 import {
   authOf,
   clearSessionCookies,
@@ -19,6 +25,7 @@ import {
   deleteExpiredSessions,
   deleteSession,
   findLoginUser,
+  replacePassword,
   replaceXsrf,
 } from './sessions.ts';
 
@@ -39,6 +46,23 @@ const loginSchema = {
     properties: {
       username: { type: 'string', minLength: 1, maxLength: 64 },
       password: { type: 'string', minLength: 1, maxLength: MAX_PASSWORD },
+    },
+  },
+} as const;
+
+interface PasswordBody {
+  readonly currentPassword: string;
+  readonly newPassword: string;
+}
+
+const passwordSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['currentPassword', 'newPassword'],
+    properties: {
+      currentPassword: { type: 'string', minLength: 1, maxLength: MAX_PASSWORD },
+      newPassword: { type: 'string' },
     },
   },
 } as const;
@@ -64,6 +88,7 @@ export const authPlugin = fp<AuthPluginOptions>(
     await app.register(cookie);
     await app.register(rateLimit, { global: false, hook: 'preHandler' });
     app.decorate('requireAuth', createGuard(pool));
+    app.decorate('limitPasswordTries', app.rateLimit(CURRENT_PASSWORD_LIMIT));
     app.decorateRequest('auth', null);
 
     const dummyHash = await hashPassword('timing equaliser for unknown usernames');
@@ -113,6 +138,28 @@ export const authPlugin = fp<AuthPluginOptions>(
       request.log.info({ userId: auth.user.id }, 'logout');
       return reply.code(204).send();
     });
+
+    app.put<{ Body: PasswordBody }>(
+      '/api/auth/password',
+      {
+        onRequest: app.requireAuth,
+        schema: passwordSchema,
+        preHandler: app.limitPasswordTries,
+      },
+      async (request, reply) => {
+        const { sessionId, user } = authOf(request);
+        const { currentPassword, newPassword } = request.body;
+        checkNewPassword(newPassword);
+        const checked = await checkCurrentPassword(pool, user.id, currentPassword, request.log);
+        const hash = await hashPassword(newPassword);
+        const endedSessions = await inTransaction(pool, async (client) => {
+          await lockUserWithHash(client, user.id, checked);
+          return replacePassword(client, user.id, hash, sessionId);
+        });
+        request.log.info({ userId: user.id, endedSessions }, 'password changed');
+        return reply.code(204).send();
+      },
+    );
   },
   { name: 'auth' },
 );

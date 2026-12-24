@@ -165,6 +165,13 @@ describe('LoginPage', () => {
     );
   });
 
+  it('says that the new password is set when sent here by the reset page', async () => {
+    await open('/login?reset=1');
+    expect(host.querySelector('[role="status"]')?.textContent.trim()).toBe(
+      'The new password is set. Log in with it.',
+    );
+  });
+
   it('shows no session line on a plain visit', () => {
     expect(host.querySelector('[role="status"]')).toBeNull();
   });
@@ -229,9 +236,9 @@ describe('LoginPage', () => {
     );
   });
 
-  it('can press only the language switch, the theme switch and Log in', () => {
+  it('can press only the language switch, the theme switch, Log in and the password link', () => {
     const pressable = Array.from(host.querySelectorAll('button, a, [role="button"]'));
-    expect(pressable).toHaveLength(3);
+    expect(pressable).toHaveLength(4);
     expect(host.querySelectorAll('app-language-switch, app-theme-toggle')).toHaveLength(2);
     expect(host.querySelectorAll('input')).toHaveLength(2);
   });

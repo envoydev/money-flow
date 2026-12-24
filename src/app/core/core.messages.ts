@@ -50,6 +50,12 @@ const REASONS_EN = {
   record_missing: 'That record no longer exists.',
   storage_missing: 'That account no longer exists.',
   cell_missing: 'That sheet cell no longer exists.',
+  current_password_wrong: 'The current password is wrong.',
+  password_too_short: 'A password has at least {min} characters.',
+  email_invalid: 'Enter an email address, for example name@example.com.',
+  email_taken: 'This email belongs to another user.',
+  email_not_set_up: 'Email is not set up on the server, so no link can be sent.',
+  link_invalid: 'This link does not work any more. Ask for a new one.',
 } satisfies Record<ApiReason, string>;
 
 export const CORE_MESSAGES = translations({
@@ -247,6 +253,12 @@ export const CORE_MESSAGES = translations({
       record_missing: 'Цього запису вже немає.',
       storage_missing: 'Цього рахунку вже немає.',
       cell_missing: 'Цієї клітинки таблиці вже немає.',
+      current_password_wrong: 'Поточний пароль неправильний.',
+      password_too_short: 'Пароль має щонайменше {min} символів.',
+      email_invalid: 'Введіть адресу електронної пошти, що має знак @ і домен.',
+      email_taken: 'Ця адреса належить іншому користувачу.',
+      email_not_set_up: 'Пошту на сервері не налаштовано, тому посилання надіслати не можна.',
+      link_invalid: 'Це посилання вже не працює. Попросіть нове.',
     },
   },
 });

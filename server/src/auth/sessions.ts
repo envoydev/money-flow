@@ -116,18 +116,41 @@ export async function deleteSession(pool: pg.Pool, sessionId: number): Promise<v
   await pool.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
 }
 
-/** Sets the hash and ends every session of the user, so a lost device or a leaked password is shut out. */
+/** Sets the hash and ends the other sessions and the reset links; answers how many sessions ended. */
+export async function replacePassword(
+  client: pg.ClientBase,
+  userId: number,
+  passwordHash: string,
+  keepSessionId: number | null,
+): Promise<number> {
+  await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [
+    userId,
+    passwordHash,
+  ]);
+  await client.query(
+    `DELETE FROM password_resets
+      WHERE email_id IN (SELECT id FROM user_emails WHERE user_id = $1)`,
+    [userId],
+  );
+  const ended = await client.query(
+    'DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2',
+    [userId, keepSessionId],
+  );
+  return ended.rowCount ?? 0;
+}
+
+/**
+ * Ends every session of the user, so a lost device or a leaked password is shut out. The email goes
+ * too: whoever knew the password could have set their own and would get the next reset link.
+ */
 export async function changePassword(
   pool: pg.Pool,
   userId: number,
   passwordHash: string,
-): Promise<number> {
+): Promise<{ readonly ended: number; readonly emailRemoved: boolean }> {
   return inTransaction(pool, async (client) => {
-    await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [
-      userId,
-      passwordHash,
-    ]);
-    const ended = await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
-    return ended.rowCount ?? 0;
+    const ended = await replacePassword(client, userId, passwordHash, null);
+    const emails = await client.query('DELETE FROM user_emails WHERE user_id = $1', [userId]);
+    return { ended, emailRemoved: emails.rowCount !== 0 };
   });
 }

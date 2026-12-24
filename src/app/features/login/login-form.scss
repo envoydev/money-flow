@@ -4,62 +4,6 @@
   display: block;
 }
 
-.screen {
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  justify-items: center;
-  gap: var(--space-6);
-  min-block-size: 100dvh;
-  padding: var(--space-6) var(--space-4);
-  background: var(--color-panel);
-  color: var(--color-on-panel);
-}
-
-.brand-panel {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  text-align: center;
-}
-
-.brand-icon {
-  display: grid;
-  place-items: center;
-  inline-size: 3rem;
-  block-size: 3rem;
-  border-radius: 50%;
-  background: var(--color-lime);
-  color: var(--color-on-lime);
-  font-size: 1.25rem;
-}
-
-.brand-name,
-.brand-line {
-  margin: 0;
-}
-
-.brand-name {
-  font-size: 1.5rem;
-  font-weight: 700;
-}
-
-.brand-line {
-  font: var(--mat-sys-body-large);
-}
-
-.login {
-  box-sizing: border-box;
-  inline-size: min(100%, 26rem);
-}
-
-h1 {
-  margin: 0 0 var(--space-4);
-  font-size: 1.375rem;
-  font-weight: 600;
-}
-
 .login-form {
   display: grid;
   gap: var(--space-4);
@@ -79,6 +23,14 @@ mat-form-field {
       outlined-hover-outline-color: var(--color-panel),
       outlined-focus-outline-color: var(--color-panel),
       outlined-caret-color: var(--color-panel),
+      outlined-error-outline-color: #b3261e,
+      outlined-error-hover-outline-color: #b3261e,
+      outlined-error-focus-outline-color: #b3261e,
+      outlined-error-label-text-color: #b3261e,
+      outlined-error-focus-label-text-color: #b3261e,
+      outlined-error-hover-label-text-color: #b3261e,
+      outlined-error-caret-color: #b3261e,
+      error-text-color: #b3261e,
     )
   );
 }
@@ -107,23 +59,22 @@ button[matButton] {
   font-weight: 600;
 }
 
-.session-ended {
+.note {
   margin: 0 0 var(--space-4);
   font: var(--mat-sys-body-medium);
 }
 
-.switches {
-  display: flex;
+.note:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.other-page {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  @include mat.button-overrides(
-    (
-      text-label-text-color: var(--color-on-panel),
-    )
-  );
-  @include mat.icon-button-overrides(
-    (
-      icon-color: var(--color-on-panel),
-    )
-  );
+  min-block-size: 44px;
+  color: inherit;
 }

@@ -1,0 +1,45 @@
+<app-login-screen [title]="m().title">
+  <p class="note" role="status">{{ done() ? m().done : '' }}</p>
+  @if (errorText(); as text) {
+    <p class="form-error" role="alert">
+      <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+    </p>
+  }
+  @if (token()) {
+    <form class="login-form" [formRoot]="form">
+      <mat-form-field>
+        <mat-label>{{ newM().newPassword }}</mat-label>
+        <input
+          matInput
+          id="reset-password"
+          type="password"
+          autocomplete="new-password"
+          [attr.aria-describedby]="newError() ? 'reset-password-error' : null"
+          [formField]="form.newPassword"
+        />
+        @if (newError(); as text) {
+          <mat-error id="reset-password-error">{{ text }}</mat-error>
+        }
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label>{{ newM().repeat }}</mat-label>
+        <input
+          matInput
+          id="reset-repeat"
+          type="password"
+          autocomplete="new-password"
+          [attr.aria-describedby]="repeatError() ? 'reset-repeat-error' : null"
+          [formField]="form.repeat"
+        />
+        @if (repeatError(); as text) {
+          <mat-error id="reset-repeat-error">{{ text }}</mat-error>
+        }
+      </mat-form-field>
+      <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+        {{ m().submit }}
+      </button>
+    </form>
+  } @else if (!done()) {
+    <a class="other-page" routerLink="/forgot-password">{{ m().askAgain }}</a>
+  }
+</app-login-screen>

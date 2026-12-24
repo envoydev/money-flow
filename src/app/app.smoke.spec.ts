@@ -22,6 +22,11 @@ describe('App smoke (real appConfig with Material)', () => {
       user: { id: 1, username: 'ada', name: 'Ada Lovelace' },
     });
     (await vi.waitFor(() => http.expectOne('/api/settings'))).flush({ periodStartDay: 16 });
+    (await vi.waitFor(() => http.expectOne('/api/account/email'))).flush({
+      email: null,
+      waitingEmail: null,
+      mail: { ready: true, missingKeys: [] },
+    });
     (await vi.waitFor(() => http.expectOne((req) => req.url === '/api/unsettled'))).flush({
       items: [],
       nextCursor: null,

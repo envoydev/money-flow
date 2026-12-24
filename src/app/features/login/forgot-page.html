@@ -1,0 +1,29 @@
+<app-login-screen [title]="m().title">
+  <p class="note">{{ m().intro }}</p>
+  <form class="login-form" [formRoot]="form">
+    <mat-form-field>
+      <mat-label>{{ m().email }}</mat-label>
+      <input
+        matInput
+        id="forgot-email"
+        type="email"
+        autocomplete="email"
+        [formField]="form.email"
+      />
+    </mat-form-field>
+
+    @if (errorText(); as text) {
+      <p class="form-error" role="alert">
+        <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+      </p>
+    }
+
+    <button matButton="filled" type="submit" disabledInteractive [disabled]="form().submitting()">
+      {{ m().submit }}
+    </button>
+    <p class="note" role="status">{{ answer() }}</p>
+  </form>
+  @if (!user()) {
+    <a class="other-page" routerLink="/login">{{ m().backToLogin }}</a>
+  }
+</app-login-screen>

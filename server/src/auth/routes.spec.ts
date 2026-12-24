@@ -13,7 +13,7 @@ let alice: TestUser;
 
 beforeAll(async () => {
   await resetDatabase(pool);
-  await migrate(pool, { upTo: 2 });
+  await migrate(pool);
 });
 
 beforeEach(async () => {

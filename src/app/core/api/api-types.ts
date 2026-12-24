@@ -186,6 +186,12 @@ export const API_REASONS = [
   'record_missing',
   'storage_missing',
   'cell_missing',
+  'current_password_wrong',
+  'password_too_short',
+  'email_invalid',
+  'email_taken',
+  'email_not_set_up',
+  'link_invalid',
 ] as const;
 
 export type ApiReason = (typeof API_REASONS)[number];
@@ -253,6 +259,17 @@ export interface Names {
 
 export interface Settings {
   periodStartDay: number;
+}
+
+export interface EmailState {
+  /** The confirmed address, the only one that gets a link to set a new password. */
+  email: string | null;
+  waitingEmail: string | null;
+  mail: { ready: boolean; missingKeys: string[] };
+}
+
+export interface SavedEmail extends EmailState {
+  link: 'sent' | 'failed' | 'not_needed';
 }
 
 export interface StartDayChange extends Settings {

@@ -1,0 +1,15 @@
+<div class="screen">
+  <section class="brand-panel">
+    <span class="brand-icon"><app-icon [icon]="brandIcon" /></span>
+    <p class="brand-name">Money Flow</p>
+    <p class="brand-line">{{ m().tagline }}</p>
+  </section>
+  <section class="login">
+    <h1 tabindex="-1">{{ title() }}</h1>
+    <ng-content />
+  </section>
+  <div class="switches">
+    <app-language-switch />
+    <app-theme-toggle />
+  </div>
+</div>

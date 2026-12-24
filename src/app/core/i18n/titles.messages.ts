@@ -3,6 +3,9 @@ import { translations } from './i18n';
 export const TITLE_MESSAGES = translations({
   en: {
     login: 'Log in',
+    forgot: 'Forgot password',
+    reset: 'New password',
+    confirmEmail: 'Confirm your email',
     home: 'Home',
     transactions: 'Transactions',
     add: 'Add a record',
@@ -19,6 +22,9 @@ export const TITLE_MESSAGES = translations({
   },
   uk: {
     login: 'Вхід',
+    forgot: 'Забули пароль',
+    reset: 'Новий пароль',
+    confirmEmail: 'Підтвердження пошти',
     home: 'Головна',
     transactions: 'Операції',
     add: 'Новий запис',

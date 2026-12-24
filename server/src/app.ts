@@ -1,10 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
+import { emailPlugin } from './account/email-routes.ts';
+import { resetPlugin } from './account/reset-routes.ts';
 import { authPlugin } from './auth/routes.ts';
 import { billsPlugin } from './bills/routes.ts';
 import { currenciesPlugin } from './currencies/routes.ts';
 import { type BaseAppOptions, createBaseApp } from './http/base.ts';
 import { envelope } from './http/errors.ts';
+import type { AppMail } from './mail/sender.ts';
 import { movesPlugin } from './moves/routes.ts';
 import { budgetPlugin } from './budget/routes.ts';
 import { namesPlugin } from './names/routes.ts';
@@ -21,6 +24,8 @@ export interface AppDeps {
   readonly staticDir: string | null;
   readonly logger?: BaseAppOptions['logger'];
   readonly https?: BaseAppOptions['https'];
+  /** Absent means that email is not set up. */
+  readonly mail?: AppMail;
 }
 
 const HEALTH_TIMEOUT_MS = 2000;
@@ -49,7 +54,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ...(deps.https === undefined ? {} : { https: deps.https }),
   });
 
+  const mail = deps.mail ?? { ready: false, keys: [] };
+
   await app.register(authPlugin, { pool: deps.pool });
+  await app.register(emailPlugin, { pool: deps.pool, mail });
+  await app.register(resetPlugin, { pool: deps.pool, mail });
   await app.register(currenciesPlugin, { pool: deps.pool });
   await app.register(recordsPlugin, { pool: deps.pool });
   await app.register(storagesPlugin, { pool: deps.pool });
