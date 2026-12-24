@@ -58,6 +58,7 @@ describe('The Add dialog over a page', () => {
     '/api/currencies': 1,
     '/api/storages': 1,
     '/api/names': 1,
+    '/api/savings': 1,
     '/api/budget': 1,
   };
 
@@ -100,6 +101,7 @@ describe('The Add dialog over a page', () => {
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [aStorage({ id: 3, name: 'ZZ-card' })] },
       '/api/names': NAMES,
+      '/api/savings': { items: [] },
       '/api/budget': BUDGET,
     };
     vi.useFakeTimers({ toFake: ['Date'] });

@@ -33,6 +33,9 @@ const REASONS_EN = {
   too_many_labels: 'A record takes at most {max} labels.',
   storage_needs_direction: 'Only a spend, an income or savings can name an account.',
   storage_unknown: 'That account no longer exists.',
+  saving_needs_spend:
+    'Only a spend with no account, and in no other savings, can be paid from savings.',
+  saving_unknown: 'Those savings no longer exist.',
   move_needs_difference: 'A move needs another account or another currency.',
   opening_duplicate: 'Each currency may have one opening amount.',
   currency_unknown: 'Unknown currency.',
@@ -236,6 +239,9 @@ export const CORE_MESSAGES = translations({
       too_many_labels: 'Запис може мати не більше {max} міток.',
       storage_needs_direction: 'Рахунок можна вказати лише для витрати, доходу або заощаджень.',
       storage_unknown: 'Цього рахунку вже немає.',
+      saving_needs_spend:
+        'Із заощаджень можна оплатити лише витрату без рахунку, яка не належить до інших заощаджень.',
+      saving_unknown: 'Цих заощаджень уже немає.',
       move_needs_difference: 'Для переказу потрібен інший рахунок або інша валюта.',
       opening_duplicate: 'Кожна валюта може мати лише одну початкову суму.',
       currency_unknown: 'Невідома валюта.',

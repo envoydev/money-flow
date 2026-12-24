@@ -13,7 +13,7 @@ import { I18n } from '../i18n/i18n';
 import { LocalDay } from '../local-day';
 import { formatAmount } from '../money';
 import { periodTitle } from '../period/period';
-import { categoryTitle } from '../category-name/category-text';
+import { categoryTitle, type NameTexts } from '../category-name/category-text';
 import { labelTitle } from '../category-name/label-text';
 import { ShownNames } from '../category-name/shown-names';
 import { RECORD_LIST_MESSAGES } from './record-list.messages';
@@ -117,7 +117,15 @@ export class RecordList {
       leftOut: record.cameBack ? core.cameBack : record.counted ? undefined : core.notCounted,
       note: record.note,
       labels: record.labels.map((name) => ({ name, title: labelTitle(name, names) })),
-      storage: record.storageId === null ? undefined : this.storageNames().get(record.storageId),
+      storage: this.#paidFrom(record, names),
     }));
   });
+
+  /** The account, or the saving that paid where the category does not name it already. */
+  #paidFrom(record: MoneyRecord, names: NameTexts): string | undefined {
+    if (record.storageId !== null) return this.storageNames().get(record.storageId);
+    return record.saving === null || record.saving === record.category
+      ? undefined
+      : categoryTitle(record.saving, names);
+  }
 }

@@ -25,6 +25,8 @@ export type Reason =
   | 'too_many_labels'
   | 'storage_needs_direction'
   | 'storage_unknown'
+  | 'saving_needs_spend'
+  | 'saving_unknown'
   | 'move_needs_difference'
   | 'opening_duplicate'
   | 'currency_unknown'

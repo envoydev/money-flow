@@ -16,6 +16,8 @@ export interface Bill extends MoneyRecord {
 export interface Payment {
   readonly paidOn: string;
   readonly storageId?: number;
+  /** The stored name of the saving that paid; never beside an account. */
+  readonly saving?: string;
 }
 
 @Injectable({ providedIn: 'root' })

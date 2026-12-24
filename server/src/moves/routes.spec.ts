@@ -93,6 +93,7 @@ describe('POST /api/moves', () => {
       category: null,
       categoryKind: null,
       labels: [],
+      saving: null,
       counted: false,
       cameBack: false,
       createdAt: expect.any(String),

@@ -325,6 +325,8 @@ tools/sheets/.venv/bin/python -m tools.sheets.money_check
 
 When a rule in `private/analysis/list-flows.json` names a cell, it also holds the amount of that cell. If a row moved, `extract` stops and names the cell. A new cell rule can be written without its amount: `-m tools.sheets.list_flows` adds it from the last extraction. It needs an extraction that holds the cell, so run `extract` before you write the rule.
 
+The key `spent_cells` in that file names the rows that took money out of a saving to pay for something. `extract` turns each one into a spending of that saving, and the balance of the saving stays the same.
+
 ## Credits
 
 Design: based on [Finance Management System - Animated Dashboard UI (Responsive)](https://www.figma.com/community/file/1603017449693839865/finance-management-system-animated-dashboard-ui-responsive) by [Khalil Bhatti](https://www.figma.com/@itskhalil), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The layout, colours and texts are changed for Money Flow; the logo, photos and illustrations are not used.

@@ -14,6 +14,7 @@ RULES = list_flows.Rules(
     wrong_sign=frozenset({("2020/January.xlsx", "ZZ-pots", "A4:B4")}),
     put_aside_cells=frozenset({("2020/January.xlsx", "ZZ-pots", "D7:E7")}),
     moved_cells=frozenset({("2020/January.xlsx", "ZZ-pots", "G7:H7")}),
+    spent_cells=frozenset({("2020/January.xlsx", "ZZ-pots", "J7:K7")}),
 )
 
 
@@ -71,6 +72,24 @@ class ListFlowTests(unittest.TestCase):
         self.assertEqual(self.after(record("12", direction="transfer", span="A4:B4")), ("spend", "12"))
         self.assertEqual(self.after(record("12", direction="transfer", span="A4:B4", tags=("ZZ-exchange",))), ("transfer", "-12"))
 
+    def test_a_payment_from_savings_is_spending_in_that_cell_only(self):
+        paid = record("-900", direction="transfer", category="savings:USD", tags=("ZZ-party",), span="J7:K7")
+        count = list_flows.apply([paid], RULES)
+        self.assertEqual((paid["direction"], paid["amount"]), ("spend", "900"))
+        self.assertEqual((paid["category"], paid["tags"]), ("savings:USD", ["pot", "ZZ-party"]))
+        self.assertEqual(count, list_flows.FlowCount(purchases=0, moves=0, put_aside=0, from_savings=1))
+        self.assertIn("1 payments from savings", list_flows.summary_line(count))
+
+        self.assertEqual(list_flows.apply([paid], RULES).from_savings, 0)
+        self.assertEqual((paid["direction"], paid["amount"]), ("spend", "900"))
+        self.assertEqual(self.after(record("-900", "transfer", "savings:USD", span="J8:K8")), ("transfer", "-900"))
+
+    def test_money_put_into_savings_is_no_payment_even_in_a_named_cell(self):
+        item = record("900", direction="transfer", category="savings:USD", span="J7:K7")
+        self.assertEqual(list_flows.apply([item], RULES).from_savings, 0)
+        self.assertEqual((item["direction"], item["amount"]), ("transfer", "900"))
+        self.assertEqual(self.after(record("-900", "transfer", span="J7:K7")), ("transfer", "-900"))
+
     def test_counts_what_it_changed_and_a_second_run_changes_nothing(self):
         items = [record("1", direction="transfer", span="A4:B4"), record("2"), record("3", tags=("ZZ-exchange",)), record("4", category="mandatory", label="ZZ-aside")]
         self.assertEqual(list_flows.apply(items, RULES), list_flows.FlowCount(purchases=1, moves=1, put_aside=1))
@@ -86,17 +105,18 @@ class ListFlowTests(unittest.TestCase):
     def test_reads_the_rules_and_refuses_a_cell_that_no_record_has(self):
         root = fixtures.temp_dir(self)
         raw = {"put_aside": ["ZZ-Aside +"], "move_labels": ["ZZ-Exchange"], "paying_lists": [], "spending_texts": [],
-               "wrong_sign": [["2020/January.xlsx", "ZZ-pots", "A4:B4", "5"]], "put_aside_cells": [], "moved_cells": []}
+               "wrong_sign": [["2020/January.xlsx", "ZZ-pots", "A4:B4", "5"]], "put_aside_cells": [], "moved_cells": [], "spent_cells": []}
         (root / list_flows.RULES_FILE).write_text(json.dumps(raw), encoding="utf-8")
         items = [record("5", direction="transfer", span="A4:B4"), record("6", category="mandatory", label="ZZ-aside")]
         self.assertEqual(list_flows.apply_file(items, root), list_flows.FlowCount(purchases=1, moves=0, put_aside=1))
         with self.assertRaisesRegex(ValueError, "1 cell"):
             list_flows.apply_file([record("6")], root)
 
-    def cell_rules(self, *cells):
+    def cell_rules(self, *cells, spent=()):
         root = fixtures.temp_dir(self)
         raw = {"put_aside": [], "move_labels": [], "paying_lists": [], "spending_texts": [],
-               "wrong_sign": [], "put_aside_cells": [], "moved_cells": [list(cell) for cell in cells]}
+               "wrong_sign": [], "put_aside_cells": [], "moved_cells": [list(cell) for cell in cells],
+               "spent_cells": [list(cell) for cell in spent]}
         (root / list_flows.RULES_FILE).write_text(json.dumps(raw), encoding="utf-8")
         return root
 
@@ -110,6 +130,16 @@ class ListFlowTests(unittest.TestCase):
             list_flows.apply_file([shifted, record("30", span="G8:H8")], root)
         self.assertEqual((shifted["direction"], shifted["amount"]), ("spend", "41"))
         self.assertNotIn("ZZ-pots", str(raised.exception))
+
+    def test_refuses_a_payment_from_savings_that_a_shifted_row_moved(self):
+        root = self.cell_rules(spent=[("2020/January.xlsx", "ZZ-pots", "J7:K7", "900")])
+        paid = record("-900", direction="transfer", category="savings:USD", span="J7:K7")
+        self.assertEqual(list_flows.apply_file([paid], root).from_savings, 1)
+
+        shifted = record("-50", direction="transfer", category="savings:USD", span="J7:K7")
+        with self.assertRaisesRegex(ValueError, "another amount: 2020/January.xlsx J7:K7"):
+            list_flows.apply_file([shifted], root)
+        self.assertEqual((shifted["direction"], shifted["amount"]), ("transfer", "-50"))
 
     def test_refuses_a_cell_rule_with_no_amount_until_the_command_adds_it(self):
         root = self.cell_rules(("2020/January.xlsx", "ZZ-pots", "G7:H7"), ("2020/January.xlsx", "ZZ-pots", "G9:H9", "8"))

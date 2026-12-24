@@ -6,6 +6,7 @@ import { createTestUser, type TestUser } from '../../test/users.ts';
 import { authPlugin } from '../auth/routes.ts';
 import { migrate } from '../db/migrate.ts';
 import { createBaseApp } from '../http/base.ts';
+import { listSavings } from '../savings/repository.ts';
 import { listStorages } from '../storages/repository.ts';
 import { billsPlugin } from './routes.ts';
 
@@ -74,6 +75,15 @@ async function account(userId: number, name = 'ZZ-bank'): Promise<number> {
 
 async function balance(): Promise<number> {
   return (await listStorages(pool, alice.id))[0]?.balances[0]?.amountMinor ?? 0;
+}
+
+async function savingFor(userId: number, name = 'savings:ZZ-car'): Promise<string> {
+  await pool.query('INSERT INTO categories (user_id, name) VALUES ($1, $2)', [userId, name]);
+  return name;
+}
+
+async function savedMinor(): Promise<number | null | undefined> {
+  return (await listSavings(pool, alice.id, '2026-11-16'))[0]?.savedMinor;
 }
 
 function get(today: string, period = '2026-11-16') {
@@ -197,6 +207,50 @@ describe('PUT and DELETE /api/bills/:id/paid', () => {
       occurredOn: '2026-12-01',
     });
     expect(await balance()).toBe(0);
+  });
+
+  it('pays a bill from a saving, and undo gives everything back', async () => {
+    const saving = await savingFor(alice.id);
+    const id = await add('mandatory', 'planned');
+
+    const paid = await pay(id, { paidOn: '2026-12-02', saving: 'SAVINGS:ZZ-car' });
+
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json()).toMatchObject({ status: 'paid', saving, storageId: null });
+    expect(await savedMinor()).toBe(-500);
+    expect((await undo(id)).json()).toMatchObject({ status: 'to_pay', saving: null });
+    expect(await savedMinor()).toBe(0);
+  });
+
+  it('undoes a payment whose saving was named later, on the page of the record', async () => {
+    await savingFor(alice.id);
+    const id = await add('mandatory', 'planned');
+    await pay(id);
+    await pool.query(`UPDATE records SET saving_id = (SELECT id FROM categories WHERE kind = 'savings')
+                       WHERE id = ${id}`);
+
+    const res = await undo(id);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'to_pay', saving: null });
+  });
+
+  it('refuses an account and a saving together and a saving of nobody here, and pays nothing', async () => {
+    const saving = await savingFor(alice.id);
+    await savingFor(bob.id, 'savings:ZZ-bob');
+    const id = await add('mandatory', 'planned');
+
+    const both = await pay(id, {
+      paidOn: '2026-12-02',
+      storageId: await account(alice.id),
+      saving,
+    });
+    expect(both.statusCode).toBe(400);
+    expect(both.json().error.reason).toBe('saving_needs_spend');
+    const bobs = await pay(id, { paidOn: '2026-12-02', saving: 'savings:ZZ-bob' });
+    expect(bobs.statusCode).toBe(400);
+    expect(bobs.json().error.reason).toBe('saving_unknown');
+    expect(await bills()).toMatchObject([{ id, status: 'to_pay', saving: null }]);
   });
 
   it('answers a second click like the first', async () => {

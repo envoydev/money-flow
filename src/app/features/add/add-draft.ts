@@ -11,6 +11,8 @@ export interface AddDraft {
   note: string;
   category: string;
   accountId: string;
+  /** The stored name of the saving that pays, in the currency of the draft; '' for none. */
+  saving: string;
   labels: string[];
   counted: boolean;
   cameBack: boolean;
@@ -24,7 +26,15 @@ interface StoredDraft {
 }
 
 const STORAGE_KEY = 'money-flow.add-draft';
-const TEXT_FIELDS = ['occurredOn', 'amount', 'currency', 'note', 'category', 'accountId'] as const;
+const TEXT_FIELDS = [
+  'occurredOn',
+  'amount',
+  'currency',
+  'note',
+  'category',
+  'accountId',
+  'saving',
+] as const;
 const FLAG_FIELDS = ['refund', 'counted', 'cameBack', 'notPaid', 'leftOver'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -9,7 +9,7 @@ from tools.sheets import inventory
 from tools.sheets.daily_labels import HIDDEN_LABELS, answer_key
 
 RULES_FILE = "list-flows.json"
-CELL_RULES = ("wrong_sign", "put_aside_cells", "moved_cells")
+CELL_RULES = ("wrong_sign", "put_aside_cells", "moved_cells", "spent_cells")
 LIST = "pot"
 BILL_BLOCKS = ("daily", "mandatory", "personal")
 SAVINGS_PREFIX = "savings:"
@@ -26,6 +26,7 @@ class Rules:
     wrong_sign: frozenset[Cell]
     put_aside_cells: frozenset[Cell] = frozenset()
     moved_cells: frozenset[Cell] = frozenset()
+    spent_cells: frozenset[Cell] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class FlowCount:
     purchases: int
     moves: int
     put_aside: int
+    from_savings: int = 0
 
 
 def list_name(text: str) -> str:
@@ -66,13 +68,19 @@ def _turned(amount: str) -> str:
 
 
 def apply(records: list[dict], rules: Rules) -> FlowCount:
-    """Money put aside, and money that only changes its form, is a transfer: plus into a list, minus out of it."""
-    purchases = moves = put_aside = 0
+    """Money put aside, and money that only changes its form, is a transfer: plus into a list, minus out of it.
+
+    A named cell of a saving that takes money out is a payment, so it becomes a spend with a plus."""
+    purchases = moves = put_aside = from_savings = 0
     for record in records:
         category, amount = record["category"] or "", record["amount"]
         if record["direction"] == "transfer" and not amount.startswith("-") and _cell(record) in rules.wrong_sign:
             record["direction"] = "spend"
             purchases += not _is_move(record, rules)
+        if (record["direction"] == "transfer" and amount.startswith("-") and category.startswith(SAVINGS_PREFIX)
+                and _cell(record) in rules.spent_cells):
+            record["direction"], record["amount"] = "spend", _turned(amount)
+            from_savings += 1
         if record["direction"] != "spend" or category.startswith(SAVINGS_PREFIX) or Decimal(amount) == 0:
             continue
         if _cell(record) in rules.put_aside_cells or (category in BILL_BLOCKS and plain_name(record["label"]) in rules.put_aside):
@@ -81,7 +89,7 @@ def apply(records: list[dict], rules: Rules) -> FlowCount:
         elif _cell(record) in rules.moved_cells or _is_move(record, rules):
             record["direction"], record["amount"] = "transfer", _turned(amount)
             moves += 1
-    return FlowCount(purchases=purchases, moves=moves, put_aside=put_aside)
+    return FlowCount(purchases=purchases, moves=moves, put_aside=put_aside, from_savings=from_savings)
 
 
 def _cells(raw: list[list[str]]) -> frozenset[Cell]:
@@ -120,6 +128,7 @@ def _rules(raw: dict) -> Rules:
         wrong_sign=_cells(raw["wrong_sign"]),
         put_aside_cells=_cells(raw["put_aside_cells"]),
         moved_cells=_cells(raw["moved_cells"]),
+        spent_cells=_cells(raw["spent_cells"]),
     )
 
 
@@ -150,7 +159,7 @@ def summary_line(count: FlowCount | None) -> str:
     if count is None:
         return f"list flows: not applied - {RULES_FILE} is missing"
     return (f"list flows: {count.purchases} purchases with the wrong sign, {count.moves} moves out of a list, "
-            f"{count.put_aside} rows that put money aside")
+            f"{count.put_aside} rows that put money aside, {count.from_savings} payments from savings")
 
 
 def main() -> int:

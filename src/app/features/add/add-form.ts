@@ -26,6 +26,7 @@ import {
   faArrowUp,
   faCreditCard,
   faEllipsis,
+  faPiggyBank,
   faRightLeft,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
@@ -57,6 +58,8 @@ import { I18n } from '../../core/i18n/i18n';
 import { Icon } from '../../core/icon/icon';
 import { categoryIcon } from '../../core/icon/icons';
 import { LabelsField } from '../../core/labels-field/labels-field';
+import { SavingsApi } from '../../core/api/savings-api';
+import { savingTitle } from '../../core/paid-from';
 import { LastUsed } from '../../core/last-used';
 import { LoadFailed } from '../../core/load-failed/load-failed';
 import { recordDay } from '../../core/period/period';
@@ -139,8 +142,11 @@ export class AddForm {
   readonly #namesApi = inject(NamesApi);
   readonly #workbook = inject(WorkbookApi);
   readonly #budgetApi = inject(BudgetApi);
+  readonly #savingsApi = inject(SavingsApi);
   readonly #drafts = inject(AddDraftStore);
   readonly #lastUsed = inject(LastUsed);
+  /** What the first saving chosen replaced; a kept draft does not know it. */
+  #beforeSaving: Partial<Pick<AddDraft, 'currency' | 'accountId'>> = {};
   readonly #recordsChanged = inject(RecordsChanged);
   readonly #i18n = inject(I18n);
   readonly #core = this.#i18n.text(CORE_MESSAGES);
@@ -153,10 +159,12 @@ export class AddForm {
   protected readonly closeIcon = faXmark;
   protected readonly otherIcon = faEllipsis;
   protected readonly accountIcon = faCreditCard;
+  protected readonly savingIcon = faPiggyBank;
 
   readonly #currencies = resource({ loader: () => this.#reference.currencies() });
   readonly #storages = resource({ loader: () => this.#reference.storages() });
   readonly #names = resource({ loader: () => this.#namesApi.names() });
+  readonly #savings = resource({ loader: () => this.#savingsApi.list(localToday()) });
   readonly #nameTexts = inject(ShownNames).texts;
   readonly #periods = resource({
     params: () => {
@@ -270,6 +278,7 @@ export class AddForm {
         note: '',
         category: untracked(this.#givenCategory),
         accountId: account === undefined ? '' : String(account.id),
+        saving: '',
         labels: [],
         counted: true,
         cameBack: false,
@@ -397,13 +406,45 @@ export class AddForm {
     );
   });
 
-  protected readonly showAccounts = computed(() => {
-    const { notPaid, leftOver } = this.#model();
-    return this.accounts().length > 0 && !notPaid && !leftOver;
+  /** One for each saving and currency it holds; the chosen one stays while the savings are not read. */
+  protected readonly savingPlaces = computed(() => {
+    const { kind, saving: chosen, currency: chosenIn } = this.#model();
+    if (kind !== 'spend') return [];
+    const places = (this.#savings.hasValue() ? this.#savings.value().items : []).flatMap((line) =>
+      line.kind === 'savings' && line.currency !== null
+        ? [{ saving: line.category, currency: line.currency }]
+        : [],
+    );
+    const isChosen = (place: { saving: string; currency: string }): boolean =>
+      place.saving === chosen && place.currency === chosenIn;
+    if (chosen !== '' && !places.some(isChosen))
+      places.push({ saving: chosen, currency: chosenIn });
+    return places.map((place) => ({
+      ...place,
+      title: `${savingTitle(place.saving, this.categories(), this.#nameTexts())} ${place.currency}`,
+      chosen: isChosen(place),
+    }));
   });
-  protected readonly accountTitle = computed(() =>
-    this.kind() === 'spend' ? this.m().spendAccount : this.m().incomeAccount,
+  readonly #isPaid = computed(() => {
+    const { notPaid, leftOver } = this.#model();
+    return !notPaid && !leftOver;
+  });
+  protected readonly showPlaces = computed(
+    () => this.#isPaid() && (this.accounts().length > 0 || this.savingPlaces().length > 0),
   );
+  /** Not part of `failed`: a spend can be saved with no place, so the form stays usable. */
+  protected readonly savingsFailed = computed(
+    () => this.kind() === 'spend' && this.#isPaid() && this.#savings.error() !== undefined,
+  );
+
+  protected retrySavings(): void {
+    this.#savings.reload();
+  }
+
+  protected readonly placesTitle = computed(() => {
+    if (this.kind() === 'income') return this.m().incomeAccount;
+    return this.savingPlaces().length > 0 ? this.m().spendPlace : this.m().spendAccount;
+  });
   protected readonly saveLabel = computed(() =>
     this.kind() === 'spend' ? this.m().saveSpend : this.m().saveIncome,
   );
@@ -526,6 +567,7 @@ export class AddForm {
       note: '',
       category: '',
       accountId: '',
+      saving: '',
       labels: [],
       counted: true,
       cameBack: false,
@@ -577,7 +619,7 @@ export class AddForm {
     const category = this.#defaultCategory(kind, this.categories());
     this.#givenCategory.set(category);
     this.#model.update((model) => ({
-      ...model,
+      ...this.#withoutSaving(model),
       kind,
       category,
       notPaid: false,
@@ -603,9 +645,35 @@ export class AddForm {
   protected selectAccount(id: number): void {
     const accountId = String(id);
     this.#model.update((model) => ({
-      ...model,
+      ...this.#withoutSaving(model),
       accountId: model.accountId === accountId ? '' : accountId,
     }));
+  }
+
+  protected selectSaving({ saving, currency }: { saving: string; currency: string }): void {
+    const model = this.#model();
+    if (model.saving === saving && model.currency === currency) {
+      this.releaseSaving();
+      return;
+    }
+    if (model.saving === '') {
+      this.#beforeSaving = { currency: model.currency, accountId: model.accountId };
+    }
+    this.#model.set({ ...model, saving, currency, accountId: '' });
+  }
+
+  /** Takes the saving off, and its currency with it. */
+  protected releaseSaving(): void {
+    this.#model.update((model) => this.#withoutSaving(model));
+  }
+
+  #withoutSaving(model: AddDraft): AddDraft {
+    return model.saving === '' ? model : { ...model, ...this.#beforeSaving, saving: '' };
+  }
+
+  /** The choice is a saving in one currency, so another currency takes it off. */
+  protected dropSaving(): void {
+    this.#model.update((model) => ({ ...model, saving: '' }));
   }
 
   protected setLabels(labels: readonly string[]): void {
@@ -697,9 +765,8 @@ export class AddForm {
       counted: model.counted && !model.cameBack,
       cameBack: model.cameBack,
       ...(note === '' ? {} : { note }),
-      ...(this.showAccounts() && model.accountId !== ''
-        ? { storageId: Number(model.accountId) }
-        : {}),
+      ...(this.#isPaid() && model.accountId !== '' ? { storageId: Number(model.accountId) } : {}),
+      ...(this.#isPaid() && model.saving !== '' ? { saving: model.saving } : {}),
       ...(cellId === undefined ? {} : { unsettledCellId: cellId }),
     };
   }

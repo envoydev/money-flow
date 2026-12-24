@@ -34,6 +34,7 @@ describe('AddPage', () => {
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [aStorage({ id: 3, name: 'ZZ-card' })] },
       '/api/names': { categories: [aCategory('daily', 'sheet')], labels: [] },
+      '/api/savings': { items: [] },
       '/api/budget': {
         month: '2026-11',
         period: { start: '2026-11-16', end: '2026-12-15' },

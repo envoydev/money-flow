@@ -28,16 +28,19 @@ export interface LabelSums extends CurrencySums {
 const MAX_LABEL_LINES = 100;
 
 /** The columns SUM_COLUMNS reads, from `records`. */
-export const SUM_SOURCE = `currency, direction, counted, move_id, amount_minor,
+export const SUM_SOURCE = `currency, direction, counted, move_id, amount_minor, saving_id,
   ${CATEGORY_KIND} IS NOT DISTINCT FROM 'savings' AS in_savings`;
 
-const sumOf = (condition: string, name: string, sign = ''): string =>
-  `COALESCE(${sign}sum(amount_minor) FILTER (WHERE counted AND ${condition}), 0)::BIGINT AS "${name}"`;
+const sumOf = (condition: string, name: string, amount = 'amount_minor'): string =>
+  `COALESCE(sum(${amount}) FILTER (WHERE counted AND ${condition}), 0)::BIGINT AS "${name}"`;
 
 export const INCOME_COLUMN = sumOf("direction = 'income'", 'incomeMinor');
 export const SPEND_COLUMN = sumOf("direction = 'spend'", 'spendMinor');
 
-/** Counted sums by what the money did; a leg of a move is in none, because the other leg takes it back. */
+/**
+ * Counted sums by what the money did; a leg of a move is in none, because the other leg takes it back.
+ * A spend that a saving paid is in two: as spent, and as taken, which puts its money back into what is left.
+ */
 export const SUM_COLUMNS = [
   INCOME_COLUMN,
   SPEND_COLUMN,
@@ -46,9 +49,10 @@ export const SUM_COLUMNS = [
     'savedMinor',
   ),
   sumOf(
-    "direction = 'transfer' AND in_savings AND move_id IS NULL AND amount_minor < 0",
+    `((direction = 'transfer' AND in_savings AND move_id IS NULL AND amount_minor < 0)
+      OR (direction = 'spend' AND saving_id IS NOT NULL))`,
     'takenMinor',
-    '-',
+    "CASE WHEN direction = 'spend' THEN amount_minor ELSE -amount_minor END",
   ),
   sumOf("direction = 'transfer' AND NOT in_savings AND move_id IS NULL", 'setAsideMinor'),
   sumOf("direction = 'carry_over'", 'carriedMinor'),

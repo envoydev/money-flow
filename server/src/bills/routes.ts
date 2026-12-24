@@ -10,6 +10,7 @@ import {
   pgErrorOf,
   realDay,
 } from '../http/validation.ts';
+import { parseSaving, savingRefused, savingSchema } from '../records/saving.ts';
 import { type Bill, listBills, payBill, type PaymentResult, undoPayment } from './repository.ts';
 
 export interface BillsPluginOptions {
@@ -24,6 +25,7 @@ interface BillsQuery {
 interface PayBody {
   readonly paidOn: string;
   readonly storageId?: number;
+  readonly saving?: string | null;
 }
 
 const listSchema = {
@@ -54,6 +56,7 @@ const paySchema = {
     properties: {
       paidOn: { type: 'string', pattern: DAY_PATTERN },
       storageId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
+      saving: savingSchema,
     },
   },
 } as const;
@@ -76,6 +79,8 @@ function billOf(result: PaymentResult): Bill {
       throw new AppError(404, 'not_found', 'No such record.', 'record_missing');
     case 'not_planned':
       throw new AppError(409, 'conflict', 'This record was never planned.', 'bill_not_planned');
+    case 'refused':
+      throw savingRefused(result.why);
   }
 }
 
@@ -101,6 +106,7 @@ export const billsPlugin = fp<BillsPluginOptions>(
         const payment = {
           paidOn: realDay(request.body.paidOn, 'paidOn'),
           storageId: request.body.storageId ?? null,
+          saving: parseSaving(request.body.saving),
         };
         const result = await payBill(pool, user.id, id, payment).catch((error: unknown) => {
           if (pgErrorOf(error)?.code !== FOREIGN_KEY_VIOLATION) throw error;

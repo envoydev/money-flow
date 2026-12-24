@@ -5,7 +5,7 @@ export interface RecordFilter {
   readonly period?: string;
   /** The periods that start in this year, as the year totals count them. */
   readonly year?: number;
-  /** A category name, or null for records with no category. */
+  /** A category name, or null for records with no category. A saving also finds the spends it paid. */
   readonly category?: string | null;
   /** A label in any spelling, or null for records with no label. */
   readonly label?: string | null;
@@ -25,14 +25,20 @@ export interface FilterSql {
   readonly values: unknown[];
 }
 
-const categoryColumn = (column: 'name' | 'kind'): string =>
-  `(SELECT c.${column} FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.category_id)`;
+const categoryColumn = (
+  column: 'name' | 'kind',
+  link: 'category_id' | 'saving_id' = 'category_id',
+): string =>
+  `(SELECT c.${column} FROM categories AS c WHERE c.user_id = records.user_id AND c.id = records.${link})`;
 
 /** SQL for the category name of a row of `records`. */
 export const CATEGORY_NAME = categoryColumn('name');
 
 /** SQL for the kind of that category; NULL for a record with none. */
 export const CATEGORY_KIND = categoryColumn('kind');
+
+/** SQL for the name of the saving that paid a row of `records`; NULL when none did. */
+export const SAVING_NAME = categoryColumn('name', 'saving_id');
 
 /** The labels a person sees on a row of `records`, as rows of `t`. */
 export const VISIBLE_TAGS = `record_tags AS rt JOIN tags AS t ON t.user_id = rt.user_id AND t.id = rt.tag_id
@@ -57,8 +63,8 @@ export function filterSql(userId: number, filter: RecordFilter): FilterSql {
   }
   if (filter.category === null) conditions.push('category_id IS NULL');
   else if (filter.category !== undefined) {
-    conditions.push(`category_id = (SELECT c.id FROM categories AS c
-      WHERE c.user_id = $1 AND lower(c.name) = lower(${bind(filter.category)}::text))`);
+    conditions.push(`(SELECT c.id FROM categories AS c
+      WHERE c.user_id = $1 AND lower(c.name) = lower(${bind(filter.category)}::text)) IN (category_id, saving_id)`);
   }
   if (filter.label === null) conditions.push(`NOT EXISTS (SELECT 1 FROM ${VISIBLE_TAGS})`);
   else if (filter.label !== undefined) {

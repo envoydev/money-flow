@@ -12,6 +12,7 @@ import {
   aCell,
   aPeriod,
   aRecord,
+  aSavingsLine,
   aStorage,
   aUser,
 } from '../../../testing/api-fixtures';
@@ -19,6 +20,7 @@ import { expectNoEnglish } from '../../../testing/no-english';
 import { AddRequest } from '../../core/add-opener';
 import type { Names, Storage, UnsettledCell } from '../../core/api/api-types';
 import type { Budget } from '../../core/api/budget-api';
+import type { SavingsLine } from '../../core/api/savings-api';
 import { PeriodsApi } from '../../core/api/periods-api';
 import { Session } from '../../core/auth/session';
 import { I18n } from '../../core/i18n/i18n';
@@ -72,6 +74,7 @@ interface Setup {
   storages?: Storage[];
   names?: Names;
   budget?: Budget | 'fail';
+  savings?: SavingsLine[] | 'fail';
   cell?: UnsettledCell;
   periods?: { start: string; end: string }[];
 }
@@ -110,6 +113,8 @@ describe('AddForm', () => {
     await answer('/api/currencies', { items: CURRENCIES.filter((c) => c.code !== 'JPY') });
     await answer('/api/storages', { items: setup.storages ?? STORAGES });
     await answer('/api/names', setup.names ?? NAMES);
+    const savings = setup.savings ?? [];
+    await answer('/api/savings', savings === 'fail' ? savings : { items: savings });
     if (setup.cell) await answer(`/api/unsettled/${setup.cell.id}`, setup.cell);
     if (setup.periods) {
       await answer('/api/periods', {
@@ -594,6 +599,7 @@ describe('AddForm', () => {
     await answer('/api/currencies', 'fail');
     await answer('/api/storages', { items: [] });
     await answer('/api/names', NAMES);
+    await answer('/api/savings', { items: [] });
     await tick();
 
     expect(alertText()).toContain('could not be loaded');
@@ -952,6 +958,191 @@ describe('AddForm', () => {
     expect(getComputedStyle(region).display).not.toBe('none');
   });
 
+  describe('the place that paid', () => {
+    const SAVINGS = [
+      aSavingsLine({ currency: 'UAH' }),
+      aSavingsLine({ currency: 'USD' }),
+      aSavingsLine({ category: 'savings:ZZ-new', currency: null }),
+      aSavingsLine({ category: 'pot:ZZ-list', kind: 'pot', savedMinor: null }),
+    ];
+    const names: Names = {
+      ...NAMES,
+      categories: [...NAMES.categories, aCategory('savings:ZZ', 'savings', null, 'ЗЗ-скарб')],
+    };
+    const title = () => host.querySelector('#add-paid-from-title')?.textContent.trim();
+    const places = () =>
+      Array.from(host.querySelectorAll('[aria-labelledby="add-paid-from-title"] .chip')).map((b) =>
+        b.textContent.trim(),
+      );
+    const chosen = () => pressed().filter((text) => places().includes(text));
+
+    it('sends the saving a spend was paid from, in its currency', async () => {
+      await create({ storages: [], savings: SAVINGS, names });
+      expect(title()).toBe('From where?');
+      expect(places()).toEqual(['ZZ UAH', 'ZZ USD']);
+      expect(chosen()).toEqual([]);
+
+      await press('ZZ USD');
+      const { body } = await saveWith('50');
+
+      expect(body).toMatchObject({ saving: 'savings:ZZ', currency: 'USD', amountMinor: 5000 });
+      expect(body).not.toHaveProperty('storageId');
+      sent.flush(...created());
+    });
+
+    it('takes one place at a time, and a second press takes it off', async () => {
+      await create({ savings: SAVINGS, names });
+      expect(places()).toEqual(['ZZ-card', 'ZZ-cash', 'ZZ UAH', 'ZZ USD']);
+
+      await press('ZZ-card');
+      await press('ZZ UAH');
+      expect(chosen()).toEqual(['ZZ UAH']);
+      await press('ZZ-cash');
+      expect(chosen()).toEqual(['ZZ-cash']);
+      await press('ZZ-cash');
+      await press('ZZ UAH');
+      await press('ZZ UAH');
+      expect(chosen()).toEqual([]);
+
+      const { body } = await saveWith('5');
+      expect(body).not.toHaveProperty('saving');
+      expect(body).not.toHaveProperty('storageId');
+      sent.flush(...created());
+    });
+
+    it('takes the saving off when the currency is changed by hand', async () => {
+      await create({ savings: SAVINGS, names });
+      await press('ZZ USD');
+
+      await type('add-currency', 'EUR');
+
+      expect(chosen()).toEqual([]);
+      const { body } = await saveWith('5');
+      expect(body).toMatchObject({ currency: 'EUR' });
+      expect(body).not.toHaveProperty('saving');
+      sent.flush(...created());
+    });
+
+    it.each([
+      ['a second press', () => press('ZZ USD')],
+      ['an account', () => press('ZZ-cash')],
+      ['Income', () => press('Income')],
+      ['Not paid yet', () => check('add-not-paid')],
+    ])('gives the currency from before the saving back after %s', async (_, drop) => {
+      await create({ savings: SAVINGS, names });
+      await type('add-currency', 'EUR');
+      await press('ZZ UAH');
+      await press('ZZ USD');
+
+      await drop();
+
+      const { body } = await saveWith('500');
+      expect(body).toMatchObject({ currency: 'EUR', amountMinor: 50000 });
+      expect(body).not.toHaveProperty('saving');
+      sent.flush(...created());
+    });
+
+    it('gives the account back when a second press takes the saving off', async () => {
+      await create({ savings: SAVINGS, names });
+      await press('ZZ-card');
+      await press('ZZ USD');
+      await press('ZZ USD');
+
+      expect(chosen()).toEqual(['ZZ-card']);
+      const { body } = await saveWith('5');
+      expect(body).toMatchObject({ currency: 'UAH', storageId: 3 });
+      sent.flush(...created());
+    });
+
+    it('sends no saving for a spend that is not paid yet', async () => {
+      await create({ storages: [], savings: SAVINGS, names });
+      await press('ZZ USD');
+      await check('add-not-paid');
+
+      expect(title()).toBeUndefined();
+      const { body } = await saveWith('5');
+      expect(body).toMatchObject({ direction: 'planned' });
+      expect(body).not.toHaveProperty('saving');
+      sent.flush(...created());
+    });
+
+    it('drops the saving on Income, which shows accounts only', async () => {
+      await create({ savings: SAVINGS, names });
+      await press('ZZ USD');
+      await press('Income');
+
+      expect(places()).toEqual(['ZZ-card', 'ZZ-cash']);
+      const { body } = await saveWith('5');
+      expect(body).toMatchObject({ direction: 'income' });
+      expect(body).not.toHaveProperty('saving');
+      sent.flush(...created());
+      await press('Spend');
+      expect(chosen()).toEqual([]);
+    });
+
+    it('chooses no saving on the next form', async () => {
+      await create({ storages: [], savings: SAVINGS, names });
+      await press('ZZ USD');
+      await saveWith('5');
+      sent.flush(...created());
+      await tick();
+      host.remove();
+
+      await create({ storages: [], savings: SAVINGS, names });
+
+      expect(chosen()).toEqual([]);
+    });
+
+    it('shows the form as before to a user with no savings', async () => {
+      await create();
+      expect(title()).toBe('From which account?');
+      expect(places()).toEqual(['ZZ-card', 'ZZ-cash']);
+      host.remove();
+
+      await create({ storages: [] });
+      expect(title()).toBeUndefined();
+    });
+
+    it('says that the savings could not be loaded, still saves, and reads them again', async () => {
+      await create({ savings: 'fail', names });
+      expect(alertText()).toContain('Your savings could not be loaded.');
+      expect(places()).toEqual(['ZZ-card', 'ZZ-cash']);
+
+      button('Try again').click();
+      await answer('/api/savings', { items: SAVINGS });
+      await tick();
+      expect(alertText()).toBeUndefined();
+      expect(places()).toEqual(['ZZ-card', 'ZZ-cash', 'ZZ UAH', 'ZZ USD']);
+
+      await saveWith('5');
+      sent.flush(...created());
+    });
+
+    it('shows the saving of a kept draft, also when the savings do not load', async () => {
+      const draft: AddDraft = {
+        ...DRAFT,
+        kind: 'spend',
+        category: 'cafe',
+        currency: 'USD',
+        saving: 'savings:ZZ',
+      };
+      drafts().save(7, draft);
+
+      await create({ savings: 'fail', names });
+
+      expect(chosen()).toEqual(['ZZ USD']);
+    });
+
+    it('speaks only Ukrainian', async () => {
+      TestBed.inject(I18n).setLang('uk');
+      await create({ savings: SAVINGS, names });
+
+      expect(title()).toBe('Звідки?');
+      expect(places()).toEqual(['ZZ-card', 'ZZ-cash', 'ЗЗ-скарб UAH', 'ЗЗ-скарб USD']);
+      expectNoEnglish(host, ['ZZ-card', 'ZZ-cash', 'ZZ-rent', 'Cafe']);
+    });
+  });
+
   describe('the draft kept when the session ends', () => {
     it('fills the form from a draft saved for the signed-in user', async () => {
       drafts().save(7, DRAFT);
@@ -1011,6 +1202,7 @@ const DRAFT: AddDraft = {
   note: 'ZZ-salary',
   category: 'income',
   accountId: '',
+  saving: '',
   labels: ['ZZ-work'],
   counted: true,
   cameBack: false,

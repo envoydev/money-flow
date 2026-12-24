@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { inTransaction } from '../db/transaction.ts';
 import { CATEGORY_NAME } from '../records/filter.ts';
 import { COLUMNS, type MoneyRecord, type RecordRow, toRecord } from '../records/repository.ts';
+import { savingIdSql, savingRefusal, type SavingRefusal } from '../records/saving.ts';
 
 export type BillStatus = 'overdue' | 'to_pay' | 'set_aside' | 'paid';
 
@@ -13,15 +14,23 @@ export interface Bill extends MoneyRecord {
 export type PaymentResult =
   | { readonly kind: 'done'; readonly bill: Bill }
   | { readonly kind: 'missing' }
-  | { readonly kind: 'not_planned' };
+  | { readonly kind: 'not_planned' }
+  | { readonly kind: 'refused'; readonly why: SavingRefusal };
 
 export interface Payment {
   readonly paidOn: string;
   readonly storageId: number | null;
+  readonly saving: string | null;
 }
 
 interface BillRow extends RecordRow {
   paid_on: string | null;
+}
+
+interface LockedBill {
+  readonly planned: boolean;
+  readonly paid: boolean;
+  readonly category: string | null;
 }
 
 const BILL_CATEGORIES = ['mandatory', 'planned', 'subscriptions'] as const;
@@ -60,9 +69,9 @@ async function lockBill(
   client: pg.PoolClient,
   userId: number,
   id: number,
-): Promise<{ planned: boolean; paid: boolean } | undefined> {
-  const { rows } = await client.query<{ planned: boolean; paid: boolean }>(
-    `SELECT direction = 'planned' AS planned, paid_on IS NOT NULL AS paid
+): Promise<LockedBill | undefined> {
+  const { rows } = await client.query<LockedBill>(
+    `SELECT direction = 'planned' AS planned, paid_on IS NOT NULL AS paid, ${CATEGORY_NAME} AS category
        FROM records WHERE id = $1 AND user_id = $2 FOR UPDATE`,
     [id, userId],
   );
@@ -71,15 +80,15 @@ async function lockBill(
 
 /**
  * Runs `change` on a bill of the user unless it already is in the state the change gives:
- * a second click answers what the first one did.
+ * a second click answers what the first one did. A change that returns a refusal has written nothing.
  */
 function settle(
   pool: pg.Pool,
   userId: number,
   id: number,
   today: string,
-  isSettled: (bill: { planned: boolean; paid: boolean }) => boolean,
-  change: (client: pg.PoolClient) => Promise<unknown>,
+  isSettled: (bill: LockedBill) => boolean,
+  change: (client: pg.PoolClient, bill: LockedBill) => Promise<SavingRefusal | null>,
 ): Promise<PaymentResult> {
   return inTransaction(pool, async (client) => {
     // An import holds this row, and must not read the bill before a payment it would then lose.
@@ -87,7 +96,8 @@ function settle(
     const bill = await lockBill(client, userId, id);
     if (!bill) return { kind: 'missing' };
     if (!bill.planned && !bill.paid) return { kind: 'not_planned' };
-    if (!isSettled(bill)) await change(client);
+    const why = isSettled(bill) ? null : await change(client, bill);
+    if (why !== null) return { kind: 'refused', why };
     const { rows } = await client.query<BillRow>(
       `SELECT ${COLUMNS}, paid_on FROM records WHERE id = $1 AND user_id = $2`,
       [id, userId],
@@ -102,7 +112,7 @@ export function payBill(
   pool: pg.Pool,
   userId: number,
   id: number,
-  { paidOn, storageId }: Payment,
+  { paidOn, storageId, saving }: Payment,
 ): Promise<PaymentResult> {
   return settle(
     pool,
@@ -110,18 +120,23 @@ export function payBill(
     id,
     paidOn,
     (bill) => bill.paid,
-    (client) =>
-      client.query(
+    async (client, { category }) => {
+      const paid = { direction: 'spend', storageId, category, saving } as const;
+      const why = await savingRefusal(client, userId, paid);
+      if (why !== null) return why;
+      await client.query(
         `UPDATE records
-            SET direction = 'spend', paid_on = $3::date, storage_id = $4,
+            SET direction = 'spend', paid_on = $3::date, storage_id = $4, saving_id = ${savingIdSql('$2', '$5')},
                 updated_at = now(), version = version + 1
           WHERE id = $1 AND user_id = $2`,
-        [id, userId, paidOn, storageId],
-      ),
+        [id, userId, paidOn, storageId, saving],
+      );
+      return null;
+    },
   );
 }
 
-/** A planned row never has an account, so clearing it here loses only what paying it added. */
+/** A planned row never has an account or a saving, so clearing them loses only what paying it added. */
 export function undoPayment(
   pool: pg.Pool,
   userId: number,
@@ -134,13 +149,15 @@ export function undoPayment(
     id,
     today,
     (bill) => !bill.paid,
-    (client) =>
-      client.query(
+    async (client) => {
+      await client.query(
         `UPDATE records
-            SET direction = 'planned', paid_on = NULL, storage_id = NULL,
+            SET direction = 'planned', paid_on = NULL, storage_id = NULL, saving_id = NULL,
                 updated_at = now(), version = version + 1
           WHERE id = $1 AND user_id = $2`,
         [id, userId],
-      ),
+      );
+      return null;
+    },
   );
 }

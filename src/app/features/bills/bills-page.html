@@ -38,8 +38,8 @@
       </app-empty-state>
     </section>
   } @else {
-    @if (accountsFailed()) {
-      <app-load-failed [text]="m().accountsFailed" (retry)="reloadAccounts()" />
+    @if (placesFailed(); as text) {
+      <app-load-failed [text]="text" (retry)="reloadPlaces()" />
     }
     <div class="tabs" role="group" [attr.aria-label]="m().filters">
       @for (tab of tabs(); track tab.key) {
@@ -75,7 +75,7 @@
                     matButton="outlined"
                     type="button"
                     disabledInteractive
-                    [disabled]="busy() || !accountsKnown()"
+                    [disabled]="busy() || !placesKnown()"
                     (click)="startPay(row.bill)"
                   >
                     {{ m().markPaid }}
@@ -97,14 +97,28 @@
               @if (row.canPay && paying() === row.bill.id) {
                 <form class="pay-form" novalidate (submit)="confirmPay($event, row.bill)">
                   <mat-form-field>
-                    <mat-label>{{ m().account }}</mat-label>
-                    <select matNativeControl (change)="chooseAccount($event)">
-                      @for (account of accounts(); track account.id) {
-                        <option [value]="account.id" [selected]="account.id + '' === accountId()">
+                    <mat-label>{{ m().paidFrom }}</mat-label>
+                    <select matNativeControl (change)="choosePlace($event)">
+                      @if (accounts().length === 0) {
+                        <option value="">{{ m().notFromSavings }}</option>
+                      }
+                      @for (account of accounts(); track account.value) {
+                        <option [value]="account.value" [selected]="account.value === paidFrom()">
                           {{ account.name }}
                         </option>
                       }
-                      <option value="">{{ m().noAccount }}</option>
+                      @if (savings().length > 0) {
+                        <optgroup [label]="m().savings">
+                          @for (saving of savings(); track saving.value) {
+                            <option [value]="saving.value" [selected]="saving.value === paidFrom()">
+                              {{ saving.name }}
+                            </option>
+                          }
+                        </optgroup>
+                      }
+                      @if (accounts().length > 0) {
+                        <option value="">{{ m().noAccount }}</option>
+                      }
                     </select>
                   </mat-form-field>
                   <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">

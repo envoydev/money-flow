@@ -315,6 +315,7 @@ describe('App', () => {
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [] },
       '/api/names': { categories: [], labels: [] },
+      '/api/savings': { items: [] },
     });
     await flushPageLoads({ '/api/budget': HOME_BUDGET });
     TestBed.inject(AddOpener).close();
@@ -336,6 +337,7 @@ describe('App', () => {
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [] },
       '/api/names': { categories: [], labels: [] },
+      '/api/savings': { items: [] },
     });
     await flushPageLoads({ '/api/budget': HOME_BUDGET });
     TestBed.inject(AddOpener).close();

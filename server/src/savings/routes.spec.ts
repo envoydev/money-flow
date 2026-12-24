@@ -58,6 +58,21 @@ async function add(
   );
 }
 
+/** Adds a spend and names the saving that paid it, which must be there already. */
+async function paidFrom(
+  saving: string,
+  category: string,
+  amountMinor: number,
+  { period = NOVEMBER, currency = 'UAH' } = {},
+): Promise<void> {
+  await add(category, period, 'spend', amountMinor, { currency });
+  await pool.query(
+    `UPDATE records SET saving_id = (SELECT id FROM categories WHERE user_id = $1 AND name = $2)
+      WHERE id = (SELECT max(id) FROM records)`,
+    [alice.id, saving],
+  );
+}
+
 function send(method: 'GET' | 'PUT' | 'POST' | 'DELETE', url: string, payload?: object) {
   return app.inject({
     method,
@@ -158,6 +173,36 @@ describe('GET /api/savings', () => {
         withdrawalsMinor: 4_000,
       },
     ]);
+  });
+
+  it('takes a spend off the saving that paid it, once, and off its own list', async () => {
+    await add('savings:ZZ-car', NOVEMBER, 'transfer', 10_000);
+    await add('savings:ZZ-car', NOVEMBER, 'transfer', 500, { currency: 'USD' });
+    await paidFrom('savings:ZZ-car', 'pot:ZZ-cafe', 3_000);
+    await paidFrom('savings:ZZ-car', 'ZZ-food', 200, { currency: 'USD' });
+
+    expect(await savings()).toMatchObject([
+      { category: 'savings:ZZ-car', currency: 'UAH', savedMinor: 7_000, withdrawalsMinor: 3_000 },
+      { category: 'savings:ZZ-car', currency: 'USD', savedMinor: 300, withdrawalsMinor: 200 },
+      { category: 'pot:ZZ-cafe', withdrawalsMinor: 3_000 },
+    ]);
+  });
+
+  it('takes a spend off once when its category is the saving that paid it', async () => {
+    await add('savings:ZZ-car', NOVEMBER, 'transfer', 10_000);
+    await paidFrom('savings:ZZ-car', 'savings:ZZ-car', 3_000);
+
+    expect(await savings()).toMatchObject([{ savedMinor: 7_000, withdrawalsMinor: 3_000 }]);
+  });
+
+  it('gives a refund back to the saving, and counts no spend from before a carry-over', async () => {
+    await add('savings:ZZ-car', OCTOBER, 'transfer', 10_000);
+    await paidFrom('savings:ZZ-car', 'ZZ-food', 4_000, { period: OCTOBER });
+    await add('savings:ZZ-car', NOVEMBER, 'carry_over', 6_000);
+    await paidFrom('savings:ZZ-car', 'ZZ-food', -1_000);
+
+    expect(await savings()).toMatchObject([{ savedMinor: 7_000, depositsMinor: 1_000 }]);
+    expect(await savings(OCTOBER)).toMatchObject([{ savedMinor: 6_000, withdrawalsMinor: 4_000 }]);
   });
 
   it('leaves out other categories and other people', async () => {

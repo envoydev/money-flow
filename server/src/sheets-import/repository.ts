@@ -43,6 +43,11 @@ interface PaidBill {
   storage_id: number | null;
 }
 
+interface PaidFromSaving {
+  extract_id: string;
+  saving_id: number;
+}
+
 interface Classification {
   extract_id: string;
   category: string | null;
@@ -214,6 +219,24 @@ async function keepPayments(
     ],
   );
   return rowCount ?? 0;
+}
+
+/** Outlives the payment: a sheet that says spent does not know which saving paid. */
+async function keepSavings(
+  client: pg.PoolClient,
+  userId: number,
+  fromSaving: readonly PaidFromSaving[],
+  recordIdOf: (extractId: string) => number,
+): Promise<void> {
+  if (fromSaving.length === 0) return;
+  await client.query(
+    `UPDATE records AS r
+        SET saving_id = k.saving_id
+       FROM unnest($2::bigint[], $3::bigint[]) AS k (record_id, saving_id)
+      WHERE r.id = k.record_id AND r.user_id = $1 AND r.direction = 'spend'
+        AND r.saving_id IS NULL AND r.storage_id IS NULL`,
+    [userId, fromSaving.map((s) => recordIdOf(s.extract_id)), fromSaving.map((s) => s.saving_id)],
+  );
 }
 
 async function loadTotals(
@@ -392,6 +415,14 @@ export async function loadExtraction(
     [userId],
   );
 
+  const { rows: fromSaving } = await client.query<PaidFromSaving>(
+    `SELECT sc.extract_id, r.saving_id
+       FROM records AS r
+       JOIN source_cells AS sc ON sc.id = r.source_cell_id
+      WHERE r.user_id = $1 AND r.saving_id IS NOT NULL`,
+    [userId],
+  );
+
   const { rows: categoryMarks } = await client.query<{ id: number }>(
     `SELECT DISTINCT t.id FROM tags AS t
        JOIN record_tags AS rt ON rt.user_id = t.user_id AND rt.tag_id = t.id
@@ -473,10 +504,13 @@ export async function loadExtraction(
   const records = extraction.records;
   const { rows: recordRows } = await client.query<{ id: number; source_cell_id: number }>(
     `INSERT INTO records (user_id, source_cell_id, occurred_on, period_start, period_end,
-                          amount_minor, currency, direction, label, category_id, counted)
-     SELECT $1, * FROM unnest($2::bigint[], $3::date[], $4::date[], $5::date[],
-                              $6::bigint[], $7::text[], $8::text[], $9::text[], $10::bigint[],
-                              $11::boolean[])
+                          amount_minor, currency, direction, label, category_id, counted, saving_id)
+     SELECT $1, s.*, CASE WHEN s.direction = 'spend' AND c.kind = 'savings' THEN c.id END
+       FROM unnest($2::bigint[], $3::date[], $4::date[], $5::date[], $6::bigint[], $7::text[],
+                   $8::text[], $9::text[], $10::bigint[], $11::boolean[])
+              AS s (source_cell_id, occurred_on, period_start, period_end, amount_minor, currency,
+                    direction, label, category_id, counted)
+       JOIN categories AS c ON c.user_id = $1 AND c.id = s.category_id
      RETURNING id, source_cell_id`,
     [
       userId,
@@ -518,6 +552,7 @@ export async function loadExtraction(
   );
   const paidAgain = atTargets(paid, placed.targets);
   const paidBillsKept = await keepPayments(client, userId, paidAgain, recordIdOf);
+  await keepSavings(client, userId, atTargets(fromSaving, placed.targets), recordIdOf);
 
   const flags = extraction.flags;
   const flagged = await client.query(

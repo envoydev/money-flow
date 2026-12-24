@@ -11,6 +11,7 @@ import {
   UnsettledCell,
   User,
 } from '../app/core/api/api-types';
+import type { SavingsLine } from '../app/core/api/savings-api';
 
 export function aUser(overrides: Partial<User> = {}): User {
   return { id: 1, username: 'sam', name: 'Sam', ...overrides };
@@ -28,6 +29,7 @@ export function aRecord(overrides: Partial<MoneyRecord> = {}): MoneyRecord {
     note: null,
     storageId: null,
     moveId: null,
+    saving: null,
     unsettledCellId: null,
     fromSheet: false,
     category: null,
@@ -88,6 +90,19 @@ export function aCell(overrides: Partial<UnsettledCell> = {}): UnsettledCell {
     periodEnd: '2026-12-15',
     status: 'open',
     recordId: null,
+    ...overrides,
+  };
+}
+
+export function aSavingsLine(overrides: Partial<SavingsLine> = {}): SavingsLine {
+  return {
+    category: 'savings:ZZ',
+    kind: 'savings',
+    currency: 'UAH',
+    savedMinor: 5000,
+    depositsMinor: 0,
+    withdrawalsMinor: 0,
+    goal: null,
     ...overrides,
   };
 }

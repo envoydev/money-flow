@@ -17,6 +17,7 @@ import { createBaseApp } from '../http/base.ts';
 import { payBill } from '../bills/repository.ts';
 import { changeRecord } from '../records/repository.ts';
 import { recordsPlugin } from '../records/routes.ts';
+import { listSavings } from '../savings/repository.ts';
 import { totalsPlugin } from '../totals/routes.ts';
 import { compareImport, readExponents, readImported } from './check.ts';
 import { readExtraction, type Extraction } from './extraction.ts';
@@ -549,7 +550,7 @@ describe('the workbook verdicts and the cells to settle', () => {
     );
     const storageId = rows[0]!.id;
     const bill = await recordOf('aaaaaaaaaaaaaaa1');
-    await payBill(pool, alice.id, bill!.id, { paidOn: '2026-03-21', storageId });
+    await payBill(pool, alice.id, bill!.id, { paidOn: '2026-03-21', storageId, saving: null });
 
     expect(await load(fixture)).toMatchObject({ paidBillsKept: 1, lostMarks: [] });
 
@@ -593,6 +594,103 @@ describe('the workbook verdicts and the cells to settle', () => {
     fixture.records[0] = aRecord({ direction: 'spend' });
 
     expect(await load(fixture)).toMatchObject({ classificationsKept: 1, billsPaidInSheet: [] });
+  });
+
+  describe('a spend that a saving paid', () => {
+    const SAVING = 'savings:ЗЗ-Car';
+    const PAID = { paidOn: '2026-03-21', storageId: null, saving: SAVING };
+
+    /** The saving of a sheet record, and what is left of the saving. */
+    async function savingOf(extractId: string) {
+      const { rows } = await pool.query<{ saving: string | null }>(
+        `SELECT c.name AS saving FROM records AS r
+           JOIN source_cells AS sc ON sc.id = r.source_cell_id
+           LEFT JOIN categories AS c ON c.id = r.saving_id
+          WHERE sc.extract_id = $1`,
+        [extractId],
+      );
+      const lines = await listSavings(pool, alice.id, aRecord().period_start);
+      return {
+        saving: rows[0]?.saving,
+        left: lines.find((l) => l.category === SAVING)?.savedMinor,
+      };
+    }
+
+    async function loadPaidBill(): Promise<FixtureExtraction> {
+      const fixture = anExtraction();
+      fixture.records[0] = aRecord({ direction: 'planned', amount: '30.00' });
+      await load(fixture);
+      await pool.query('INSERT INTO categories (user_id, name) VALUES ($1, $2)', [
+        alice.id,
+        SAVING,
+      ]);
+      const bill = await recordOf('aaaaaaaaaaaaaaa1');
+      expect((await payBill(pool, alice.id, bill!.id, PAID)).kind).toBe('done');
+      return fixture;
+    }
+
+    it('keeps the saving of a sheet spend after the user gives it another category and imports again', async () => {
+      const fixture = anExtraction();
+      fixture.records[0] = aRecord({ category: SAVING, amount: '30.00' });
+      await load(fixture);
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: SAVING, left: -3000 });
+
+      const spend = await recordOf('aaaaaaaaaaaaaaa1');
+      await changeRecord(pool, alice.id, spend!.id, { category: 'ZZ-party', labels: [] });
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: SAVING, left: -3000 });
+      await load(fixture);
+
+      expect(await recordOf('aaaaaaaaaaaaaaa1')).toMatchObject({ category: 'ZZ-party' });
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: SAVING, left: -3000 });
+    });
+
+    it.each(['transfer', 'carry_over'])(
+      'names no saving on a %s of a saving',
+      async (direction) => {
+        const fixture = anExtraction();
+        fixture.records[0] = aRecord({ category: SAVING, direction, amount: '30.00' });
+
+        await load(fixture);
+
+        expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: null, left: 3000 });
+      },
+    );
+
+    it('keeps the saving that paid a sheet bill the sheet still plans', async () => {
+      const fixture = await loadPaidBill();
+
+      expect(await load(fixture)).toMatchObject({ paidBillsKept: 1, lostMarks: [] });
+
+      expect(await paymentOf('aaaaaaaaaaaaaaa1')).toMatchObject({ paid_on: '2026-03-21' });
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: SAVING, left: -3000 });
+    });
+
+    it('keeps that saving when the sheet says spent, and at the import after that', async () => {
+      const fixture = await loadPaidBill();
+      fixture.records[0] = aRecord({ direction: 'spend', amount: '30.00' });
+
+      expect(await load(fixture)).toMatchObject({ paidBillsKept: 0, lostMarks: [] });
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: SAVING, left: -3000 });
+      expect(await load(fixture)).toMatchObject({ paidBillsKept: 0, lostMarks: [] });
+
+      expect(await paymentOf('aaaaaaaaaaaaaaa1')).toEqual({
+        direction: 'spend',
+        paid_on: null,
+        storage_id: null,
+      });
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: SAVING, left: -3000 });
+    });
+
+    it('counts a saving as lost when the sheet no longer has its record', async () => {
+      const fixture = await loadPaidBill();
+      fixture.records[0] = aRecord({ direction: 'spend', amount: '30.00' });
+      await load(fixture);
+      const spend = await recordOf('aaaaaaaaaaaaaaa1');
+      fixture.records[0] = aRecord({ direction: 'spend', amount: '31.00' });
+
+      expect(await load(fixture)).toMatchObject({ lostMarks: [spend!.id] });
+      expect(await savingOf('aaaaaaaaaaaaaaa1')).toEqual({ saving: null, left: 0 });
+    });
   });
 
   it('changes nothing but its own row ids when the same sheets come again', async () => {
@@ -704,9 +802,17 @@ describe('the workbook verdicts and the cells to settle', () => {
       );
       const mine = { category: 'ZZ-mine', labels: ['ZZ-own'] };
       await changeRecord(pool, alice.id, first!.id, mine);
-      await payBill(pool, alice.id, second!.id, { paidOn: '2026-03-21', storageId: null });
+      await payBill(pool, alice.id, second!.id, {
+        paidOn: '2026-03-21',
+        storageId: null,
+        saving: null,
+      });
       await changeRecord(pool, alice.id, third!.id, mine);
-      await payBill(pool, alice.id, third!.id, { paidOn: '2026-03-22', storageId: null });
+      await payBill(pool, alice.id, third!.id, {
+        paidOn: '2026-03-22',
+        storageId: null,
+        saving: null,
+      });
 
       const counts = await load(rowsOf({ label: 'ZZ-new', amount: '7' }, coffee, rent, water));
 

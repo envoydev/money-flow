@@ -130,6 +130,16 @@ describe('RecordList', () => {
     expect(root().textContent).toContain('ZZ-bank');
   });
 
+  it('shows the saving a spend was paid from', async () => {
+    await render([
+      aRecord({ id: 1, category: 'ZZ-food', saving: 'savings:ZZ-car' }),
+      aRecord({ id: 2, category: 'savings:ZZ-car', saving: 'savings:ZZ-car' }),
+    ]);
+
+    const places = [...root().querySelectorAll('tbody td.account')].map((td) => td.textContent);
+    expect(places).toEqual(['ZZ-car', '']);
+  });
+
   it('names each record period beside its day when asked', async () => {
     fixture.componentRef.setInput('showPeriod', true);
     await render([aRecord({ periodStart: '2026-10-16', periodEnd: '2026-11-15' })]);

@@ -37,7 +37,7 @@
           }
           @if (view.hasAccount) {
             <div>
-              <dt>{{ m().account }}</dt>
+              <dt>{{ view.accountLabel }}</dt>
               <dd>{{ view.account }}</dd>
             </div>
           }
@@ -100,11 +100,18 @@
         @if (view.hasAccount) {
           <div class="field">
             <mat-form-field>
-              <mat-label>{{ m().account }}</mat-label>
-              <select matNativeControl id="transaction-account" [formField]="fields.storageId">
+              <mat-label>{{ view.accountLabel }}</mat-label>
+              <select matNativeControl id="transaction-account" [formField]="fields.paidFrom">
                 <option value="">{{ m().noAccount }}</option>
                 @for (account of view.accounts; track account.id) {
                   <option [value]="account.id">{{ account.name }}</option>
+                }
+                @if (view.savings.length > 0) {
+                  <optgroup [label]="m().savings">
+                    @for (saving of view.savings; track saving.value) {
+                      <option [value]="saving.value">{{ saving.title }}</option>
+                    }
+                  </optgroup>
                 }
               </select>
             </mat-form-field>

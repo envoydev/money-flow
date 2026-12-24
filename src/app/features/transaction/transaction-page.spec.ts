@@ -10,10 +10,12 @@ import {
   aCategory,
   aLabel,
   aRecord,
+  aSavingsLine,
   aStorage,
   aUser,
 } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
+import type { MoneyRecord } from '../../core/api/api-types';
 import { Session } from '../../core/auth/session';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
@@ -27,6 +29,10 @@ const NAMES = {
   labels: [aLabel('ZZ-food')],
 };
 const STORAGES = [aStorage({ id: 1, name: 'ZZ-wallet' }), aStorage({ id: 2, name: 'ZZ-bank' })];
+
+const SAVINGS_URL = '/api/savings?period=2026-12-07';
+const asksForSavings = (record: MoneyRecord): boolean =>
+  record.direction === 'spend' && !record.fromSheet && record.moveId === null;
 
 describe('TransactionPage', () => {
   let harness: RouterTestingHarness;
@@ -62,6 +68,7 @@ describe('TransactionPage', () => {
     await answer('/api/storages', { items: STORAGES });
     await fail('/api/names');
     await answer('/api/records/7', record);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
   }
 
@@ -71,14 +78,29 @@ describe('TransactionPage', () => {
     harness.fixture.detectChanges();
   }
 
-  async function openRecord(record = RECORD, id = 7, categories = NAMES.categories): Promise<void> {
+  async function openRecord(
+    record = RECORD,
+    id = 7,
+    categories = NAMES.categories,
+    savings = [aSavingsLine()],
+  ): Promise<void> {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(`/transactions/${id}`);
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: STORAGES });
     await answer('/api/names', { ...NAMES, categories });
     await answer(`/api/records/${id}`, record);
+    if (asksForSavings(record)) await answer(SAVINGS_URL, { items: savings });
     await settle();
+  }
+
+  async function openWithoutSavings(record: MoneyRecord): Promise<void> {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/transactions/7');
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: STORAGES });
+    await answer('/api/names', NAMES);
+    await answer('/api/records/7', record);
   }
 
   function field<T extends HTMLInputElement | HTMLSelectElement>(id: string): T {
@@ -113,6 +135,8 @@ describe('TransactionPage', () => {
   });
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -134,6 +158,7 @@ describe('TransactionPage', () => {
   afterEach(() => {
     http.verify();
     localStorage.clear();
+    vi.useRealTimers();
   });
 
   it('goes back to the list as it was filtered, and tells it the record was deleted', async () => {
@@ -144,6 +169,7 @@ describe('TransactionPage', () => {
     await answer('/api/storages', { items: STORAGES });
     await answer('/api/names', NAMES);
     await answer('/api/records/7', RECORD);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
     expect(root().querySelector('app-back-link a')?.getAttribute('href')).toBe(
       '/transactions?category=ZZ-daily&q=tyres',
@@ -322,6 +348,162 @@ describe('TransactionPage', () => {
     expect(req.request.body).toMatchObject({ note: 'ZZ-coffee', storageId: 2 });
     req.flush(RECORD);
     await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+  });
+
+  const places = (): string[] =>
+    [...field<HTMLSelectElement>('transaction-account').options].map((o) => o.text.trim());
+
+  async function sentAfter(change: () => Promise<void>): Promise<unknown> {
+    await change();
+    await submit();
+    const req = http.expectOne((r) => r.method === 'PATCH');
+    req.flush(RECORD);
+    await vi.waitFor(() => expect(url()).toBe('/transactions?period=2026-11-16'));
+    return req.request.body;
+  }
+
+  const UNCHANGED = { category: 'ZZ-daily', labels: ['ZZ-food'], counted: true, cameBack: false };
+  const withSaving = [...NAMES.categories, aCategory('savings:ZZ', 'savings', null, 'ЗЗ-скарб')];
+
+  it('sends the saving and clears the account when the place changes', async () => {
+    await openRecord({ ...RECORD, storageId: 1 }, 7, withSaving);
+
+    const body = await sentAfter(() => type('transaction-account', 'saving:savings:ZZ'));
+
+    expect(body).toEqual({ ...UNCHANGED, saving: 'savings:ZZ', storageId: null });
+  });
+
+  it('sends the account and clears the saving when the place changes back', async () => {
+    await openRecord({ ...RECORD, saving: 'savings:ZZ' }, 7, withSaving);
+    expect(field('transaction-account').value).toBe('saving:savings:ZZ');
+
+    const body = await sentAfter(() => type('transaction-account', '2'));
+
+    expect(body).toEqual({ ...UNCHANGED, saving: null, storageId: 2 });
+  });
+
+  it('offers only the savings in the currency of the spend, and the one that paid it', async () => {
+    await openRecord({ ...RECORD, saving: 'savings:ZZ-old' }, 7, withSaving, [
+      aSavingsLine(),
+      aSavingsLine({ category: 'savings:ZZ-usd', currency: 'USD' }),
+      aSavingsLine({ category: 'savings:ZZ-empty', currency: null }),
+      aSavingsLine({ category: 'pot:ZZ-cafe', kind: 'pot', savedMinor: null }),
+    ]);
+
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank', 'ZZ', 'ZZ-old']);
+  });
+
+  it('keeps the savings on offer and what was typed when a later read of them fails', async () => {
+    await openRecord(RECORD, 7, withSaving);
+    await type('transaction-note', 'ZZ-typed');
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/names', { ...NAMES, categories: withSaving });
+    await fail(SAVINGS_URL);
+    await settle();
+
+    expect(field('transaction-note').value).toBe('ZZ-typed');
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank', 'ZZ']);
+  });
+
+  const placeLabel = (): string | undefined =>
+    field('transaction-account')
+      .closest('mat-form-field')
+      ?.querySelector('mat-label')
+      ?.textContent.trim();
+
+  it('reads the savings of the period of a spend that is still to come', async () => {
+    await openWithoutSavings({ ...RECORD, occurredOn: '2027-01-20', periodStart: '2027-01-16' });
+    await answer('/api/savings?period=2027-01-16', { items: [aSavingsLine()] });
+    await settle();
+
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank', 'ZZ']);
+  });
+
+  it('offers a saving that got its first money while the page was open', async () => {
+    await openRecord(RECORD, 7, withSaving, []);
+
+    TestBed.inject(RecordsChanged).notify();
+    await answer('/api/names', { ...NAMES, categories: withSaving });
+    await answer(SAVINGS_URL, { items: [aSavingsLine()] });
+    await settle();
+
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank', 'ZZ']);
+  });
+
+  it('asks from where the money came once a saving can be the answer', async () => {
+    await openRecord(RECORD, 7, withSaving);
+
+    expect(placeLabel()).toBe('From where?');
+  });
+
+  it('offers no savings for an income', async () => {
+    await openRecord({ ...RECORD, direction: 'income' }, 7, withSaving);
+
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank']);
+    expect(placeLabel()).toBe('Account');
+  });
+
+  it('shows the title of a saving that is the category of a spend, in both languages', async () => {
+    const paid = { ...RECORD, category: 'savings:ZZ', saving: 'savings:ZZ', fromSheet: true };
+    await openRecord(paid, 7, withSaving);
+    expect(field('transaction-category').value).toBe('ZZ');
+
+    TestBed.inject(I18n).setLang('uk');
+    await settle();
+    expect(field('transaction-category').value).toBe('ЗЗ-скарб');
+  });
+
+  it('keeps that category when only the labels are saved', async () => {
+    const paid = { ...RECORD, category: 'savings:ZZ', saving: 'savings:ZZ', fromSheet: true };
+    await openRecord(paid, 7, withSaving);
+
+    const body = await sentAfter(() => type('transaction-labels', 'ZZ-new'));
+
+    expect(body).toEqual({ ...UNCHANGED, category: 'savings:ZZ', labels: ['ZZ-food', 'ZZ-new'] });
+  });
+
+  it('makes a new category of a typed title that only a saving has', async () => {
+    await openRecord(RECORD, 7, withSaving);
+
+    const body = await sentAfter(() => type('transaction-category', 'ZZ'));
+
+    expect(body).toEqual({ ...UNCHANGED, category: 'ZZ' });
+  });
+
+  it('shows the saving that paid a locked sheet record', async () => {
+    await openRecord({ ...RECORD, saving: 'savings:ZZ', fromSheet: true }, 7, withSaving);
+
+    const facts = [...root().querySelectorAll('.facts dt, .facts dd')].map((fact) =>
+      fact.textContent.trim(),
+    );
+    expect(facts.slice(-2)).toEqual(['From where?', 'ZZ']);
+  });
+
+  it('shows the failure and offers no form when the savings do not load', async () => {
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/transactions/7');
+    await answer('/api/currencies', { items: CURRENCIES });
+    await answer('/api/storages', { items: STORAGES });
+    await answer('/api/names', NAMES);
+    await answer('/api/records/7', RECORD);
+    await fail(SAVINGS_URL);
+    await settle();
+    expect(root().querySelector('form')).toBeNull();
+
+    button('Try again')?.click();
+    await answer(SAVINGS_URL, { items: [] });
+    await settle();
+
+    expect(places()).toEqual(['No account', 'ZZ-wallet', 'ZZ-bank']);
+  });
+
+  it('names the savings in Ukrainian', async () => {
+    TestBed.inject(I18n).setLang('uk');
+    await openRecord({ ...RECORD, saving: 'savings:ZZ' }, 7, withSaving);
+
+    expect(places()).toEqual(['Без рахунку', 'ZZ-wallet', 'ZZ-bank', 'ЗЗ-скарб']);
+    expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food', 'ZZ-wallet', 'ZZ-bank', 'UAH']);
   });
 
   it('refuses a wrong amount and sends nothing', async () => {
@@ -512,6 +694,7 @@ describe('TransactionPage', () => {
     await loseSaveAnswer();
     await answer('/api/records/7', { ...RECORD, amountMinor: 2000 });
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
     expect(alert()).not.toBe('');
 
@@ -536,6 +719,7 @@ describe('TransactionPage', () => {
     await sent();
     // The page stays, so it hears of its own write and reads the names again.
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(alert()).toBe('');
@@ -552,6 +736,7 @@ describe('TransactionPage', () => {
     (await sendSave()).flush({ ...RECORD, amountMinor: 2000 });
     await sent();
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     await type('transaction-amount', '12.50');
@@ -561,6 +746,7 @@ describe('TransactionPage', () => {
     request.flush(RECORD);
     await sent();
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
   });
 
   it('keeps what was typed when the lost save did not happen', async () => {
@@ -570,6 +756,7 @@ describe('TransactionPage', () => {
     await loseSaveAnswer();
     await answer('/api/records/7', { ...RECORD });
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(field('transaction-amount').value).toBe('20');
@@ -586,6 +773,7 @@ describe('TransactionPage', () => {
     await loseSaveAnswer();
     await answer('/api/records/7', { ...RECORD, note: 'ZZ-elsewhere' });
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(field('transaction-note').value).toBe('ZZ-elsewhere');
@@ -601,6 +789,7 @@ describe('TransactionPage', () => {
     await loseSaveAnswer();
     await fail('/api/records/7');
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(alert()).not.toBe('');
@@ -662,6 +851,7 @@ describe('TransactionPage', () => {
     request.error(lost());
     await answer('/api/records/7', RECORD);
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
 
     await vi.waitFor(() => {
       harness.fixture.detectChanges();
@@ -683,6 +873,7 @@ describe('TransactionPage', () => {
     await answer('/api/storages', { items: STORAGES });
     await answer('/api/names', NAMES);
     await answer('/api/records/7', RECORD);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
     const request = await sendSave();
 
@@ -747,7 +938,7 @@ describe('TransactionPage', () => {
 
   it('speaks only Ukrainian in uk mode, the delete confirm included', async () => {
     TestBed.inject(I18n).setLang('uk');
-    await openRecord();
+    await openRecord(RECORD, 7, NAMES.categories, []);
 
     expect(root().querySelector('h1')?.textContent.trim()).toBe('Операція');
     expectNoEnglish(root(), ['ZZ-daily', 'ZZ-food', 'ZZ-wallet', 'ZZ-bank', 'UAH']);
@@ -777,6 +968,7 @@ describe('TransactionPage', () => {
     (await sendDelete()).error(lost());
     (await vi.waitFor(() => getOne('/api/records/7'))).error(lost());
     await answer('/api/names', NAMES);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     (await sendDelete()).flush(missing, notFound);
@@ -800,6 +992,7 @@ describe('TransactionPage', () => {
       labels: [aLabel('ZZ-food', 'ЗЗ-їжа')],
     });
     await answer('/api/records/7', RECORD);
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(field('transaction-category').value).toBe('ЗЗ-щодня');
@@ -827,6 +1020,7 @@ describe('TransactionPage', () => {
       ...NAMES,
       categories: [...NAMES.categories, aCategory('ZZ-other')],
     });
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(field('transaction-note').value).toBe('ZZ-typed');
@@ -839,6 +1033,7 @@ describe('TransactionPage', () => {
     TestBed.inject(RecordsChanged).notify();
 
     await fail('/api/names');
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(field('transaction-note').value).toBe('ZZ-typed');

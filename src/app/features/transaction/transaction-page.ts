@@ -30,6 +30,7 @@ import { NamesApi } from '../../core/api/names-api';
 import { RecordsApi } from '../../core/api/records-api';
 import { NO_NAME } from '../../core/api/records-query';
 import { ReferenceApi, exponentOf } from '../../core/api/reference-api';
+import { SavingsApi } from '../../core/api/savings-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { formatDay } from '../../core/dates';
 import { flowOf } from '../../core/flow';
@@ -41,16 +42,19 @@ import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
 import { amountErrorText, formatMinor, formatMoney, parseAmount } from '../../core/money';
 import { BackLink } from '../../core/page-header/back-link';
+import { paidFromOf, paidFromValue, savingTitle, savingsIn } from '../../core/paid-from';
 import { periodTitle } from '../../core/period/period';
 import { positiveId } from '../../core/positive-id';
 import {
   categoryFromText,
   categoryText,
+  categoryTitle,
   isSharedTitle,
   withoutSavings,
 } from '../../core/category-name/category-text';
 import { ShownNames } from '../../core/category-name/shown-names';
 import { lastValue } from '../../core/last-value';
+import { LocalDay } from '../../core/local-day';
 import { RecordsChanged, injectReloadOnChange } from '../../core/records-changed';
 import { TRANSACTION_MESSAGES } from './transaction.messages';
 
@@ -61,7 +65,8 @@ interface TransactionModel {
   amount: string;
   day: string;
   note: string;
-  storageId: string;
+  /** The account or the saving, as `paidFromValue` writes it. */
+  paidFrom: string;
   category: string;
   labels: string[];
   counted: boolean;
@@ -74,7 +79,10 @@ interface ModelSource {
   readonly category: string;
 }
 
-type Correction = Pick<Classification, 'occurredOn' | 'amountMinor' | 'note' | 'storageId'>;
+type Correction = Pick<
+  Classification,
+  'occurredOn' | 'amountMinor' | 'note' | 'storageId' | 'saving'
+>;
 
 function toModel({ record, exponent, category }: ModelSource): TransactionModel {
   return {
@@ -84,7 +92,7 @@ function toModel({ record, exponent, category }: ModelSource): TransactionModel 
         : formatMinor(Math.abs(record.amountMinor), exponent),
     day: record?.occurredOn ?? '',
     note: record?.note ?? '',
-    storageId: String(record?.storageId ?? ''),
+    paidFrom: record === undefined ? '' : paidFromValue(record),
     category,
     labels: [...(record?.labels ?? [])],
     // Money that came back never counts; with that mark off, the record counts again.
@@ -105,7 +113,7 @@ function rebased(
     amount: pick('amount'),
     day: pick('day'),
     note: pick('note'),
-    storageId: pick('storageId'),
+    paidFrom: pick('paidFrom'),
     category: pick('category'),
     labels: pick('labels'),
     counted: pick('counted'),
@@ -147,6 +155,7 @@ export class TransactionPage {
   readonly #changed = inject(RecordsChanged);
   readonly #namesApi = inject(NamesApi);
   readonly #reference = inject(ReferenceApi);
+  readonly #savingsApi = inject(SavingsApi);
   readonly #injector = inject(Injector);
   readonly #destroyRef = inject(DestroyRef);
   readonly #i18n = inject(I18n);
@@ -165,11 +174,27 @@ export class TransactionPage {
     params: () => this.#recordId(),
     loader: ({ params }) => this.#records.get(params),
   });
+  readonly #today = inject(LocalDay).day;
+  readonly #savings = resource({
+    params: () => this.#savingsDay(),
+    loader: ({ params }) => this.#savingsApi.list(params),
+  });
+  readonly #lastSavings = lastValue(this.#savings, this.#recordId);
   readonly #lastNames = lastValue(this.#names);
   readonly #nameTexts = inject(ShownNames).texts;
 
   protected readonly labelNames = computed(() => this.#lastNames()?.labels ?? []);
   readonly #loaded = computed(() => (this.#record.hasValue() ? this.#record.value() : undefined));
+
+  /** Undefined where no saving can be picked: only a spend made in the app can change the place that paid. */
+  readonly #savingsDay = computed(() => {
+    const record = this.#loaded();
+    if (record?.direction !== 'spend' || record.fromSheet || record.moveId !== null) {
+      return undefined;
+    }
+    const today = this.#today();
+    return record.periodStart > today ? record.periodStart : today;
+  });
 
   protected readonly list = computed(
     () =>
@@ -182,15 +207,21 @@ export class TransactionPage {
   protected readonly notFound = computed(
     () => this.#recordId() === undefined || problemOf(this.#record.error())?.code === 'not_found',
   );
-  protected readonly failed = computed(() =>
-    this.#lastNames() === undefined
-      ? anyFailed(this.#currencies, this.#storages, this.#names, this.#record)
-      : anyFailed(this.#currencies, this.#storages, this.#record),
+  protected readonly failed = computed(
+    () =>
+      anyFailed(this.#currencies, this.#storages, this.#record) ||
+      (this.#lastNames() === undefined && anyFailed(this.#names)) ||
+      (this.#lastSavings() === undefined && anyFailed(this.#savings)),
   );
 
   readonly #categories = computed(() => {
     const categories = this.#lastNames()?.categories ?? [];
-    return this.#loaded()?.direction === 'transfer' ? categories : withoutSavings(categories);
+    const record = this.#loaded();
+    if (record?.direction === 'transfer') return categories;
+    return [
+      ...withoutSavings(categories),
+      ...categories.filter(({ kind, name }) => kind === 'savings' && name === record?.category),
+    ];
   });
   protected readonly categoryTexts = computed(() =>
     this.#categories().map(({ name }) => categoryText(name, this.#categories(), this.#nameTexts())),
@@ -210,7 +241,8 @@ export class TransactionPage {
       record === undefined ||
       exponent === undefined ||
       !this.#storages.hasValue() ||
-      this.#lastNames() === undefined
+      this.#lastNames() === undefined ||
+      (this.#savingsDay() !== undefined && this.#lastSavings() === undefined)
     ) {
       return undefined;
     }
@@ -218,6 +250,7 @@ export class TransactionPage {
     const core = this.core();
     const storages = this.#storages.value().items;
     const stored = storages.find((s) => s.id === record.storageId);
+    const savings = this.#savingsToPick(record);
     return {
       record,
       amount: formatMoney(Math.abs(record.amountMinor), exponent, record.currency),
@@ -231,12 +264,28 @@ export class TransactionPage {
         record.category === null
           ? ''
           : categoryText(record.category, this.#categories(), this.#nameTexts()),
-      account: stored?.name ?? m.noAccount,
+      account:
+        record.saving === null
+          ? (stored?.name ?? m.noAccount)
+          : categoryTitle(record.saving, this.#nameTexts()),
       hasAccount: DIRECTIONS_WITH_ACCOUNT.includes(record.direction),
       accounts: storages.filter((s: Storage) => !s.archived || s.id === record.storageId),
+      accountLabel: record.saving === null && savings.length === 0 ? m.account : m.paidFrom,
+      savings,
       confirmText: record.moveId === null ? m.deleteOne : m.deleteMove,
     };
   });
+
+  /** The savings in the currency of the record, and the one that paid it. */
+  #savingsToPick(record: MoneyRecord): { readonly value: string; readonly title: string }[] {
+    const names = new Set(savingsIn(this.#lastSavings()?.items ?? [], record.currency));
+    if (record.saving !== null) names.add(record.saving);
+    const categories = this.#lastNames()?.categories ?? [];
+    return [...names].map((saving) => ({
+      value: paidFromValue({ storageId: null, saving }),
+      title: savingTitle(saving, categories, this.#nameTexts()),
+    }));
+  }
 
   protected readonly lockedText = computed(() => {
     const record = this.#loaded();
@@ -292,11 +341,11 @@ export class TransactionPage {
   );
 
   constructor() {
-    injectReloadOnChange(this.#names);
+    injectReloadOnChange(this.#names, this.#savings);
   }
 
   protected retry(): void {
-    reloadFailed(this.#currencies, this.#storages, this.#names, this.#record);
+    reloadFailed(this.#currencies, this.#storages, this.#names, this.#record, this.#savings);
   }
 
   protected setLabels(labels: readonly string[]): void {
@@ -441,7 +490,7 @@ export class TransactionPage {
     const parsed = parseAmount(model.amount, this.#exponent() ?? 0);
     const stored = Math.abs(record.amountMinor);
     const note = model.note.trim();
-    const storageId = model.storageId === '' ? null : Number(model.storageId);
+    const { storageId, saving } = paidFromOf(model.paidFrom);
     return {
       ...(parsed.ok && parsed.minor !== stored
         ? { amountMinor: record.amountMinor < 0 ? -parsed.minor : parsed.minor }
@@ -449,6 +498,7 @@ export class TransactionPage {
       ...(model.day !== '' && model.day !== record.occurredOn ? { occurredOn: model.day } : {}),
       ...(note !== (record.note ?? '') ? { note: note === '' ? null : note } : {}),
       ...(storageId !== record.storageId ? { storageId } : {}),
+      ...(saving !== record.saving ? { saving } : {}),
     };
   }
 }

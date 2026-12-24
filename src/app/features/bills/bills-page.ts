@@ -18,6 +18,7 @@ import { asApiProblem, problemMessage, type ApiProblem } from '../../core/api/ap
 import { BillsApi, type Bill, type BillStatus } from '../../core/api/bills-api';
 import { NamesApi } from '../../core/api/names-api';
 import { ReferenceApi, exponentsOf } from '../../core/api/reference-api';
+import { SavingsApi } from '../../core/api/savings-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
 import { formatDay, localToday } from '../../core/dates';
 import { focusAfterRender } from '../../core/focus';
@@ -33,6 +34,7 @@ import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { categoryTitle } from '../../core/category-name/category-text';
 import { ShownNames } from '../../core/category-name/shown-names';
+import { paidFromOf, paidFromValue, savingTitle, savingsIn } from '../../core/paid-from';
 import { injectPeriodSelection } from '../../core/period/period-selection';
 import { resetOnPeriod } from '../../core/period/reset-on-period';
 import { RecordsChanged, injectReloadOnChange } from '../../core/records-changed';
@@ -74,6 +76,7 @@ export class BillsPage {
   readonly #changed = inject(RecordsChanged);
   readonly #referenceApi = inject(ReferenceApi);
   readonly #namesApi = inject(NamesApi);
+  readonly #savingsApi = inject(SavingsApi);
   readonly #addOpener = inject(AddOpener);
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -92,6 +95,11 @@ export class BillsPage {
   });
   readonly #currencies = resource({ loader: () => this.#referenceApi.currencies() });
   readonly #storages = resource({ loader: () => this.#referenceApi.storages() });
+  readonly #savings = resource({
+    params: () => this.#today(),
+    loader: ({ params }) => this.#savingsApi.list(params),
+  });
+  readonly #lastSavings = lastValue(this.#savings);
   // With none, the stored names show.
   readonly #names = resource({ loader: () => this.#namesApi.names() });
 
@@ -99,7 +107,7 @@ export class BillsPage {
   protected readonly selectedTab = signal<TabKey>('all');
   // Kept when a later read of the same period fails, so the list and an open question stay.
   readonly #all = lastValue(this.#bills, this.#selection.start);
-  /** The row that asks for its account; another period closes it, and so does its payment. */
+  /** The row that asks what paid it; another period closes it, and so does its payment. */
   protected readonly paying = linkedSignal<
     { start: string | undefined; bills: readonly Bill[] | undefined },
     number | null
@@ -111,7 +119,8 @@ export class BillsPage {
       return bill && !PAYABLE.includes(bill.status) ? null : previous.value;
     },
   });
-  protected readonly accountId = signal('');
+  /** The account or the saving, as `paidFromValue` writes it. */
+  protected readonly paidFrom = signal('');
   protected readonly busy = signal(false);
   protected readonly notice = resetOnPeriod<PaidNotice | null>(this.#selection.start, null);
   readonly #problem = resetOnPeriod<ApiProblem | undefined>(this.#selection.start, undefined);
@@ -124,9 +133,14 @@ export class BillsPage {
   protected readonly periodFailed = computed(
     () => this.#selection.start() === undefined && this.#selection.list.error() !== undefined,
   );
-  /** Until then an empty account list does not say that the user has no account. */
-  protected readonly accountsKnown = computed(() => this.#storages.hasValue());
-  protected readonly accountsFailed = computed(() => this.#storages.error() !== undefined);
+  /** Until then an empty list does not say that the user has no account and no saving. */
+  protected readonly placesKnown = computed(
+    () => this.#storages.hasValue() && this.#lastSavings() !== undefined,
+  );
+  protected readonly placesFailed = computed(() => {
+    if (this.#storages.error() !== undefined) return this.m().accountsFailed;
+    return this.#savings.error() === undefined ? undefined : this.m().savingsFailed;
+  });
   protected readonly error = computed(() => {
     const problem = this.#problem();
     return problem === undefined ? '' : problemMessage(problem, this.#core());
@@ -136,8 +150,19 @@ export class BillsPage {
     exponentsOf(this.#currencies.hasValue() ? this.#currencies.value().items : []),
   );
   protected readonly accounts = computed(() =>
-    this.#storages.hasValue() ? this.#storages.value().items.filter((s) => !s.archived) : [],
+    (this.#storages.hasValue() ? this.#storages.value().items : [])
+      .filter((storage) => !storage.archived)
+      .map(({ id, name }) => ({ value: paidFromValue({ storageId: id, saving: null }), name })),
   );
+  protected readonly savings = computed(() => {
+    const bill = this.#all()?.find(({ id }) => id === this.paying());
+    if (bill === undefined) return [];
+    const categories = this.#names.hasValue() ? this.#names.value().categories : [];
+    return this.#savingsFor(bill).map((saving) => ({
+      value: paidFromValue({ storageId: null, saving }),
+      name: savingTitle(saving, categories, this.#nameTexts()),
+    }));
+  });
 
   protected readonly tabs = computed(() => {
     const bills = this.#all() ?? [];
@@ -195,7 +220,7 @@ export class BillsPage {
   });
 
   constructor() {
-    injectReloadOnChange(this.#bills);
+    injectReloadOnChange(this.#bills, this.#savings);
   }
 
   protected select(tab: TabKey): void {
@@ -213,23 +238,29 @@ export class BillsPage {
   }
 
   protected retry(): void {
-    reloadFailed(this.#selection.list, this.#bills, this.#currencies, this.#storages);
+    reloadFailed(
+      this.#selection.list,
+      this.#bills,
+      this.#currencies,
+      this.#storages,
+      this.#savings,
+    );
   }
 
-  protected reloadAccounts(): void {
-    this.#storages.reload();
+  protected reloadPlaces(): void {
+    reloadFailed(this.#storages, this.#savings);
   }
 
   protected startPay(bill: Bill): void {
-    if (!this.accountsKnown()) return;
+    if (!this.placesKnown()) return;
     this.#problem.set(undefined);
     this.notice.set(null);
     const first = this.accounts()[0];
-    if (first === undefined) {
-      void this.#pay(bill, undefined);
+    if (first === undefined && this.#savingsFor(bill).length === 0) {
+      void this.#pay(bill, '');
       return;
     }
-    this.accountId.set(String(first.id));
+    this.paidFrom.set(first?.value ?? '');
     this.paying.set(bill.id);
     this.#focusRow(bill.id, 'select');
   }
@@ -240,8 +271,8 @@ export class BillsPage {
     this.#focusRow(bill.id, '.pay');
   }
 
-  protected chooseAccount(event: Event): void {
-    if (event.target instanceof HTMLSelectElement) this.accountId.set(event.target.value);
+  protected choosePlace(event: Event): void {
+    if (event.target instanceof HTMLSelectElement) this.paidFrom.set(event.target.value);
   }
 
   protected undoNotice(): void {
@@ -251,8 +282,7 @@ export class BillsPage {
 
   protected confirmPay(event: Event, bill: Bill): void {
     event.preventDefault();
-    const chosen = this.accountId();
-    void this.#pay(bill, chosen === '' ? undefined : Number(chosen));
+    void this.#pay(bill, this.paidFrom());
   }
 
   protected async undo(bill: Bill): Promise<void> {
@@ -274,17 +304,22 @@ export class BillsPage {
     }
   }
 
-  async #pay(bill: Bill, storageId: number | undefined): Promise<void> {
+  #savingsFor(bill: Bill): string[] {
+    return savingsIn(this.#lastSavings()?.items ?? [], bill.currency);
+  }
+
+  async #pay(bill: Bill, paidFrom: string): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     this.#problem.set(undefined);
     const period = this.#selection.start();
     try {
-      const paidOn = localToday();
-      const updated = await this.#billsApi.pay(
-        bill.id,
-        storageId === undefined ? { paidOn } : { paidOn, storageId },
-      );
+      const { storageId, saving } = paidFromOf(paidFrom);
+      const updated = await this.#billsApi.pay(bill.id, {
+        paidOn: localToday(),
+        ...(storageId === null ? {} : { storageId }),
+        ...(saving === null ? {} : { saving }),
+      });
       this.#changed.notify();
       if (this.#selection.start() !== period) return;
       this.#replace(updated);

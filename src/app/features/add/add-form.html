@@ -128,10 +128,10 @@
           </div>
         }
 
-        @if (showAccounts()) {
+        @if (showPlaces()) {
           <div class="section">
-            <span class="section-title" id="add-account-title">{{ accountTitle() }}</span>
-            <div class="chips" role="group" aria-labelledby="add-account-title">
+            <span class="section-title" id="add-paid-from-title">{{ placesTitle() }}</span>
+            <div class="chips" role="group" aria-labelledby="add-paid-from-title">
               @for (account of accounts(); track account.id) {
                 <button
                   type="button"
@@ -142,8 +142,21 @@
                   <app-icon [icon]="accountIcon" />{{ account.name }}
                 </button>
               }
+              @for (place of savingPlaces(); track place.saving + ' ' + place.currency) {
+                <button
+                  type="button"
+                  class="chip"
+                  [attr.aria-pressed]="place.chosen"
+                  (click)="selectSaving(place)"
+                >
+                  <app-icon [icon]="savingIcon" />{{ place.title }}
+                </button>
+              }
             </div>
           </div>
+        }
+        @if (savingsFailed()) {
+          <app-load-failed [text]="m().savingsFailed" (retry)="retrySavings()" />
         }
 
         <app-more-options [hint]="m().moreOptionsHint" [(open)]="moreOpen">
@@ -169,7 +182,12 @@
           <div class="field">
             <mat-form-field>
               <mat-label>{{ m().currencyCode }}</mat-label>
-              <select matNativeControl id="add-currency" [formField]="form.currency">
+              <select
+                matNativeControl
+                id="add-currency"
+                [formField]="form.currency"
+                (change)="dropSaving()"
+              >
                 @for (currency of currencies(); track currency.code) {
                   <option [value]="currency.code">{{ currency.code }}</option>
                 }
@@ -208,7 +226,7 @@
 
           <mat-checkbox id="add-refund" [formField]="form.refund">{{ m().refund }}</mat-checkbox>
           @if (kind() === 'spend') {
-            <mat-checkbox id="add-not-paid" [formField]="form.notPaid">{{
+            <mat-checkbox id="add-not-paid" [formField]="form.notPaid" (change)="releaseSaving()">{{
               m().notPaid
             }}</mat-checkbox>
           } @else {

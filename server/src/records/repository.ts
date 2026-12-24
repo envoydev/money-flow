@@ -9,8 +9,10 @@ import {
   CATEGORY_NAME,
   filterSql,
   type RecordFilter,
+  SAVING_NAME,
   VISIBLE_TAGS,
 } from './filter.ts';
+import { savingIdSql, savingRefusal, type SavingRefusal } from './saving.ts';
 
 export const DIRECTIONS = ['income', 'spend', 'transfer', 'carry_over', 'planned'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
@@ -26,6 +28,8 @@ export interface MoneyRecord {
   readonly note: string | null;
   readonly storageId: number | null;
   readonly moveId: number | null;
+  /** The name of the saving that paid this spend; its balance goes down with it. */
+  readonly saving: string | null;
   /** Imported from a workbook, so its amount, day, note and account change only there. */
   readonly fromSheet: boolean;
   readonly unsettledCellId: number | null;
@@ -49,6 +53,7 @@ export interface Correction {
   readonly amountMinor?: number;
   readonly note?: string | null;
   readonly storageId?: number | null;
+  readonly saving?: string | null;
 }
 
 export interface RecordChange extends Classification {
@@ -66,6 +71,7 @@ export interface NewRecord extends Classification {
   readonly direction: Direction;
   readonly note: string | null;
   readonly storageId: number | null;
+  readonly saving: string | null;
   readonly unsettledCellId: number | null;
   readonly counted: boolean;
   readonly cameBack: boolean;
@@ -89,6 +95,7 @@ export interface RecordRow {
   label: string | null;
   storage_id: number | null;
   move_id: number | null;
+  saving: string | null;
   source_cell_id: number | null;
   unsettled_cell_id: number | null;
   category: string | null;
@@ -116,7 +123,7 @@ async function canNameStorage(
 export const COLUMNS = `id, occurred_on, period_start, period_end, amount_minor, currency, direction,
   storage_id, move_id, unsettled_cell_id, source_cell_id, counted, came_back, created_at,
   ${shownText('records')} AS label,
-  ${CATEGORY_NAME} AS category, ${CATEGORY_KIND} AS category_kind,
+  ${CATEGORY_NAME} AS category, ${CATEGORY_KIND} AS category_kind, ${SAVING_NAME} AS saving,
   ARRAY(SELECT t.name FROM ${VISIBLE_TAGS} ORDER BY t.name) AS labels`;
 
 export function toRecord(row: RecordRow): MoneyRecord {
@@ -131,6 +138,7 @@ export function toRecord(row: RecordRow): MoneyRecord {
     note: row.label,
     storageId: row.storage_id,
     moveId: row.move_id,
+    saving: row.saving,
     unsettledCellId: row.unsettled_cell_id,
     fromSheet: row.source_cell_id !== null,
     category: row.category,
@@ -183,6 +191,7 @@ export async function findRecord(
 export type CreateResult =
   | { readonly kind: 'created'; readonly record: MoneyRecord }
   | { readonly kind: 'storage_needs_direction' }
+  | { readonly kind: 'refused'; readonly why: SavingRefusal }
   | { readonly kind: 'no_cell' }
   | { readonly kind: 'cell_settled' };
 
@@ -198,6 +207,8 @@ export async function createRecord(
     ) {
       return { kind: 'storage_needs_direction' };
     }
+    const why = await savingRefusal(client, userId, input);
+    if (why !== null) return { kind: 'refused', why };
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE', [userId]);
     if (input.unsettledCellId !== null) {
       const cell = await lockCell(client, userId, input.unsettledCellId);
@@ -205,8 +216,9 @@ export async function createRecord(
       if (cell.dismissed || cell.recorded) return { kind: 'cell_settled' };
     }
     const inserted = await client.query<{ id: number }>(
-      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id, counted, came_back)
-       SELECT $1, $2, p.period_start, p.period_end, $3, $4, $5, $6, $7, $8, $9, $10
+      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id, unsettled_cell_id, counted, came_back, saving_id)
+       SELECT $1, $2, p.period_start, p.period_end, $3, $4, $5, $6, $7, $8, $9, $10,
+              ${savingIdSql('$1', '$11')}
          FROM period_for($1, $2) AS p
        RETURNING id`,
       [
@@ -220,6 +232,7 @@ export async function createRecord(
         input.unsettledCellId,
         input.counted && !input.cameBack,
         input.cameBack,
+        input.saving,
       ],
     );
     const id = inserted.rows[0]?.id;
@@ -235,6 +248,7 @@ interface LockedRow {
   source_cell_id: number | null;
   direction: Direction;
   storage_id: number | null;
+  saving: string | null;
 }
 
 /** Locks the record and, for a leg of a move, the other leg: always in id order, so two requests cannot deadlock. */
@@ -244,7 +258,7 @@ async function lockWithMove(
   id: number,
 ): Promise<LockedRow[]> {
   const { rows } = await client.query<LockedRow>(
-    `SELECT id, move_id, source_cell_id, direction, storage_id FROM records
+    `SELECT id, move_id, source_cell_id, direction, storage_id, ${SAVING_NAME} AS saving FROM records
       WHERE user_id = $2
         AND (id = $1 OR move_id = (SELECT move_id FROM records WHERE id = $1 AND user_id = $2))
       ORDER BY id
@@ -254,7 +268,8 @@ async function lockWithMove(
   return rows;
 }
 
-export type ChangeRefusal = 'missing' | 'sheet_record' | 'move_leg' | 'storage_needs_direction';
+export type ChangeRefusal =
+  'missing' | 'sheet_record' | 'move_leg' | 'storage_needs_direction' | SavingRefusal;
 
 export type ChangeResult =
   | { readonly kind: 'changed'; readonly record: MoneyRecord }
@@ -262,6 +277,7 @@ export type ChangeResult =
 
 async function refusalOf(
   client: pg.PoolClient,
+  userId: number,
   row: LockedRow,
   change: RecordChange,
 ): Promise<ChangeRefusal | null> {
@@ -270,16 +286,23 @@ async function refusalOf(
   if ((correction || change.cameBack) && row.move_id !== null) return 'move_leg';
   if (row.move_id !== null) return null;
   const storageId = correction?.storageId === undefined ? row.storage_id : correction.storageId;
-  return storageId === null || (await canNameStorage(client, row.direction, change.category))
-    ? null
-    : 'storage_needs_direction';
+  if (storageId !== null && !(await canNameStorage(client, row.direction, change.category))) {
+    return 'storage_needs_direction';
+  }
+  const saving = correction?.saving === undefined ? row.saving : correction.saving;
+  return savingRefusal(client, userId, {
+    direction: row.direction,
+    storageId,
+    category: change.category,
+    saving,
+  });
 }
 
 async function correct(
   client: pg.PoolClient,
   userId: number,
   id: number,
-  { occurredOn, amountMinor, note, storageId }: Correction,
+  { occurredOn, amountMinor, note, storageId, saving }: Correction,
 ): Promise<void> {
   const values: unknown[] = [id, userId];
   const bind = (value: unknown): string => `$${values.push(value)}`;
@@ -287,6 +310,7 @@ async function correct(
   if (amountMinor !== undefined) sets.push(`amount_minor = ${bind(amountMinor)}`);
   if (note !== undefined) sets.push(`label = ${bind(note)}`);
   if (storageId !== undefined) sets.push(`storage_id = ${bind(storageId)}`);
+  if (saving !== undefined) sets.push(`saving_id = ${savingIdSql('$2', bind(saving))}`);
   if (occurredOn !== undefined) {
     const day = `${bind(occurredOn)}::date`;
     sets.push(
@@ -313,7 +337,7 @@ export async function changeRecord(
     const locked = await lockWithMove(client, userId, id);
     const row = locked.find((leg) => leg.id === id);
     if (!row) return { kind: 'refused', why: 'missing' };
-    const why = await refusalOf(client, row, change);
+    const why = await refusalOf(client, userId, row, change);
     if (why !== null) return { kind: 'refused', why };
     await classify(client, userId, id, change);
     if (change.correction) await correct(client, userId, id, change.correction);

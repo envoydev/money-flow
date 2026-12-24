@@ -10,6 +10,7 @@ const DRAFT: AddDraft = {
   note: 'Bread',
   category: 'ZZ-daily',
   accountId: '3',
+  saving: 'savings:ZZ',
   labels: ['ZZ-food'],
   counted: false,
   cameBack: false,
@@ -30,6 +31,13 @@ describe('AddDraftStore', () => {
   it('gives a saved draft back once to the same user', () => {
     store.save(7, DRAFT);
     expect(store.take(7)).toEqual(DRAFT);
+    expect(store.take(7)).toBeUndefined();
+  });
+
+  it('drops a draft from before a saving could pay', () => {
+    const { saving: _saving, ...old } = DRAFT;
+    sessionStorage.setItem('money-flow.add-draft', JSON.stringify({ userId: 7, draft: old }));
+
     expect(store.take(7)).toBeUndefined();
   });
 

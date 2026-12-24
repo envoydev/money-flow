@@ -17,6 +17,8 @@ export interface MoneyRecord {
   note: string | null;
   storageId: number | null;
   moveId: number | null;
+  /** The name of the saving that paid this spend; its balance goes down with it. */
+  saving: string | null;
   unsettledCellId: number | null;
   /** Its amount, day, note and account change only in the workbook. */
   fromSheet: boolean;
@@ -52,6 +54,7 @@ export interface NewRecord {
   direction: Direction;
   note?: string;
   storageId?: number;
+  saving?: string;
   category?: string | null;
   labels?: string[];
   unsettledCellId?: number;
@@ -64,11 +67,12 @@ export interface Classification {
   labels: string[];
   counted?: boolean;
   cameBack?: boolean;
-  /** The four a person may correct; the server refuses them on a sheet record or a side of a move. */
+  /** What a person may correct; the server refuses them on a sheet record or a side of a move. */
   occurredOn?: string;
   amountMinor?: number;
   note?: string | null;
   storageId?: number | null;
+  saving?: string | null;
 }
 
 export const STORAGE_KINDS = [
@@ -169,6 +173,8 @@ export const API_REASONS = [
   'too_many_labels',
   'storage_needs_direction',
   'storage_unknown',
+  'saving_needs_spend',
+  'saving_unknown',
   'move_needs_difference',
   'opening_duplicate',
   'currency_unknown',

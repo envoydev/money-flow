@@ -3,11 +3,19 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aCategory, aPeriod, aRecord, aStorage } from '../../../testing/api-fixtures';
+import {
+  CURRENCIES,
+  aCategory,
+  aPeriod,
+  aRecord,
+  aSavingsLine,
+  aStorage,
+} from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
 import type { Category } from '../../core/api/api-types';
 import type { Bill } from '../../core/api/bills-api';
+import type { SavingsLine } from '../../core/api/savings-api';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
 import { BillsPage } from './bills-page';
@@ -47,6 +55,7 @@ const FOUR = [LATE, DUE, ASIDE, DONE];
 
 const BILLS_URL = '/api/bills?period=2026-11-16&today=2026-12-07';
 const PAID_URL = '/api/bills/2/paid';
+const SAVINGS_URL = '/api/savings?period=2026-12-07';
 
 describe('BillsPage', () => {
   let harness: RouterTestingHarness;
@@ -102,20 +111,23 @@ describe('BillsPage', () => {
     else read.flush({ categories: nameAnswer, labels: [] });
   }
 
-  /** With `accounts` null the storages request is left for the test to answer. */
+  /** With `accounts` or `savings` null that request is left for the test to answer. */
   async function open(
     bills: readonly Bill[] = FOUR,
     accounts: readonly object[] | null = [aStorage({ id: 5, name: 'ZZ-Card' })],
+    savings: readonly SavingsLine[] | null = [],
   ) {
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/bills', BillsPage);
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer('/api/currencies', { items: CURRENCIES });
     if (accounts !== null) await answer('/api/storages', { items: accounts });
+    if (savings !== null) await answer(SAVINGS_URL, { items: savings });
     await answer(BILLS_URL, { items: bills });
     await answerNames();
     // A pending request keeps the app unstable, so settle() would never end.
-    if (accounts === null) await until(() => expect(root().querySelector('.tabs')).not.toBeNull());
+    if (accounts === null || savings === null)
+      await until(() => expect(root().querySelector('.tabs')).not.toBeNull());
     else await settle();
   }
 
@@ -137,6 +149,7 @@ describe('BillsPage', () => {
     put.flush(answerBill);
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: FOUR.map((b) => (b.id === answerBill.id ? answerBill : b)) });
+    await answer(SAVINGS_URL, { items: [] });
   }
 
   const PAID_DUE: Bill = { ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' };
@@ -168,6 +181,7 @@ describe('BillsPage', () => {
     put.flush(PAID_DUE);
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: FOUR });
+    await answer(SAVINGS_URL, { items: [] });
   });
 
   it('tells the other pages about a paid bill and reads the bills again', async () => {
@@ -175,6 +189,7 @@ describe('BillsPage', () => {
     TestBed.inject(RecordsChanged).notify();
     TestBed.tick();
     http.expectOne(BILLS_URL); // left unanswered: the write below stops it
+    await answer(SAVINGS_URL, { items: [] });
     await answer('/api/periods?today=2026-12-07', PERIODS);
     const before = changes();
     // Not sendPayment: the app is not stable while a read is pending.
@@ -185,6 +200,7 @@ describe('BillsPage', () => {
     const added = bill({ id: 9, note: 'ZZ-New', occurredOn: '2026-12-22', amountMinor: 100 });
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [PAID_DUE, added] });
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(changes()).toBe(before + 1);
@@ -200,6 +216,7 @@ describe('BillsPage', () => {
     undo.flush({ ...DONE, direction: 'planned', status: 'to_pay', paidOn: null });
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: FOUR });
+    await answer(SAVINGS_URL, { items: [] });
 
     expect(changes()).toBe(before + 1);
   });
@@ -214,6 +231,7 @@ describe('BillsPage', () => {
     put.error(lost());
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [LATE, PAID_DUE] });
+    await answer(SAVINGS_URL, { items: [] });
     await until(() => expect(billRow('ZZ-Power').textContent).toContain('Paid'));
 
     expect(changes()).toBe(before + 1);
@@ -229,6 +247,7 @@ describe('BillsPage', () => {
     put.error(lost());
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [LATE, PAID_DUE] });
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(billRow('ZZ-Power').querySelector('.pay-form')).toBeNull();
@@ -248,6 +267,7 @@ describe('BillsPage', () => {
       });
       read.flush(null, failure);
     }
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(billRow('ZZ-Power').querySelector('.pay-form')).not.toBeNull();
@@ -263,12 +283,14 @@ describe('BillsPage', () => {
     put.error(lost());
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [LATE, PAID_DUE] });
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     billRow('ZZ-Power').querySelector<HTMLButtonElement>('button.undo')!.click();
     (await vi.waitFor(() => http.expectOne('/api/bills/2/paid?today=2026-12-07'))).flush(DUE);
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [LATE, DUE] });
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(billRow('ZZ-Power').querySelector('.pay-form')).toBeNull();
@@ -283,6 +305,7 @@ describe('BillsPage', () => {
     undo.error(lost());
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: FOUR });
+    await answer(SAVINGS_URL, { items: [] });
     await settle();
 
     expect(changes()).toBe(before + 1);
@@ -385,6 +408,130 @@ describe('BillsPage', () => {
     await until(() => expect(tab('Done').textContent).toContain('2'));
   });
 
+  describe('a payment from the savings', () => {
+    const SAVINGS = [
+      aSavingsLine(),
+      aSavingsLine({ category: 'savings:ZZ-usd', currency: 'USD' }),
+      aSavingsLine({ category: 'pot:ZZ-list', kind: 'pot', savedMinor: null }),
+    ];
+    const select = (): HTMLSelectElement | null => billRow('ZZ-Power').querySelector('select');
+    const places = (): string[] => [...select()!.options].map((o) => o.textContent.trim());
+    const confirm = () =>
+      billRow('ZZ-Power')
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    const pick = async (title: string): Promise<void> => {
+      const element = select()!;
+      element.value = [...element.options].find((o) => o.textContent.trim() === title)!.value;
+      element.dispatchEvent(new Event('change'));
+      await settle();
+    };
+
+    it('asks for the saving with no account, and pays from none unless one is picked', async () => {
+      await open(FOUR, [], SAVINGS);
+      await pressPay('ZZ-Power');
+
+      http.expectNone(PAID_URL);
+      expect(billRow('ZZ-Power').querySelector('mat-label')?.textContent).toBe('From where?');
+      expect(places()).toEqual(['Not from savings', 'ZZ']);
+      expect(select()?.value).toBe('');
+
+      confirm();
+      await paid({ paidOn: '2026-12-07' }, PAID_DUE);
+    });
+
+    it('sends the picked saving', async () => {
+      await open(FOUR, [], SAVINGS);
+      await pressPay('ZZ-Power');
+      await pick('ZZ');
+
+      confirm();
+      await paid(
+        { paidOn: '2026-12-07', saving: 'savings:ZZ' },
+        { ...PAID_DUE, saving: 'savings:ZZ' },
+      );
+    });
+
+    it('pays at once when no saving holds the currency of the bill', async () => {
+      await open(FOUR, [], SAVINGS.slice(1));
+      await pressPay('ZZ-Power');
+
+      expect(select()).toBeNull();
+      await paid({ paidOn: '2026-12-07' }, PAID_DUE);
+    });
+
+    it('offers the savings after the accounts, with the first account chosen', async () => {
+      await open(FOUR, undefined, SAVINGS);
+      await pressPay('ZZ-Power');
+
+      expect(places()).toEqual(['ZZ-Card', 'ZZ', 'No account']);
+      expect(select()?.value).toBe('5');
+
+      await pick('ZZ');
+      confirm();
+      await paid({ paidOn: '2026-12-07', saving: 'savings:ZZ' }, PAID_DUE);
+    });
+
+    it('pays nothing when the savings did not load, and asks only for them again', async () => {
+      await open(FOUR, [], null);
+      http.expectOne(SAVINGS_URL).flush(null, failure);
+      await settle();
+      expect(root().querySelector('app-load-failed')?.textContent).toContain(
+        'Your savings could not be loaded.',
+      );
+      await pressPay('ZZ-Power');
+      http.expectNone(PAID_URL);
+
+      retryButton().click();
+      await answer(SAVINGS_URL, { items: SAVINGS });
+      await settle();
+      expect(root().querySelector('app-load-failed')).toBeNull();
+      await pressPay('ZZ-Power');
+      expect(places()).toEqual(['Not from savings', 'ZZ']);
+    });
+
+    it('asks for a saving that got its first money while the page was open', async () => {
+      await open(FOUR, [], []);
+
+      TestBed.inject(RecordsChanged).notify();
+      await answer('/api/periods?today=2026-12-07', PERIODS);
+      await answer(BILLS_URL, { items: FOUR });
+      await answer(SAVINGS_URL, { items: SAVINGS });
+      await settle();
+      await pressPay('ZZ-Power');
+
+      http.expectNone(PAID_URL);
+      expect(places()).toEqual(['Not from savings', 'ZZ']);
+    });
+
+    it('keeps the question and its pick, and says so, when a later read of the savings fails', async () => {
+      await open(FOUR, [], SAVINGS);
+      await pressPay('ZZ-Power');
+      await pick('ZZ');
+
+      TestBed.inject(RecordsChanged).notify();
+      await answer('/api/periods?today=2026-12-07', PERIODS);
+      await answer(BILLS_URL, { items: FOUR });
+      (await vi.waitFor(() => http.expectOne(SAVINGS_URL))).flush(null, failure);
+      await settle();
+
+      expect(root().querySelector('app-load-failed')?.textContent).toContain(
+        'Your savings could not be loaded.',
+      );
+      expect(select()?.selectedOptions[0]?.textContent.trim()).toBe('ZZ');
+    });
+
+    it('asks in Ukrainian, with the Ukrainian name of the saving', async () => {
+      TestBed.inject(I18n).setLang('uk');
+      nameAnswer = [aCategory('savings:ZZ', 'savings', null, 'ЗЗ-скарб')];
+      await open(FOUR, [], SAVINGS);
+      await pressPay('ZZ-Power');
+
+      expect(places()).toEqual(['Не із заощаджень', 'ЗЗ-скарб']);
+      expectNoEnglish(root(), ['ZZ-Rent', 'ZZ-Power', 'ZZ-Pot', 'ZZ-Water', 'UAH']);
+    });
+  });
+
   it('holds Mark as paid back while the accounts load', async () => {
     await open(FOUR, null);
     const storages = http.expectOne('/api/storages');
@@ -445,6 +592,7 @@ describe('BillsPage', () => {
     await harness.navigateByUrl('/bills', BillsPage);
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: [] });
+    await answer(SAVINGS_URL, { items: [] });
     http.expectOne('/api/periods?today=2026-12-07').flush(null, failure);
     await answerNames();
     await settle();
@@ -486,6 +634,7 @@ describe('BillsPage', () => {
     undo.flush(DUE);
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: FOUR });
+    await answer(SAVINGS_URL, { items: [] });
     await until(() => expect(tab('To pay').textContent).toContain('1'));
 
     expect(tab('Done').textContent).toContain('1');
@@ -529,6 +678,7 @@ describe('BillsPage', () => {
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: [] });
+    await answer(SAVINGS_URL, { items: [] });
     await answer('/api/bills?period=2026-10-16&today=2026-12-07', { items: [] });
     await answerNames();
     await settle();
@@ -557,6 +707,7 @@ describe('BillsPage', () => {
     periods[0]!.flush(PERIODS);
     await answer('/api/currencies', { items: CURRENCIES });
     await answer('/api/storages', { items: [] });
+    await answer('/api/savings?period=2026-12-08', { items: [] });
     await answer('/api/bills?period=2026-11-16&today=2026-12-08', { items: FOUR });
     await answerNames();
     await settle();
@@ -584,6 +735,7 @@ describe('BillsPage', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await answer('/api/periods?today=2026-12-08', PERIODS);
     await answer('/api/bills?period=2026-11-16&today=2026-12-08', { items: FOUR });
+    await answer('/api/savings?period=2026-12-08', { items: [] });
     await settle();
 
     expect(billRow('ZZ-Power').querySelector('select')?.value).toBe('6');
@@ -628,6 +780,7 @@ describe('BillsPage', () => {
 
     put.flush({ ...DUE, direction: 'spend', status: 'paid', paidOn: '2026-12-07' });
     await answer('/api/periods?today=2026-12-07', PERIODS);
+    await answer(SAVINGS_URL, { items: [] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     TestBed.tick();
     expect(late.cancelled).toBe(false);
@@ -690,6 +843,7 @@ describe('BillsPage', () => {
 
     await answer('/api/periods?today=2026-12-07', PERIODS);
     await answer(BILLS_URL, { items: [LATE] });
+    await answer(SAVINGS_URL, { items: [] });
     await until(() => expect(tab('All').textContent).toContain('1'));
     expect(names()).toEqual(['ZZ-Rent']);
   });
@@ -745,6 +899,7 @@ describe('BillsPage', () => {
       '/api/periods?today=2026-12-07': PERIODS,
       '/api/currencies': { items: CURRENCIES },
       '/api/storages': { items: [aStorage({ id: 5, name: 'ZZ-Card' })] },
+      [SAVINGS_URL]: { items: [] },
       [BILLS_URL]: { items: FOUR },
     };
     harness = await RouterTestingHarness.create();

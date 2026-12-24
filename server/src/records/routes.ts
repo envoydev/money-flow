@@ -26,6 +26,7 @@ import {
   listRecords,
   type Position,
 } from './repository.ts';
+import { parseSaving, savingRefused, savingSchema } from './saving.ts';
 import { summarize, summarizeByLabel } from './sums.ts';
 
 export interface RecordsPluginOptions {
@@ -66,6 +67,7 @@ interface ClassifyBody {
   readonly amountMinor?: number;
   readonly note?: string | null;
   readonly storageId?: number | null;
+  readonly saving?: string | null;
 }
 
 interface CreateBody {
@@ -75,6 +77,7 @@ interface CreateBody {
   readonly direction: Direction;
   readonly note?: string;
   readonly storageId?: number;
+  readonly saving?: string | null;
   readonly category?: string | null;
   readonly labels?: readonly string[];
   readonly unsettledCellId?: number;
@@ -142,6 +145,7 @@ const createSchema = {
       direction: { type: 'string', enum: DIRECTIONS },
       note: { type: 'string', maxLength: 1000 },
       storageId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
+      saving: savingSchema,
       category: categorySchema,
       labels: labelsSchema,
       unsettledCellId: { type: 'integer', minimum: 1, maximum: MAX_AMOUNT },
@@ -175,6 +179,7 @@ const classifySchema = {
       amountMinor: amountSchema,
       note: { type: ['string', 'null'], maxLength: 1000 },
       storageId: { type: ['integer', 'null'], minimum: 1, maximum: MAX_AMOUNT },
+      saving: savingSchema,
     },
   },
 } as const;
@@ -252,7 +257,7 @@ function parseNote(value: string | null | undefined): string | null {
 }
 
 function parseCorrection(body: ClassifyBody): Correction | null {
-  const { occurredOn, amountMinor, note, storageId } = body;
+  const { occurredOn, amountMinor, note, storageId, saving } = body;
   if (occurredOn !== undefined && !isRealDay(occurredOn))
     throw invalid('not_a_day', 'occurredOn must be a real day.');
   const correction = {
@@ -260,6 +265,7 @@ function parseCorrection(body: ClassifyBody): Correction | null {
     ...(amountMinor === undefined ? {} : { amountMinor }),
     ...(note === undefined ? {} : { note: parseNote(note) }),
     ...(storageId === undefined ? {} : { storageId }),
+    ...(saving === undefined ? {} : { saving: parseSaving(saving) }),
   };
   return Object.keys(correction).length === 0 ? null : correction;
 }
@@ -289,6 +295,9 @@ function changeRefused(why: ChangeRefusal): AppError {
       return new AppError(409, 'conflict', 'This record is one side of a move.', 'move_leg');
     case 'storage_needs_direction':
       return storageNeedsDirection();
+    case 'saving_needs_spend':
+    case 'saving_unknown':
+      return savingRefused(why);
   }
 }
 
@@ -373,12 +382,14 @@ export const recordsPlugin = fp<RecordsPluginOptions>(
             direction: body.direction,
             note: parseNote(body.note),
             storageId,
+            saving: parseSaving(body.saving),
             unsettledCellId,
             counted: body.counted ?? true,
             cameBack: body.cameBack ?? false,
             ...classification,
           });
           if (result.kind === 'storage_needs_direction') throw storageNeedsDirection();
+          if (result.kind === 'refused') throw savingRefused(result.why);
           if (result.kind === 'no_cell')
             throw new AppError(404, 'not_found', 'No such sheet cell.', 'cell_missing');
           if (result.kind === 'cell_settled') {

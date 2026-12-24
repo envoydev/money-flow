@@ -82,6 +82,7 @@ describe('POST /api/records', () => {
       note: 'groceries',
       storageId: null,
       moveId: null,
+      saving: null,
       unsettledCellId: null,
       fromSheet: false,
       category: null,
@@ -1348,4 +1349,127 @@ describe('correcting a saved record', () => {
       expect((await patch(id, { ...same, ...change })).statusCode).toBe(400);
     },
   );
+});
+
+async function savingFor(userId: number, name: string): Promise<string> {
+  await pool.query('INSERT INTO categories (user_id, name) VALUES ($1, $2)', [userId, name]);
+  return name;
+}
+
+describe('the saving that a spend was paid from', () => {
+  const none = { category: null, labels: [] };
+
+  it('stores the saving a spend was paid from, and its own category', async () => {
+    const saving = await savingFor(alice.id, 'savings:ЗЗ-Відпустка');
+
+    const res = await create({ ...valid, category: 'ZZ-food', saving: 'SAVINGS:зз-відпустка' });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ category: 'ZZ-food', saving, storageId: null });
+    expect((await getOne(res.json().id)).json()).toMatchObject({ category: 'ZZ-food', saving });
+  });
+
+  it('takes a spend whose own category is the saving that paid it', async () => {
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+
+    expect((await create({ ...valid, category: saving, saving })).json()).toMatchObject({
+      category: saving,
+      saving,
+    });
+  });
+
+  it.each([
+    ['an income', { direction: 'income' }],
+    ['a planned record', { direction: 'planned' }],
+    ['a savings move', { direction: 'transfer', category: 'savings:ZZ' }],
+    ['a spend in another saving', { category: 'savings:ZZ-other' }],
+  ])('refuses a saving on %s', async (_, record) => {
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+
+    const res = await create({ ...valid, ...record, saving });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.reason).toBe('saving_needs_spend');
+    expect((await page()).items).toEqual([]);
+  });
+
+  it('refuses an account and a saving together, because one place paid', async () => {
+    const bank = await storageOf(alice.id, 'Bank');
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+
+    const res = await create({ ...valid, storageId: bank, saving });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.reason).toBe('saving_needs_spend');
+  });
+
+  it("refuses an unknown name, a list that is no saving and another user's saving", async () => {
+    await savingFor(alice.id, 'pot:ZZ');
+    await savingFor(bob.id, 'savings:ZZ-bob');
+
+    for (const saving of ['savings:ZZ-none', 'pot:ZZ', 'savings:ZZ-bob']) {
+      const res = await create({ ...valid, saving });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.reason).toBe('saving_unknown');
+    }
+  });
+
+  it('swaps an account for a saving and back in one change, and clears it with null', async () => {
+    const bank = await storageOf(alice.id, 'Bank');
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+    const id = await idOf({ storageId: bank });
+
+    expect((await patch(id, { ...none, storageId: null, saving })).json()).toMatchObject({
+      storageId: null,
+      saving,
+    });
+    expect((await patch(id, { ...none, amountMinor: 5 })).json()).toMatchObject({ saving });
+    expect((await patch(id, { ...none, storageId: bank, saving: null })).json()).toMatchObject({
+      storageId: bank,
+      saving: null,
+    });
+    await patch(id, { ...none, storageId: null, saving });
+    expect((await patch(id, { ...none, saving: null })).json()).toMatchObject({ saving: null });
+  });
+
+  it('judges a change by what the record becomes, never one field at a time', async () => {
+    const bank = await storageOf(alice.id, 'Bank');
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+    const inBank = await idOf({ storageId: bank });
+    const fromSaving = await idOf({ saving });
+
+    for (const [id, change] of [
+      [inBank, { ...none, saving }],
+      [fromSaving, { ...none, storageId: bank }],
+      [fromSaving, { ...none, category: 'savings:ZZ-other' }],
+    ] as const) {
+      const res = await patch(id, change);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.reason).toBe('saving_needs_spend');
+    }
+    expect((await getOne(inBank)).json()).toMatchObject({ storageId: bank, saving: null });
+    expect((await getOne(fromSaving)).json()).toMatchObject({ category: null, saving });
+  });
+
+  it('leaves the saving of a record from a sheet as it is', async () => {
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+    const id = await imported(alice.id, NOVEMBER, 'daily');
+
+    const res = await patch(id, { category: 'daily', labels: [], saving });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.reason).toBe('sheet_record');
+  });
+
+  it('lists the spends of a saving beside its own records', async () => {
+    const saving = await savingFor(alice.id, 'savings:ZZ');
+    const paid = await idOf({ category: 'ZZ-food', saving });
+    const both = await idOf({ category: saving, saving });
+    const putIn = await idOf({ direction: 'transfer', category: saving });
+    await idOf({ category: 'ZZ-food' });
+
+    const found = await idsOf(`?category=${encodeURIComponent(saving)}`);
+
+    expect(found.sort()).toEqual([paid, both, putIn].sort());
+  });
 });

@@ -41,8 +41,9 @@ interface SavingsRow {
 
 /**
  * Saved is the money carried into the latest period that has a carry-over, plus the moves from
- * that period on: a carry-over already holds every older move. A spend takes money out. A leg of
- * a move between accounts counts in no saving, as in the sums of the records.
+ * that period on: a carry-over already holds every older move. A spend takes money out of its own
+ * list and out of the saving that paid it. A leg of a move between accounts counts in no saving, as
+ * in the sums of the records.
  */
 export async function listSavings(
   pool: pg.Pool,
@@ -55,10 +56,10 @@ export async function listSavings(
         WHERE user_id = $1 AND kind IN ('savings', 'pot')
      ),
      moved AS (
-       SELECT r.category_id, r.currency, r.period_start, r.direction = 'carry_over' AS carried,
+       SELECT k.id AS category_id, r.currency, r.period_start, r.direction = 'carry_over' AS carried,
               CASE WHEN r.direction = 'spend' THEN -r.amount_minor ELSE r.amount_minor END AS minor
          FROM records AS r
-         JOIN kept AS k ON k.id = r.category_id
+         JOIN kept AS k ON k.id IN (r.category_id, r.saving_id)
         WHERE r.user_id = $1 AND r.direction <> 'planned' AND r.move_id IS NULL
           AND r.period_start <= $2::date
      ),

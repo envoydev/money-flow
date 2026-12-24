@@ -201,6 +201,25 @@ describe('fingerprint', () => {
     ]);
   });
 
+  it('names the records parts when a saving is set, and 0 differences across migration 0021', async () => {
+    await migrate(pool, { upTo: 20 });
+    const before = await fingerprint(pool);
+    await migrate(pool, { upTo: 21 });
+    expect(differingParts(before, await fingerprint(pool))).toEqual([]);
+
+    await pool.query(`INSERT INTO categories (user_id, name) VALUES (1, 'savings:ZZ')`);
+    await pool.query('UPDATE records SET storage_id = NULL WHERE id = 1');
+    const unpaid = await fingerprint(pool);
+    await pool.query(
+      `UPDATE records SET saving_id = (SELECT id FROM categories WHERE name = 'savings:ZZ') WHERE id = 1`,
+    );
+
+    expect(differingParts(unpaid, await fingerprint(pool))).toEqual([
+      'records',
+      'records by sheet cell',
+    ]);
+  });
+
   it('counts a part that is missing on either side as a difference', () => {
     expect(differingParts({ a: '1', b: '2' }, { a: '1' })).toEqual(['b']);
     expect(differingParts({ a: '1' }, { a: '1', c: '3' })).toEqual(['c']);

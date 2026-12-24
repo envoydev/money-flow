@@ -34,6 +34,9 @@ const FROM_CELLS = 'records AS r LEFT JOIN source_cells AS sc ON sc.id = r.sourc
 // NULL for a record with no mark, as before migration 0018.
 const CAME_BACK = `nullif(to_jsonb(r) ->> 'came_back', 'false')`;
 
+// The saving by its name, as the category is; NULL before migration 0021.
+const SAVING = `(SELECT s.name FROM categories AS s WHERE s.id::TEXT = to_jsonb(r) ->> 'saving_id')`;
+
 // A column added after migration 0011 is read through to_jsonb, which gives NULL where it does not
 // exist yet, so the same command runs before and after an update.
 const PARTS: Readonly<Record<string, string>> = {
@@ -42,7 +45,7 @@ const PARTS: Readonly<Record<string, string>> = {
            r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
            r.source_cell_id, extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
            to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref,
-           ${CAME_BACK} AS came_back
+           ${CAME_BACK} AS came_back, ${SAVING} AS saving
       FROM records AS r LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY r.id`,
   'record labels': `
@@ -54,7 +57,7 @@ const PARTS: Readonly<Record<string, string>> = {
            r.currency, r.direction, c.name AS category, r.storage_id, r.move_id, r.label, r.counted,
            extract(EPOCH FROM r.user_classified_at)::TEXT AS classified_at,
            to_jsonb(r) ->> 'paid_on' AS paid_on, to_jsonb(r) ->> 'bank_ref' AS bank_ref,
-           ${CAME_BACK} AS came_back
+           ${CAME_BACK} AS came_back, ${SAVING} AS saving
       FROM ${FROM_CELLS} LEFT JOIN categories AS c ON c.id = r.category_id
      ORDER BY cell`,
   'labels by sheet cell': `
