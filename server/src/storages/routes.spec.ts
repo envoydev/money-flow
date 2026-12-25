@@ -13,7 +13,7 @@ interface StorageBody {
   name: string;
   kind: string;
   archived: boolean;
-  balances: { currency: string; amountMinor: number }[];
+  balances: { currency: string; amountMinor: number; asOf: string | null; fromBank: boolean }[];
 }
 
 const pool = createTestPool();
@@ -58,8 +58,9 @@ function create(payload: object, as: SignedIn = asAlice) {
   });
 }
 
-async function list(as: SignedIn = asAlice): Promise<StorageBody[]> {
-  const res = await app.inject({ method: 'GET', url: '/api/storages', cookies: as.cookies });
+async function list(as: SignedIn = asAlice, today?: string): Promise<StorageBody[]> {
+  const url = today === undefined ? '/api/storages' : `/api/storages?today=${today}`;
+  const res = await app.inject({ method: 'GET', url, cookies: as.cookies });
   expect(res.statusCode).toBe(200);
   return res.json<{ items: StorageBody[] }>().items;
 }
@@ -93,6 +94,11 @@ async function addMoveLeg(
   await addRecord(userId, storageId, 'transfer', amountMinor, currency, false, rows[0]!.id);
 }
 
+/** A balance whose start amount has no day. */
+function undated(currency: string, amountMinor: number) {
+  return { currency, amountMinor, asOf: null, fromBank: false };
+}
+
 describe('POST /api/storages', () => {
   it('creates a storage with its opening balances', async () => {
     const res = await create({
@@ -109,10 +115,7 @@ describe('POST /api/storages', () => {
       name: 'Home vault',
       kind: 'vault',
       archived: false,
-      balances: [
-        { currency: 'UAH', amountMinor: 120000 },
-        { currency: 'USD', amountMinor: 50000 },
-      ],
+      balances: [undated('UAH', 120000), undated('USD', 50000)],
     });
   });
 
@@ -254,10 +257,7 @@ describe('GET /api/storages', () => {
         name: 'Bank',
         kind: 'bank_account',
         archived: false,
-        balances: [
-          { currency: 'UAH', amountMinor: 101000 },
-          { currency: 'USD', amountMinor: 2400 },
-        ],
+        balances: [undated('UAH', 101000), undated('USD', 2400)],
       },
     ]);
   });
@@ -271,7 +271,7 @@ describe('GET /api/storages', () => {
     await addRecord(alice.id, id, 'spend', 20000);
     await addRecord(alice.id, id, 'spend', 5000, 'UAH', false);
 
-    expect((await list())[0]!.balances).toEqual([{ currency: 'UAH', amountMinor: 75000 }]);
+    expect((await list())[0]!.balances).toEqual([undated('UAH', 75000)]);
   });
 
   it('leaves an account that was filled in later out of the balance', async () => {
@@ -289,7 +289,7 @@ describe('GET /api/storages', () => {
     }
     await addRecord(alice.id, id, 'spend', 1000);
 
-    expect((await list())[0]!.balances).toEqual([{ currency: 'UAH', amountMinor: 9000 }]);
+    expect((await list())[0]!.balances).toEqual([undated('UAH', 9000)]);
   });
 
   it('takes money put into savings out of the account, and gives money taken out back to it', async () => {
@@ -299,11 +299,11 @@ describe('GET /api/storages', () => {
       openings: [{ currency: 'UAH', amountMinor: 10000 }],
     });
     await addRecord(alice.id, bank, 'transfer', 3000);
-    expect((await list())[0]?.balances).toEqual([{ currency: 'UAH', amountMinor: 7000 }]);
+    expect((await list())[0]?.balances).toEqual([undated('UAH', 7000)]);
 
     await addRecord(alice.id, bank, 'transfer', -500);
 
-    expect((await list())[0]?.balances).toEqual([{ currency: 'UAH', amountMinor: 7500 }]);
+    expect((await list())[0]?.balances).toEqual([undated('UAH', 7500)]);
   });
 
   it('orders storages by name', async () => {
@@ -319,6 +319,239 @@ describe('GET /api/storages', () => {
 
   it('answers 401 without a session', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/storages' })).statusCode).toBe(401);
+  });
+});
+
+/** A record of 2026 that the user typed, on a UAH account. */
+async function addOn(
+  storageId: number,
+  occurredOn: string,
+  amountMinor: number,
+  { paidOn = null, basis = null }: { paidOn?: string | null; basis?: string | null } = {},
+): Promise<number> {
+  const { rows } = await pool.query<{ id: number }>(
+    `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency,
+                          direction, storage_id, paid_on, storage_basis)
+     VALUES ($1, $2, '2026-01-01', '2026-12-31', $3, 'UAH', 'spend', $4, $5, $6)
+     RETURNING id`,
+    [alice.id, occurredOn, amountMinor, storageId, paidOn, basis],
+  );
+  return rows[0]!.id;
+}
+
+function setBalance(id: number, body: object, as: SignedIn = asAlice) {
+  return app.inject({
+    method: 'PUT',
+    url: `/api/storages/${id}/balance`,
+    payload: { currency: 'UAH', amountMinor: 5000, today: '2026-03-10', ...body },
+    cookies: as.cookies,
+    headers: as.headers,
+  });
+}
+
+async function amountOf(id: number, today?: string): Promise<number | undefined> {
+  const storage = (await list(asAlice, today)).find((one) => one.id === id);
+  return storage?.balances[0]?.amountMinor;
+}
+
+describe('GET /api/storages with a start amount that has a day', () => {
+  let card: number;
+
+  beforeEach(async () => {
+    card = await createdId({ name: 'ZZ-card', kind: 'bank_account' });
+  });
+
+  function open(amountMinor: number, asOf: string | null, fromBank: boolean, currency = 'UAH') {
+    return pool.query(
+      `INSERT INTO storage_openings (user_id, storage_id, currency, amount_minor, as_of, from_bank)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [alice.id, card, currency, amountMinor, asOf, fromBank],
+    );
+  }
+
+  async function spendOnThreeDays() {
+    await addOn(card, '2026-03-09', 1000);
+    await addOn(card, '2026-03-10', 500);
+    await addOn(card, '2026-03-11', 200);
+  }
+
+  it('takes only the records after the day off an amount of the bank', async () => {
+    await open(10000, '2026-03-09', true);
+    await spendOnThreeDays();
+
+    expect((await list())[0]!.balances).toEqual([
+      { currency: 'UAH', amountMinor: 9300, asOf: '2026-03-09', fromBank: true },
+    ]);
+  });
+
+  it('takes the records of the day itself off an amount of the user', async () => {
+    await open(10000, '2026-03-10', false);
+    await spendOnThreeDays();
+
+    expect(await amountOf(card)).toBe(9300);
+  });
+
+  it('takes all records off an amount with no day', async () => {
+    await open(10000, null, false);
+    await spendOnThreeDays();
+
+    expect(await amountOf(card, '2026-03-09')).toBe(8300);
+  });
+
+  it('counts a bill on the day it was paid', async () => {
+    await open(10000, '2026-03-09', true);
+    await addOn(card, '2026-03-09', 700, { paidOn: '2026-03-11' });
+
+    expect(await amountOf(card, '2026-03-10')).toBe(10000);
+    expect(await amountOf(card, '2026-03-11')).toBe(9300);
+  });
+
+  it('lets a record of a later day wait for its day', async () => {
+    await open(10000, '2026-03-09', true);
+    await spendOnThreeDays();
+
+    expect(await amountOf(card, '2026-03-10')).toBe(9500);
+  });
+
+  it('lists a balance of 0, and keeps the day of each currency', async () => {
+    await open(0, '2026-03-09', true);
+    await open(300, '2026-03-05', false, 'USD');
+
+    expect((await list())[0]!.balances).toEqual([
+      { currency: 'UAH', amountMinor: 0, asOf: '2026-03-09', fromBank: true },
+      { currency: 'USD', amountMinor: 300, asOf: '2026-03-05', fromBank: false },
+    ]);
+  });
+
+  it.each(['bank', 'guess', 'chosen'])('moves nothing by an account named by %s', async (basis) => {
+    await open(10000, '2026-03-09', true);
+    await addOn(card, '2026-03-11', 700, { basis });
+
+    expect(await amountOf(card)).toBe(10000);
+  });
+
+  it('refuses a day that is not in the calendar', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/storages?today=2026-02-30',
+      cookies: asAlice.cookies,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.reason).toBe('not_a_day');
+  });
+});
+
+describe('PUT /api/storages/:id/balance', () => {
+  const today = '2026-03-10';
+  let wallet: number;
+
+  beforeEach(async () => {
+    wallet = await createdId({ name: 'ZZ-wallet', kind: 'wallet' });
+  });
+
+  it('shows the counted sum, and takes a later spend of the day off it', async () => {
+    await addOn(wallet, today, 1000);
+
+    expect((await setBalance(wallet, {})).statusCode).toBe(204);
+    expect((await list(asAlice, today))[0]!.balances).toEqual([
+      { currency: 'UAH', amountMinor: 5000, asOf: today, fromBank: false },
+    ]);
+
+    await addOn(wallet, today, 500);
+    expect(await amountOf(wallet, today)).toBe(4500);
+  });
+
+  it('shows the same after the same count again', async () => {
+    await addOn(wallet, today, 1000);
+    await setBalance(wallet, {});
+    await setBalance(wallet, {});
+
+    expect(await amountOf(wallet, today)).toBe(5000);
+  });
+
+  it('does not change by a spend of an earlier day that is typed later', async () => {
+    await setBalance(wallet, {});
+    await addOn(wallet, '2026-03-09', 700);
+
+    expect(await amountOf(wallet, today)).toBe(5000);
+  });
+
+  it('leaves a spend that waits for tomorrow out of the count of today', async () => {
+    await addOn(wallet, '2026-03-11', 700);
+    await setBalance(wallet, {});
+
+    expect(await amountOf(wallet, today)).toBe(5000);
+    expect(await amountOf(wallet, '2026-03-11')).toBe(4300);
+  });
+
+  it('goes up when a spend of today is deleted, and a new count sets it right', async () => {
+    const spend = await addOn(wallet, today, 1000);
+    await setBalance(wallet, {});
+    await pool.query('DELETE FROM records WHERE id = $1', [spend]);
+    expect(await amountOf(wallet, today)).toBe(6000);
+
+    await setBalance(wallet, {});
+    expect(await amountOf(wallet, today)).toBe(5000);
+  });
+
+  it('takes the place of an amount of the bank', async () => {
+    await pool.query(
+      `INSERT INTO storage_openings (user_id, storage_id, currency, amount_minor, as_of, from_bank)
+       VALUES ($1, $2, 'UAH', 900, '2026-03-09', TRUE)`,
+      [alice.id, wallet],
+    );
+
+    await setBalance(wallet, {});
+
+    expect((await list(asAlice, today))[0]!.balances).toEqual([
+      { currency: 'UAH', amountMinor: 5000, asOf: today, fromBank: false },
+    ]);
+  });
+
+  it.each([0, -2500])('keeps a count of %i', async (amountMinor) => {
+    expect((await setBalance(wallet, { amountMinor })).statusCode).toBe(204);
+
+    expect(await amountOf(wallet, today)).toBe(amountMinor);
+  });
+
+  it("answers 404 for another user's storage and keeps its balance", async () => {
+    await setBalance(wallet, {});
+
+    const res = await setBalance(wallet, { amountMinor: 1 }, asBob);
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.reason).toBe('storage_missing');
+    expect(await amountOf(wallet, today)).toBe(5000);
+    expect((await setBalance(999999, {})).statusCode).toBe(404);
+  });
+
+  it.each([
+    ['an unknown currency', { currency: 'ZZZ' }, 'currency_unknown'],
+    ['a day that is not in the calendar', { today: '2026-02-30' }, 'not_a_day'],
+  ])('refuses %s and saves nothing', async (_what, body, reason) => {
+    const res = await setBalance(wallet, body);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.reason).toBe(reason);
+    expect((await list())[0]!.balances).toEqual([]);
+  });
+
+  it.each([[{ amountMinor: 1.5 }], [{ amountMinor: 1e15 }], [{ amountMinor: '5' }]])(
+    'refuses the amount in %j',
+    async (body) => {
+      expect((await setBalance(wallet, body)).statusCode).toBe(400);
+    },
+  );
+
+  it('answers 401 without a session', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/storages/${wallet}/balance`,
+      payload: { currency: 'UAH', amountMinor: 1, today },
+    });
+
+    expect(res.statusCode).toBe(401);
   });
 });
 
@@ -362,7 +595,7 @@ describe('PATCH /api/storages/:id', () => {
         name: 'Vault',
         kind: 'vault',
         archived: false,
-        balances: [{ currency: 'UAH', amountMinor: 5000 }],
+        balances: [undated('UAH', 5000)],
       },
     ]);
   });
@@ -416,7 +649,7 @@ describe('PATCH /api/storages/:id', () => {
         name: 'Old bank',
         kind: 'bank_account',
         archived: true,
-        balances: [{ currency: 'UAH', amountMinor: 700 }],
+        balances: [undated('UAH', 700)],
       },
     ]);
   });
@@ -488,7 +721,7 @@ describe('DELETE /api/storages/:id', () => {
         name: 'Bank',
         kind: 'bank_account',
         archived: false,
-        balances: [{ currency: 'UAH', amountMinor: -300 }],
+        balances: [undated('UAH', -300)],
       },
     ]);
   });

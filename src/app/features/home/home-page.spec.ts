@@ -12,6 +12,7 @@ import {
   aPeriodCategory,
   aPeriod,
   aRecord,
+  aBalance,
   aStorage,
 } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
@@ -196,14 +197,26 @@ const RECENT = {
 
 const STORAGES = {
   items: [
-    aStorage({ id: 1, name: 'ZZ-Card', balances: [{ currency: 'UAH', amountMinor: 2189550 }] }),
-    aStorage({ id: 2, name: 'ZZ-Wallet', balances: [{ currency: 'UAH', amountMinor: 412000 }] }),
-    aStorage({ id: 3, name: 'ZZ-Box', balances: [{ currency: 'USD', amountMinor: 150000 }] }),
+    aStorage({
+      id: 1,
+      name: 'ZZ-Card',
+      balances: [aBalance({ currency: 'UAH', amountMinor: 2189550 })],
+    }),
+    aStorage({
+      id: 2,
+      name: 'ZZ-Wallet',
+      balances: [aBalance({ currency: 'UAH', amountMinor: 412000 })],
+    }),
+    aStorage({
+      id: 3,
+      name: 'ZZ-Box',
+      balances: [aBalance({ currency: 'USD', amountMinor: 150000 })],
+    }),
     aStorage({
       id: 4,
       name: 'ZZ-Old',
       archived: true,
-      balances: [{ currency: 'UAH', amountMinor: 999900 }],
+      balances: [aBalance({ currency: 'UAH', amountMinor: 999900 })],
     }),
   ],
 };
@@ -769,6 +782,7 @@ describe('HomePage', () => {
     const storages = await openWaiting(filled(), '/api/storages');
 
     expect(storages).toHaveLength(1);
+    expect(storages[0]!.request.params.get('today')).toBe('2026-12-21');
     storages[0]!.flush(STORAGES);
     await harness.fixture.whenStable();
   });

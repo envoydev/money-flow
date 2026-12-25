@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from tools.bank.likely import HELD, Likely
-from tools.bank.match import SAME_DAY, SAME_DAY_ROUNDED, BankRow, Match
+from tools.bank.match import CURRENCIES, SAME_DAY, SAME_DAY_ROUNDED, BankBalance, BankRow, Match
 
 BANK, GUESS, CHOSEN = "bank", "guess", "chosen"
 CASH = "cash"
@@ -21,7 +21,7 @@ MIN_SAME_NOTES_PERCENT = 70
 CLOSED_AFTER = timedelta(days=180)
 
 JAR, STATEMENT = "jar-", "ukrsib-"
-CASH_ACCOUNT = {"key": CASH, "name": "Cash wallet", "kind": "wallet", "closed": False}
+CASH_ACCOUNT = {"key": CASH, "name": "Cash wallet", "kind": "wallet", "closed": False, "balance": None}
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,15 @@ class PaidFrom:
         )
 
 
-def build(rows: list[BankRow], records: list[dict], matches, told: dict, marked: frozenset[str], likely: Likely) -> PaidFrom:
+def build(
+    rows: list[BankRow],
+    balances: list[BankBalance],
+    records: list[dict],
+    matches,
+    told: dict,
+    marked: frozenset[str],
+    likely: Likely,
+) -> PaidFrom:
     """The accounts, one entry for each spend of the extraction, and the payments that the app holds as records."""
     spends = [record for record in records if record["direction"] == "spend"]
     found = _accounts_of_spends(rows, spends, matches, unsure_answer(told), likely)
@@ -48,7 +56,7 @@ def build(rows: list[BankRow], records: list[dict], matches, told: dict, marked:
         for raw in spends
         for account, basis, _ in [found[raw["id"]]]
     ]
-    content = {"accounts": _accounts(rows, named), "records": entries, "bankRows": bank_rows}
+    content = {"accounts": _accounts(rows, balances, named), "records": entries, "bankRows": bank_rows}
     return PaidFrom(content, Counter(way for _, _, way in found.values()))
 
 
@@ -60,22 +68,24 @@ def unsure_answer(told: dict) -> str | None:
     return answer
 
 
-def account_names(rows: list[BankRow]) -> dict[str, str]:
-    names = {row.account: _account_name(row) for row in rows}
+def account_names(rows: list[BankRow], balances: list[BankBalance]) -> dict[str, str]:
+    names = {one.account: _account_name(one.account, one.currency) for one in (*rows, *balances)}
     if len(set(names.values())) < len(names):
         raise ValueError("two accounts of the banks have one name")
     return names
 
 
-def _account_name(row: BankRow) -> str:
-    if row.account.startswith(STATEMENT):
-        return f"UKRSIBBANK {row.account.rsplit('-', 1)[-1]}"
-    name = row.account.rsplit("-", 1)[0].replace("-", " ")
-    return f"Monobank {name}" if row.currency == "UAH" else f"Monobank {name} {row.currency}"
+def _account_name(account: str, currency: str) -> str:
+    if account.startswith(STATEMENT):
+        return f"UKRSIBBANK {account.rsplit('-', 1)[-1]}"
+    name = account.rsplit("-", 1)[0].replace("-", " ")
+    return f"Monobank {name}" if currency == "UAH" else f"Monobank {name} {currency}"
 
 
-def _accounts(rows: list[BankRow], named: set[str]) -> list[dict]:
-    names = account_names(rows)
+def _accounts(rows: list[BankRow], balances: list[BankBalance], named: set[str]) -> list[dict]:
+    names = account_names(rows, balances)
+    # The app refuses an amount in a currency that it does not have.
+    balance_of = {balance.account: balance for balance in balances if balance.currency in CURRENCIES.values()}
     last_days = defaultdict(lambda: date.min)
     for row in rows:
         last_days[row.account] = max(last_days[row.account], row.day)
@@ -85,11 +95,18 @@ def _accounts(rows: list[BankRow], named: set[str]) -> list[dict]:
             "key": key,
             "name": names[key],
             "kind": "savings" if key.startswith(JAR) else "bank_account",
-            "closed": last - last_days[key] > CLOSED_AFTER,
+            "closed": last - last_days[key] > CLOSED_AFTER and (key not in balance_of or balance_of[key].amount == 0),
+            "balance": _balance(balance_of.get(key)),
         }
-        for key in sorted(named - {CASH}, key=names.__getitem__)
+        for key in sorted((named - {CASH}) | balance_of.keys(), key=names.__getitem__)
     ]
     return accounts + ([CASH_ACCOUNT] if CASH in named else [])
+
+
+def _balance(balance: BankBalance | None) -> dict | None:
+    if balance is None:
+        return None
+    return {"currency": balance.currency, "amountMinor": balance.amount, "asOf": balance.day.isoformat()}
 
 
 def _accounts_of_spends(rows, spends, matches, answer, likely) -> dict[str, tuple[str | None, str | None, str]]:

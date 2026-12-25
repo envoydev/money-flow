@@ -19,8 +19,10 @@ export class ReferenceApi {
     return sendApi(this.#http.get<CurrencyList>('/api/currencies'));
   }
 
-  storages(): Promise<StorageList> {
-    return sendApi(this.#http.get<StorageList>(STORAGES_URL));
+  /** With `today`, a record of a later day does not move a balance yet. */
+  storages(today?: string): Promise<StorageList> {
+    const params = today === undefined ? {} : { today };
+    return sendApi(this.#http.get<StorageList>(STORAGES_URL, { params }));
   }
 }
 

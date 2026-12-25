@@ -14,6 +14,7 @@ import {
   keepChosenAccounts,
   namePaidFrom,
   readChosenAccounts,
+  type AccountCounts,
   type PaidFromCounts,
 } from './paid-from.ts';
 
@@ -34,6 +35,8 @@ export interface ImportCounts {
   readonly paidFrom: PaidFromCounts;
   /** Accounts of the user that got a key of the banks because they had its name. */
   readonly accountsMatchedByName: number;
+  /** The balances of the banks that this import wrote, and those that a newer word kept out. */
+  readonly bankBalances: AccountCounts['balances'];
   /** Marked records found again at another address. */
   readonly marksMoved: number;
   /** The ids, from before the load, of the marked records that were not found again. */
@@ -567,9 +570,9 @@ export async function loadExtraction(
   await keepSavings(client, userId, atTargets(fromSaving, placed.targets), recordIdOf);
   const chosenAgain = atTargets(chosenAccounts, placed.targets);
   await keepChosenAccounts(client, userId, chosenAgain, recordIdOf);
-  const accountsMatchedByName = extraction.paidFrom
+  const accounts = extraction.paidFrom
     ? await namePaidFrom(client, userId, extraction.paidFrom, recordIdOf)
-    : 0;
+    : { matchedByName: 0, balances: { set: 0, kept: 0 } };
 
   const flags = extraction.flags;
   const flagged = await client.query(
@@ -623,7 +626,8 @@ export async function loadExtraction(
     classificationsLost: classified.length - kept.length,
     paidBillsKept,
     paidFrom: await countPaidFrom(client, userId),
-    accountsMatchedByName,
+    accountsMatchedByName: accounts.matchedByName,
+    bankBalances: accounts.balances,
     marksMoved: placed.moved,
     lostMarks: placed.lost,
     billsPaidInSheet,

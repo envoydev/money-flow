@@ -16,6 +16,14 @@ export interface BankAccount {
   readonly name: string;
   readonly kind: StorageKind;
   readonly closed: boolean;
+  readonly balance: BankBalance | null;
+}
+
+/** The user's own money on an account at the end of a day; below 0 for a debt. */
+export interface BankBalance {
+  readonly currency: string;
+  readonly amountMinor: number;
+  readonly asOf: string;
 }
 
 export interface PaidSpend {
@@ -44,6 +52,12 @@ export interface PaidFromCounts {
   readonly chosen: number;
   readonly saving: number;
   readonly none: number;
+}
+
+export interface AccountCounts {
+  /** Accounts of the user that got a key of the banks because they had its name. */
+  readonly matchedByName: number;
+  readonly balances: { readonly set: number; readonly kept: number };
 }
 
 interface NamedAccount {
@@ -142,6 +156,40 @@ async function ensureAccounts(
   return { idOf: new Map(rows.map((row) => [row.key, row.id])), matchedByName: rowCount ?? 0 };
 }
 
+/** The newest day wins; an amount that the user typed with no day always stays. */
+async function setBankBalances(
+  client: pg.PoolClient,
+  userId: number,
+  accounts: readonly BankAccount[],
+  storageIdOf: (key: string) => number,
+): Promise<AccountCounts['balances']> {
+  const found = accounts.flatMap(({ key, balance }) =>
+    balance === null ? [] : [{ ...balance, storageId: storageIdOf(key) }],
+  );
+  const { rowCount } = await client.query(
+    `INSERT INTO storage_openings AS o (user_id, storage_id, currency, amount_minor, as_of, from_bank)
+     SELECT $1, b.storage_id, b.currency, b.amount_minor, b.as_of, TRUE
+       FROM unnest($2::bigint[], $3::text[], $4::bigint[], $5::date[])
+              AS b (storage_id, currency, amount_minor, as_of)
+     ON CONFLICT (storage_id, currency) DO UPDATE
+       SET amount_minor = EXCLUDED.amount_minor,
+           as_of = EXCLUDED.as_of,
+           from_bank = TRUE,
+           updated_at = now()
+     WHERE o.as_of < EXCLUDED.as_of
+        OR (o.from_bank AND o.as_of = EXCLUDED.as_of AND o.amount_minor <> EXCLUDED.amount_minor)`,
+    [
+      userId,
+      found.map((b) => b.storageId),
+      found.map((b) => b.currency),
+      found.map((b) => b.amountMinor),
+      found.map((b) => b.asOf),
+    ],
+  );
+  const set = rowCount ?? 0;
+  return { set, kept: found.length - set };
+}
+
 /** The import may write its own earlier word again; an account or 'No account' of the user stays. */
 async function nameBankRows(
   client: pg.PoolClient,
@@ -166,13 +214,13 @@ async function nameBankRows(
   );
 }
 
-/** Names the account of each spend that has none yet, and gives how many accounts a name matched. */
+/** Names the account of each spend that has none yet, and sets the balances that the banks gave. */
 export async function namePaidFrom(
   client: pg.PoolClient,
   userId: number,
   { accounts, spends, bankRows }: PaidFrom,
   recordIdOf: (extractId: string) => number,
-): Promise<number> {
+): Promise<AccountCounts> {
   const { idOf, matchedByName } = await ensureAccounts(client, userId, accounts);
   const storageIdOf = (key: string): number => {
     const id = idOf.get(key);
@@ -186,7 +234,10 @@ export async function namePaidFrom(
   );
   await nameAccounts(client, userId, named);
   await nameBankRows(client, userId, bankRows, storageIdOf);
-  return matchedByName;
+  return {
+    matchedByName,
+    balances: await setBankBalances(client, userId, accounts, storageIdOf),
+  };
 }
 
 export async function countPaidFrom(

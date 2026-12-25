@@ -53,6 +53,7 @@
         <app-icon [icon]="moreIcon" />
       </button>
       <mat-menu #menu="matMenu">
+        <button mat-menu-item type="button" (click)="startCount()">{{ m().setBalance }}</button>
         <button mat-menu-item type="button" (click)="startRename()">{{ m().rename }}</button>
         <button mat-menu-item type="button" [disabled]="busy()" (click)="onArchive()">
           {{ row.archived ? m().restore : m().archive }}
@@ -72,11 +73,68 @@
             <span class="debt-mark">{{ m().debt }}</span>
           }
           <b>{{ balance.text }}</b>
+          @if (balance.countedOn; as text) {
+            <span class="counted-on">{{ text }}</span>
+          }
         </li>
       }
     </ul>
   }
 
+  @if (mode() === 'counting') {
+    <form class="count" novalidate (submit)="onSetBalance($event)">
+      <mat-form-field>
+        <mat-label>{{ m().currency }}</mat-label>
+        <select
+          matNativeControl
+          [id]="'balance-currency-' + row.id"
+          [formField]="form.count.currency"
+          [attr.aria-invalid]="currencyError() ? 'true' : null"
+          [attr.aria-describedby]="currencyError() ? 'balance-currency-error-' + row.id : null"
+        >
+          @for (currency of currencies(); track currency.code) {
+            <option [value]="currency.code">{{ currency.code }}</option>
+          }
+        </select>
+      </mat-form-field>
+      @if (currencyError(); as text) {
+        <p class="field-error" [id]="'balance-currency-error-' + row.id">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+      <mat-form-field>
+        <mat-label>{{ m().amount }}</mat-label>
+        <input
+          #amountInput
+          matInput
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          [id]="'balance-amount-' + row.id"
+          [formField]="form.count.amount"
+          [attr.aria-invalid]="amountError() ? 'true' : null"
+          [attr.aria-describedby]="
+            (amountError() ? 'balance-amount-error-' + row.id + ' ' : '') + 'balance-hint-' + row.id
+          "
+        />
+      </mat-form-field>
+      @if (amountError(); as text) {
+        <p class="field-error" [id]="'balance-amount-error-' + row.id">
+          <span class="error-prefix">{{ m().errorPrefix }}</span>{{ text }}
+        </p>
+      }
+      <mat-checkbox [formField]="form.count.debt">{{ m().debtOrOverdraft }}</mat-checkbox>
+      <p class="hint" [id]="'balance-hint-' + row.id">{{ m().balanceHint }}</p>
+      <div class="actions">
+        <button matButton="filled" type="submit" disabledInteractive [disabled]="busy()">
+          {{ m().save }}
+        </button>
+        <button matButton type="button" disabledInteractive [disabled]="busy()" (click)="cancel()">
+          {{ m().cancel }}
+        </button>
+      </div>
+    </form>
+  }
   @if (mode() === 'confirming') {
     <div class="actions confirm">
       <span>{{ m().deleteQuestion(row.name) }}</span>

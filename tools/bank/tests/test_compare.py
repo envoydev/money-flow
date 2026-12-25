@@ -69,13 +69,12 @@ class Folder:
             | fields
         )
 
-    def save(self, broken_balances=0, broken_by=100, skip_month=None):
+    def save(self, broken_balances=0, broken_by=100, skip_month=None, balance_off=0):
         accounts = [{"id": name, "type": name.split("-")[0], "currencyCode": code} for name, code in self.accounts.items()]
-        info = {"name": "ZZ-Me ZZ-Owner", "accounts": accounts, "jars": []}
         folder = self.bank / "monobank"
-        (folder / "client-info.json").write_text(json.dumps(info), encoding="utf-8")
         done = [line for name in self.accounts for line in (f"{name} 2017-12 refused 400", f"{name} done")]
         (folder / "fetch.log").write_text(self.log or "\n".join([*done, "ALL DONE"]), encoding="utf-8")
+        balances = {}
         for name, rows in self.payments.items():
             balance, months = 1_000_000, {}
             for index, row in enumerate(sorted(rows, key=lambda row: row["time"])):
@@ -86,6 +85,11 @@ class Folder:
                 if month != skip_month:
                     newest_first = sorted(reversed(month_rows), key=lambda row: row["time"])
                     (folder / f"{name}_{month}.json").write_text(json.dumps(newest_first), encoding="utf-8")
+            balances[name] = balance + balance_off
+        for account in accounts:
+            account |= {"balance": balances[account["id"]], "creditLimit": 0}
+        info = {"name": "ZZ-Me ZZ-Owner", "accounts": accounts, "jars": []}
+        (folder / "client-info.json").write_text(json.dumps(info), encoding="utf-8")
         lines = [json.dumps(record) for record in self.records]
         (self.analysis / "records.jsonl").write_text("\n".join(lines), encoding="utf-8")
 
@@ -301,6 +305,7 @@ class OutputTests(unittest.TestCase):
         self.assertEqual((paid["rf0"], paid["cash"]), (("zz-980", "bank"), ("cash", "guess")))
         self.assertEqual(len(paid), FILLERS + 1)
         self.assertIn(f"paid from: {FILLERS} proven, 0 probably a card, 1 probably cash", out)
+        self.assertIn("balances: 1 accounts", out)
 
     def test_a_large_spend_written_the_day_before_its_payment_was_probably_paid_by_card(self):
         self.folder.write_down("lamp", "2025-03-09", "1500.00")
@@ -487,6 +492,9 @@ class DownloadTests(unittest.TestCase):
         again = Folder(self)
         self.folder = again
         self.assert_partial(broken_balances=6)
+
+    def test_a_last_payment_that_does_not_fit_the_balance_writes_nothing(self):
+        self.assert_partial(balance_off=100)
 
     def test_matches_that_are_as_many_by_chance_stop_the_run(self):
         self.folder.records, self.folder.payments["zz-980"] = [], []

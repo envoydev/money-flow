@@ -7,6 +7,7 @@ import {
   MoneyRecord,
   PeriodSummary,
   Storage,
+  StorageBalance,
   Total,
   UnsettledCell,
   User,
@@ -54,6 +55,10 @@ export function aCategory(
 
 export function aLabel(name: string, nameUk: string | null = null): Label {
   return { name, nameUk };
+}
+
+export function aBalance(overrides: Partial<StorageBalance> = {}): StorageBalance {
+  return { currency: 'UAH', amountMinor: 0, asOf: null, fromBank: false, ...overrides };
 }
 
 export function aStorage(overrides: Partial<Storage> = {}): Storage {

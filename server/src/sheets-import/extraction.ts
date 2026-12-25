@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isRealDay, MAX_AMOUNT } from '../http/validation.ts';
 import { type Direction, DIRECTIONS } from '../records/repository.ts';
 import { STORAGE_KINDS } from '../storages/repository.ts';
-import type { PaidFrom, PaidSpend } from './paid-from.ts';
+import type { BankBalance, PaidFrom, PaidSpend } from './paid-from.ts';
 
 // Errors name a file, an extract id (a hash) and a field - never a cell value or label, which are private.
 export class ExtractionError extends Error {
@@ -182,6 +182,10 @@ class Reader {
     return this.#fields[field] !== undefined;
   }
 
+  isNull(field: string): boolean {
+    return this.#fields[field] === null;
+  }
+
   list(field: string): readonly unknown[] {
     const value = this.#fields[field];
     return Array.isArray(value) ? value : this.#fail(field);
@@ -191,6 +195,13 @@ class Reader {
     const value = this.#fields[field];
     if (value === undefined) return 0;
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : this.#fail(field);
+  }
+
+  amountMinor(field: string): number {
+    const value = this.#fields[field];
+    return typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= MAX_AMOUNT
       ? value
       : this.#fail(field);
   }
@@ -323,6 +334,19 @@ function toPaidSpends(
   return spends;
 }
 
+function toBankBalance(account: Reader, where: string): BankBalance | null {
+  if (!account.has('balance')) {
+    throw new ExtractionError(`${where}: no balance - ${COMPARE_AGAIN}`);
+  }
+  if (account.isNull('balance')) return null;
+  const balance = account.child('balance');
+  return {
+    currency: balance.matching('currency', CURRENCY),
+    amountMinor: balance.amountMinor('amountMinor'),
+    asOf: balance.day('asOf'),
+  };
+}
+
 async function readPaidFrom(
   dir: string,
   records: readonly ExtractedRecord[],
@@ -331,12 +355,14 @@ async function readPaidFrom(
   if (text === null) return null;
   const file = new Reader(PAID_FROM, parseJson(PAID_FROM, text));
   const accounts = file.list('accounts').map((item, index) => {
-    const account = new Reader(`${PAID_FROM} account ${index + 1}`, item);
+    const where = `${PAID_FROM} account ${index + 1}`;
+    const account = new Reader(where, item);
     return {
       key: account.text('key'),
       name: account.text('name'),
       kind: account.oneOf('kind', STORAGE_KINDS),
       closed: account.flag('closed'),
+      balance: toBankBalance(account, where),
     };
   });
   const keys = accounts.map((account) => account.key);

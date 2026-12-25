@@ -2,7 +2,7 @@ import { access, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestPool, resetDatabase, truncateUsers } from '../../test/db.ts';
-import { aPaidFrom, aRecord, anExtraction, writeExtraction } from '../../test/extraction.ts';
+import { aPaidFrom, aRecord, anExtraction, CARD, writeExtraction } from '../../test/extraction.ts';
 import { createTestUser } from '../../test/users.ts';
 import { migrate } from '../db/migrate.ts';
 import { runSheetsImport } from './sheets-import.ts';
@@ -129,6 +129,10 @@ describe('sheets:import', () => {
     const run = io();
     const fixture = anExtraction();
     fixture.paidFrom = aPaidFrom(fixture.records, { aaaaaaaaaaaaaaa1: ['zz-card-980', 'bank'] });
+    fixture.paidFrom.accounts[0] = {
+      ...CARD,
+      balance: { currency: 'UAH', amountMinor: 77700, asOf: '2026-03-20' },
+    };
     await pool.query(
       `INSERT INTO storages (user_id, name, kind) SELECT id, 'zz-card', 'bank_account' FROM users`,
     );
@@ -139,6 +143,8 @@ describe('sheets:import', () => {
       'paid from: bank 1, probably 1, chosen by you 0, saving 0, no account 0',
     );
     expect(run.out).toContain('accounts matched by name: 1');
+    expect(run.out).toContain('balances from the banks: 1 set, 0 kept');
+    expect(run.out.join()).not.toContain('777');
     expect(run.out).not.toContain(NO_ACCOUNTS);
   });
 

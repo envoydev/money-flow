@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { CURRENCIES, aCategory, aRecord, aStorage } from '../../../testing/api-fixtures';
+import { CURRENCIES, aCategory, aRecord, aBalance, aStorage } from '../../../testing/api-fixtures';
 import { knowNames } from '../../../testing/known-names';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddRequest } from '../../core/add-opener';
@@ -15,16 +15,16 @@ const BANK = aStorage({
   id: 1,
   name: 'ZZ-bank',
   balances: [
-    { currency: 'USD', amountMinor: 50000 },
-    { currency: 'UAH', amountMinor: 900000 },
+    aBalance({ currency: 'USD', amountMinor: 50000 }),
+    aBalance({ currency: 'UAH', amountMinor: 900000 }),
   ],
 });
 const VAULT = aStorage({
   id: 2,
   name: 'ZZ-vault',
-  balances: [{ currency: 'UAH', amountMinor: 10000 }],
+  balances: [aBalance({ currency: 'UAH', amountMinor: 10000 })],
 });
-const balance = (currency: string) => ({ currency, amountMinor: 100_000 });
+const balance = (currency: string) => aBalance({ currency, amountMinor: 100_000 });
 const CATEGORIES = [
   aCategory('daily', 'sheet'),
   aCategory('savings:Bank savings', 'savings'),

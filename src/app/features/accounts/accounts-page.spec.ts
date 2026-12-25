@@ -1,15 +1,20 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { MatMenuHarness } from '@angular/material/menu/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { CURRENCIES, aStorage } from '../../../testing/api-fixtures';
+import { CURRENCIES, aBalance, aStorage } from '../../../testing/api-fixtures';
 import { expectNoEnglish } from '../../../testing/no-english';
 import { AddOpener } from '../../core/add-opener';
 import { problemText } from '../../core/api/api-error';
 import type { Storage } from '../../core/api/api-types';
+import { localToday } from '../../core/dates';
 import { I18n } from '../../core/i18n/i18n';
 import { RecordsChanged } from '../../core/records-changed';
 import { AccountsPage } from './accounts-page';
@@ -18,15 +23,15 @@ const BANK = aStorage({
   id: 1,
   name: 'ZZ-Bank',
   balances: [
-    { currency: 'UAH', amountMinor: 125000 },
-    { currency: 'USD', amountMinor: -4000 },
+    aBalance({ currency: 'UAH', amountMinor: 125000 }),
+    aBalance({ currency: 'USD', amountMinor: -4000 }),
   ],
 });
 const CASH = aStorage({
   id: 2,
   name: 'ZZ-Cash',
   kind: 'wallet',
-  balances: [{ currency: 'UAH', amountMinor: 5000 }],
+  balances: [aBalance({ currency: 'UAH', amountMinor: 5000 })],
 });
 const OLD = aStorage({ id: 3, name: 'ZZ-Old', archived: true, balances: [] });
 const NBSP = '\u00a0';
@@ -67,6 +72,9 @@ describe('AccountsPage', () => {
     });
     for (const request of found) request.flush(body as object);
   }
+
+  const listRead = (): TestRequest =>
+    http.expectOne((req) => req.method === 'GET' && req.url === '/api/storages');
 
   async function open(storages: readonly Storage[] = [BANK, CASH, OLD]): Promise<void> {
     harness = await RouterTestingHarness.create();
@@ -174,6 +182,168 @@ describe('AccountsPage', () => {
     await settle();
     expect(text()).toContain('Enter a name.');
     await until(() => expect(document.activeElement).toBe(input));
+  });
+
+  describe('the day of a balance', () => {
+    const DATED = aStorage({
+      id: 1,
+      name: 'ZZ-Bank',
+      balances: [
+        aBalance({ amountMinor: 125000, asOf: '2026-03-10', fromBank: true }),
+        aBalance({ currency: 'USD', amountMinor: 4000, asOf: '2026-04-02' }),
+      ],
+    });
+    const lines = (name: string): string[] =>
+      [...card(name).querySelectorAll('.balance')].map((li) =>
+        [...li.children].map((part) => part.textContent.replace(/\s+/g, ' ').trim()).join(' '),
+      );
+
+    it('says whether the bank or you counted it, and is silent with no day', async () => {
+      await open([DATED, CASH]);
+
+      expect(lines('ZZ-Bank')).toEqual([
+        '1 250.00 UAH Bank balance of 10 Mar 2026',
+        '40.00 USD Your count of 2 Apr 2026',
+      ]);
+      expect(lines('ZZ-Cash')).toEqual(['50.00 UAH']);
+    });
+
+    it('is asked for with the day of today', async () => {
+      harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl('/accounts', AccountsPage);
+      await answer('/api/currencies', { items: CURRENCIES });
+      const read = await vi.waitFor(() => {
+        TestBed.tick();
+        return listRead();
+      });
+      expect(read.request.params.get('today')).toBe(localToday());
+      read.flush({ items: [DATED] });
+      await settle();
+    });
+
+    it('speaks only Ukrainian, the open form too', async () => {
+      TestBed.inject(I18n).setLang('uk');
+      await open([DATED]);
+      expect(lines('ZZ-Bank')).toEqual([
+        '1 250.00 UAH Залишок банку на 10 бер. 2026',
+        '40.00 USD Ваш підрахунок від 2 квіт. 2026',
+      ]);
+      await choose('ZZ-Bank', /Вказати залишок/);
+      expectNoEnglish(root(), [...CURRENCIES.map((c) => c.code), 'ZZ-Bank']);
+    });
+  });
+
+  describe('Set the balance', () => {
+    const SET = '/api/storages/2/balance';
+
+    function fill(scope: ParentNode, selector: string, value: string): void {
+      const field = scope.querySelector<HTMLInputElement>(selector)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    }
+
+    async function save(amount: string): Promise<void> {
+      fill(card('ZZ-Cash'), '#balance-amount-2', amount);
+      await settle();
+      button(card('ZZ-Cash'), 'Save').click();
+      await settle();
+    }
+
+    it('sends the amount of today, says so, reads the list again and returns the focus', async () => {
+      await open();
+      await choose('ZZ-Cash', /Set the balance/);
+      const amount = card('ZZ-Cash').querySelector<HTMLInputElement>('#balance-amount-2')!;
+      expect(document.activeElement).toBe(amount);
+      const hint = root().querySelector(`#${amount.getAttribute('aria-describedby')}`);
+      expect(hint?.textContent).toContain('First add the payments that you already made today.');
+      await save('1234,5');
+
+      const req = http.expectOne(SET);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({
+        currency: 'UAH',
+        amountMinor: 123450,
+        today: localToday(),
+      });
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      await until(() => expect(text()).toContain('Balance saved.'));
+      const counted = aBalance({ amountMinor: 123450, asOf: localToday() });
+      await reloaded([BANK, { ...CASH, balances: [counted] }, OLD]);
+      expect(card('ZZ-Cash').textContent).toContain('Your count of');
+      expect(card('ZZ-Cash').querySelector('form')).toBeNull();
+      expect(document.activeElement?.getAttribute('aria-label')).toContain('ZZ-Cash');
+    });
+
+    it('takes 0 for an empty account', async () => {
+      await open();
+      await choose('ZZ-Cash', /Set the balance/);
+      await save('0');
+
+      const req = http.expectOne(SET);
+      expect(req.request.body).toMatchObject({ amountMinor: 0 });
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      await reloaded();
+    });
+
+    it('sends a debt with a minus, in the currency that you choose', async () => {
+      await open();
+      await choose('ZZ-Cash', /Set the balance/);
+      fill(card('ZZ-Cash'), 'select', 'JPY');
+      card('ZZ-Cash').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+      await save('300');
+
+      const req = http.expectOne(SET);
+      expect(req.request.body).toMatchObject({ currency: 'JPY', amountMinor: -300 });
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      await reloaded();
+    });
+
+    it('sends nothing for an empty amount and puts the focus on it', async () => {
+      await open();
+      await choose('ZZ-Cash', /Set the balance/);
+      button(card('ZZ-Cash'), 'Save').click();
+      await settle();
+
+      expect(card('ZZ-Cash').querySelector('.field-error')).not.toBeNull();
+      await until(() => expect(document.activeElement?.id).toBe('balance-amount-2'));
+    });
+
+    it('sends nothing while the digits of the currency are not known', async () => {
+      harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl('/accounts', AccountsPage);
+      await answer('/api/currencies', { items: [] });
+      await answer('/api/storages', { items: [CASH] });
+      await settle();
+      await choose('ZZ-Cash', /Set the balance/);
+      await save('100');
+
+      expect(card('ZZ-Cash').querySelector('.field-error')?.textContent).toContain(
+        'Choose a currency.',
+      );
+    });
+
+    it('closes with Cancel, sends nothing and returns the focus', async () => {
+      await open();
+      await choose('ZZ-Cash', /Set the balance/);
+      button(card('ZZ-Cash'), 'Cancel').click();
+      await settle();
+
+      expect(card('ZZ-Cash').querySelector('form')).toBeNull();
+      expect(document.activeElement?.getAttribute('aria-label')).toContain('ZZ-Cash');
+    });
+
+    it('keeps the form and reads the list again when the answer is lost', async () => {
+      await open();
+      await choose('ZZ-Cash', /Set the balance/);
+      await save('100');
+      http.expectOne(SET).error(new ProgressEvent('error'));
+      await reloaded();
+
+      expect(card('ZZ-Cash').querySelector('[role="alert"]')?.textContent).toContain(
+        'Connection lost',
+      );
+      expect(card('ZZ-Cash').querySelector('form')).not.toBeNull();
+    });
   });
 
   it('archives through the menu, says so and moves focus to the list heading', async () => {
@@ -381,7 +551,7 @@ describe('AccountsPage', () => {
     await addFirstAccount();
     const failing = await vi.waitFor(() => {
       TestBed.tick();
-      return http.expectOne('/api/storages');
+      return listRead();
     });
     failing.flush('', { status: 500, statusText: 'Server Error' });
     await settle();
@@ -403,7 +573,11 @@ describe('AccountsPage', () => {
   it('loads the numbers again after a record is saved elsewhere', async () => {
     await open();
     TestBed.inject(RecordsChanged).notify();
-    await reloaded([BANK, { ...CASH, balances: [{ currency: 'UAH', amountMinor: 9900 }] }, OLD]);
+    await reloaded([
+      BANK,
+      { ...CASH, balances: [aBalance({ currency: 'UAH', amountMinor: 9900 })] },
+      OLD,
+    ]);
     expect(text()).toContain('99.00 UAH');
   });
 
@@ -453,7 +627,7 @@ describe('AccountsPage', () => {
     TestBed.inject(RecordsChanged).notify();
     const failing = await vi.waitFor(() => {
       TestBed.tick();
-      return http.expectOne('/api/storages');
+      return listRead();
     });
     failing.flush('', { status: 500, statusText: 'Server Error' });
     await settle();
@@ -485,7 +659,7 @@ describe('AccountsPage', () => {
       await pump();
     };
     await rename('ZZ-Cash', 2);
-    const first = http.expectOne('/api/storages');
+    const first = listRead();
 
     await rename('ZZ-Bank', 1);
     first.flush({ items: [BANK, CASH] });
@@ -499,7 +673,7 @@ describe('AccountsPage', () => {
     await answer('/api/currencies', { items: CURRENCIES });
     const failing = await vi.waitFor(() => {
       TestBed.tick();
-      return http.expectOne('/api/storages');
+      return listRead();
     });
     failing.error(new ProgressEvent('error'));
     await settle();

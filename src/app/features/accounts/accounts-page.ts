@@ -15,14 +15,16 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { AddOpener } from '../../core/add-opener';
 import { asApiProblem, problemMessage } from '../../core/api/api-error';
-import type { Storage, StorageList } from '../../core/api/api-types';
+import type { Storage, StorageBalance, StorageList } from '../../core/api/api-types';
 import { ReferenceApi, exponentsOf } from '../../core/api/reference-api';
 import { CORE_MESSAGES } from '../../core/core.messages';
+import { formatDay } from '../../core/dates';
 import { EmptyState } from '../../core/empty-state/empty-state';
 import { focusAfterRenderIfLost } from '../../core/focus';
 import { I18n } from '../../core/i18n/i18n';
 import { reloadFailed } from '../../core/load-failed/failed-reads';
 import { RefocusHeading } from '../../core/load-failed/refocus-heading';
+import { LocalDay } from '../../core/local-day';
 import { formatMoney } from '../../core/money';
 import { PageHeader } from '../../core/page-header/page-header';
 import { injectQueuedReload, injectReloadOnChange } from '../../core/records-changed';
@@ -42,6 +44,7 @@ import { ACCOUNTS_MESSAGES } from './accounts.messages';
 export class AccountsPage {
   readonly #api = inject(ReferenceApi);
   readonly #addOpener = inject(AddOpener);
+  readonly #today = inject(LocalDay).day;
   readonly #injector = inject(Injector);
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #i18n = inject(I18n);
@@ -49,7 +52,10 @@ export class AccountsPage {
 
   protected readonly m = this.#i18n.text(ACCOUNTS_MESSAGES);
   protected readonly currencies = resource({ loader: () => this.#api.currencies() });
-  protected readonly storages = resource({ loader: () => this.#api.storages() });
+  protected readonly storages = resource({
+    params: () => this.#today(),
+    loader: ({ params }) => this.#api.storages(params),
+  });
   protected readonly reloadStorages = injectQueuedReload(this.storages);
   protected readonly notice = signal('');
   protected readonly adding = signal(false);
@@ -83,6 +89,7 @@ export class AccountsPage {
         currency: b.currency,
         text: formatMoney(b.amountMinor, exponents.get(b.currency) ?? 0, b.currency),
         debt: b.amountMinor < 0,
+        countedOn: this.#countedOn(b),
       })),
     }));
   });
@@ -142,6 +149,12 @@ export class AccountsPage {
       }
       headingShown = shown;
     });
+  }
+
+  #countedOn({ asOf, fromBank }: StorageBalance): string {
+    if (asOf === null) return '';
+    const day = formatDay(asOf, this.#core());
+    return fromBank ? this.m().bankBalanceOf(day) : this.m().yourCountOf(day);
   }
 
   protected forgetAwaitedHeading(): void {

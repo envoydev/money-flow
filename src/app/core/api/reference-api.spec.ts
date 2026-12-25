@@ -37,6 +37,13 @@ describe('ReferenceApi', () => {
     expect((await storages).items[0]?.name).toBe('Vault');
   });
 
+  it('reads the storages with their balances of a day', async () => {
+    const storages = api.storages('2026-03-14');
+
+    httpMock.expectOne('/api/storages?today=2026-03-14').flush({ items: [aStorage()] });
+    expect((await storages).items).toHaveLength(1);
+  });
+
   it('loads only the currencies for a page that names no account', async () => {
     const names = TestBed.runInInjectionContext(() => injectCurrencies());
     TestBed.tick();

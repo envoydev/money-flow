@@ -93,12 +93,23 @@ export interface Balance {
   amountMinor: number;
 }
 
+export interface StorageBalance extends Balance {
+  /** The day of the counted amount that the balance starts from; null when it has no day. */
+  asOf: string | null;
+  /** The counted amount came from the bank, and the user did not type it. */
+  fromBank: boolean;
+}
+
+export interface BalanceCount extends Balance {
+  today: string;
+}
+
 export interface Storage {
   id: number;
   name: string;
   kind: StorageKind;
   archived: boolean;
-  balances: Balance[];
+  balances: StorageBalance[];
 }
 
 export interface StorageList {

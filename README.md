@@ -10,6 +10,7 @@ A personal money tracker for one household. The Angular app talks to a Node HTTP
 - **Bills:** what is to pay, overdue and paid in the period. 'Mark as paid' turns a bill into a spend, and Undo turns it back.
 - **Savings:** what each saving and each sum set aside for spending holds, with a target amount and a date when you set them. Money put into a saving leaves the account you name.
 - **From where:** each spend shows the card, the wallet or the saving that paid it. For a record from the sheets the bank's payments name it, with 'probably' where no payment proves it; pick another account on the transaction's page and the next import keeps your choice. These accounts do not move a balance.
+- **Balances:** a card shows the bank's own figure and its day, plus the transactions that you typed in the app for later days. For cash, count it and use 'Set the balance' in the account's menu.
 - **Language and theme:** English or Ukrainian, switched in Settings or on the sign-in page, and a light, dark or system theme, switched in the menu or in Settings. Both are kept in the browser.
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
@@ -242,6 +243,7 @@ docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sh
 - A record with no day shows in its sheet's month and counts in the month and year totals.
 - A second run replaces only that user's imported records and balances; records entered in the app stay. The category, the labels and the counted mark you set on an imported record stay, and a bill you marked as paid stays paid. They follow the record when its row moves in the sheet. The app does not delete an imported record, because the next import would bring it back: turn off 'Include in totals' on it instead.
 - The import names the account that paid each spend when `private/analysis/paid-from.json` exists, which `-m tools.bank.compare` writes. It prints `paid from: bank N, probably N, chosen by you N, saving N, no account N`, and adds the accounts it needs. It never adds one twice and never replaces an account that you chose.
+- It also sets the balance of each bank account from the same file and prints `balances from the banks: N set, N kept`. See Refreshing the balances below for which amount wins.
 - Take a dump before the import (see above): it is the way back, also for the accounts, because the records get new ids.
 - A bill you paid in the app that the sheet now calls paid keeps the sheet's version. The import names the record, so that you can look at its day.
 
@@ -252,6 +254,52 @@ The import saves nothing and exits 1 in these cases. A dry run stops in the same
 | `check did not pass`        | Run the sheets pipeline again, then the import. No flag skips this check.                                                                                                                                                      |
 | `would lose their marks`    | The named records changed in the sheet or left it. Open them in the app, note what you set, then add `--accept-lost`.                                                                                                          |
 | `you added may count twice` | You added a record for a cell that the sheet can now read, or `bank:add` added a payment that you also wrote in the sheet. If it is the same purchase, delete your record in the app and import again. Else add `--keep-both`. |
+
+### Refreshing the balances
+
+An account shows its last known amount and the day of that amount. New bank files bring a newer one. Do the steps in this order, from the repository root.
+
+The first time only, update the app itself before step 1, as in Keeping the data safe above: a dump, `docker compose build`, a fingerprint saved with the new image, `docker compose up -d --wait`, then the compare, which must print `0 differences`. An app from before this change imports with no error and sets no balance.
+
+1. Download the new monobank months. The script asks for one account and month a minute, because the bank allows no more. Run it again until its last line is `ALL DONE`:
+
+   ```bash
+   node --env-file=.alfred/.secrets tools/bank/fetch.mjs
+   ```
+
+2. For each open UKRSIBBANK account, put a new PDF statement in `private/bank/ukrsibbank/` in place of the old file, from the same first day. Two files that overlap can count a payment twice.
+3. Keep a copy of your answers, because the next step drops an answer whose payment is no longer open:
+
+   ```bash
+   cp private/bank/open-names.md private/bank/open-names.keep.md
+   ```
+
+4. Compare the banks with the sheets, then put your answers back:
+
+   ```bash
+   tools/sheets/.venv/bin/python -m tools.bank.compare
+   mv private/bank/open-names.keep.md private/bank/open-names.md
+   ```
+
+5. Extract again with the new bank labels, and check the result:
+
+   ```bash
+   tools/sheets/.venv/bin/python -m tools.sheets.extract
+   tools/sheets/.venv/bin/python -m tools.sheets.reconcile
+   ```
+
+6. Take a dump, run the import, then check it with `sheets:check`:
+
+   ```bash
+   docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:import -- <username> /import
+   docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:check -- <username> /import
+   ```
+
+7. When you counted your cash, open the wallet's menu in the app and use 'Set the balance'.
+
+Between the bank's amount and yours, the one of the later day wins, and yours wins on the same day. The import never replaces an amount with no day, which is one that you typed when you added the account; 'Set the balance' gives such an account a day.
+
+Migration 0023 adds the day of an amount. Its down file deletes each amount that has a day: the next import brings back the bank's, but your own counts are lost. So take a dump before you run it.
 
 ## Development server
 

@@ -4,6 +4,7 @@ from datetime import date
 from unittest import mock
 
 from tools.bank import ukrsib
+from tools.bank.match import BankBalance
 from tools.sheets.tests import fixtures
 
 LEDGER = """
@@ -172,6 +173,36 @@ class Loading(unittest.TestCase):
             rows, problems = self.load(side_effect=error)
             self.assertEqual((rows, len(problems)), ([], 1))
             self.assertIn("statement-1.pdf: pdftotext", problems[0])
+
+
+class EndBalances(unittest.TestCase):
+    def setUp(self):
+        self.folder = fixtures.temp_dir(self)
+
+    def end_balances(self, *texts):
+        for number, _ in enumerate(texts):
+            (self.folder / f"statement-{number}.pdf").write_bytes(b"")
+        answers = [mock.Mock(stdout=text.encode()) for text in texts]
+        with mock.patch.object(subprocess, "run", side_effect=answers):
+            return ukrsib.end_balances(self.folder)
+
+    def test_an_account_has_its_own_funds_at_the_end_of_the_period(self):
+        found = self.end_balances(f"UA{'1' * 23}2222\n{ledger()}")
+        self.assertEqual(found, [BankBalance("ukrsib-2222", "UAH", 49_450, date(2025, 3, 31))])
+
+    def test_a_credit_card_has_its_debt_below_zero(self):
+        text = CREDIT.format(opening="183,00").replace("300,00        0,00 ", "300,00        25,00 ")
+        found = self.end_balances(f"UA{'1' * 23}4444\n{text}")
+        self.assertEqual(found, [BankBalance("ukrsib-4444", "UAH", -2_500, date(2025, 3, 31))])
+
+    def test_the_statement_that_ends_last_counts(self):
+        number = f"UA{'1' * 23}2222\n"
+        later = ledger(closing="7,00").replace("31.03.2025", "30.04.2025")
+        found = self.end_balances(number + later, number + ledger())
+        self.assertEqual(found, [BankBalance("ukrsib-2222", "UAH", 700, date(2025, 4, 30))])
+
+    def test_a_folder_with_no_statement_has_no_balance(self):
+        self.assertEqual(self.end_balances(), [])
 
 
 class PrivateTexts(unittest.TestCase):

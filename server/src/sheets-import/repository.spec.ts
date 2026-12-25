@@ -94,6 +94,7 @@ const LOADED = {
     textsUntranslated: 0,
     paidFrom: { bank: 0, guess: 0, chosen: 0, saving: 0, none: 2 },
     accountsMatchedByName: 0,
+    bankBalances: { set: 0, kept: 0 },
   },
 } as const;
 

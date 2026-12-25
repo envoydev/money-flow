@@ -279,6 +279,10 @@ describe('the accounts that paid the spends', () => {
       [ID]: ['zz-card-980', 'bank'],
       [OTHER]: [null, null],
     });
+    const balance = { currency: 'UAH', amountMinor: -1250, asOf: '2026-03-20' };
+    paidFrom.accounts = paidFrom.accounts.map((account) =>
+      account['key'] === 'zz-card-980' ? { ...account, balance } : account,
+    );
     paidFrom.bankRows = [{ bankRef: 'zz-ref', account: 'cash', basis: 'chosen' }];
     return { ...fixture, paidFrom };
   }
@@ -288,8 +292,14 @@ describe('the accounts that paid the spends', () => {
 
     expect(paidFrom).toEqual({
       accounts: [
-        { key: 'zz-card-980', name: 'ZZ-Card', kind: 'bank_account', closed: false },
-        { key: 'cash', name: 'ZZ-Wallet', kind: 'wallet', closed: false },
+        {
+          key: 'zz-card-980',
+          name: 'ZZ-Card',
+          kind: 'bank_account',
+          closed: false,
+          balance: { currency: 'UAH', amountMinor: -1250, asOf: '2026-03-20' },
+        },
+        { key: 'cash', name: 'ZZ-Wallet', kind: 'wallet', closed: false, balance: null },
       ],
       spends: [
         { recordId: ID, account: 'zz-card-980', basis: 'bank' },
@@ -313,6 +323,30 @@ describe('the accounts that paid the spends', () => {
 
     expect((await readError(await dirFor(fixture))).message).toBe(
       `paid-from.json ${ID}: not a spend of records.jsonl as it is now - run tools.bank.compare again`,
+    );
+  });
+
+  it('refuse a file that does not say what is on an account', async () => {
+    const fixture = withAccounts();
+    fixture.paidFrom.accounts[1] = { ...fixture.paidFrom.accounts[1], balance: undefined };
+
+    expect((await readError(await dirFor(fixture))).message).toBe(
+      'paid-from.json account 2: no balance - run tools.bank.compare again',
+    );
+  });
+
+  it.each([
+    ['an amount that is a text', { amountMinor: '1250' }, 'bad amountMinor'],
+    ['an amount with a fraction', { amountMinor: 12.5 }, 'bad amountMinor'],
+    ['an amount that is too large', { amountMinor: 1e15 }, 'bad amountMinor'],
+    ['a day that is not in the calendar', { asOf: '2026-02-30' }, 'bad asOf'],
+    ['a currency that is no code', { currency: 'uah' }, 'bad currency'],
+  ])('refuse %s in a balance, and show no sum', async (_, change, message) => {
+    const fixture = withAccounts();
+    Object.assign(fixture.paidFrom.accounts[0]!['balance'] as object, change);
+
+    expect((await readError(await dirFor(fixture))).message).toBe(
+      `paid-from.json account 1 balance: ${message}`,
     );
   });
 

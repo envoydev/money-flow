@@ -15,7 +15,7 @@ import { createTestUser, type TestUser } from '../../test/users.ts';
 import { payBill } from '../bills/repository.ts';
 import { migrate } from '../db/migrate.ts';
 import { changeRecord } from '../records/repository.ts';
-import { listStorages } from '../storages/repository.ts';
+import { listStorages, setBalance } from '../storages/repository.ts';
 import { importChecked } from './checked-import.ts';
 import { readExtraction } from './extraction.ts';
 
@@ -196,6 +196,99 @@ describe('the accounts of an import', () => {
     expect((await load()).accountsMatchedByName).toBe(1);
     const { rows } = await pool.query('SELECT bank_key FROM storages WHERE user_id = $1', [bob.id]);
     expect(rows).toEqual([{ bank_key: null }]);
+  });
+});
+
+describe('the balances of the banks', () => {
+  function withBalance(amountMinor: number, asOf: string): FixtureExtraction {
+    const fixture = fixtureOf();
+    const balance = { currency: 'UAH', amountMinor, asOf };
+    fixture.paidFrom!.accounts = [{ ...CARD, balance }, CASH];
+    return fixture;
+  }
+
+  async function balancesOf(name: string) {
+    return (await storages()).find((storage) => storage.name === name)?.balances;
+  }
+
+  async function count(name: string, amountMinor: number, today: string): Promise<void> {
+    const id = (await storages()).find((storage) => storage.name === name)!.id;
+    await setBalance(pool, alice.id, id, { currency: 'UAH', amountMinor, today });
+  }
+
+  it('come with the first import, and none for the wallet', async () => {
+    const counts = await load(withBalance(50000, '2026-03-20'));
+
+    expect(counts.bankBalances).toEqual({ set: 1, kept: 0 });
+    expect(await balancesOf('ZZ-Card')).toEqual([
+      { currency: 'UAH', amountMinor: 50000, asOf: '2026-03-20', fromBank: true },
+    ]);
+    expect(await balancesOf('ZZ-Wallet')).toEqual([]);
+  });
+
+  it.each([
+    ['the same figure', 50000, '2026-03-20', 50000],
+    ['a figure of a later day', 40000, '2026-03-21', 40000],
+    ['another figure of the same day', 45000, '2026-03-20', 45000],
+    ['a figure of an earlier day', 60000, '2026-03-19', 50000],
+  ])('after %s hold the newest one', async (_what, amountMinor, asOf, expected) => {
+    await load(withBalance(50000, '2026-03-20'));
+
+    const counts = await load(withBalance(amountMinor, asOf));
+
+    const isSet = amountMinor === expected && amountMinor !== 50000;
+    expect(counts.bankBalances).toEqual(isSet ? { set: 1, kept: 0 } : { set: 0, kept: 1 });
+    expect((await balancesOf('ZZ-Card'))?.[0]?.amountMinor).toBe(expected);
+  });
+
+  it.each([
+    ['stays when it is of the last day of the bank', '2026-03-20', 900],
+    ['gives way to a later figure of the bank', '2026-03-19', 50000],
+  ])('your own count %s', async (_what, today, expected) => {
+    await load();
+    await count('ZZ-Card', 900, today);
+
+    await load(withBalance(50000, '2026-03-20'));
+
+    expect((await balancesOf('ZZ-Card'))?.[0]?.amountMinor).toBe(expected);
+  });
+
+  it('leave an amount that you typed with no day', async () => {
+    const card = await addStorage('ZZ-Card');
+    await pool.query(
+      `INSERT INTO storage_openings (user_id, storage_id, currency, amount_minor) VALUES ($1, $2, 'UAH', 700)`,
+      [alice.id, card],
+    );
+
+    expect((await load(withBalance(50000, '2026-03-20'))).bankBalances).toEqual({
+      set: 0,
+      kept: 1,
+    });
+    expect((await balancesOf('ZZ-Card'))?.[0]?.amountMinor).toBe(700);
+  });
+
+  it('go down with a spend that you type for a later day, also after the next import', async () => {
+    await load(withBalance(50000, '2026-03-20'));
+    const spend = await addAppSpend(null);
+    await pool.query(
+      `UPDATE records SET occurred_on = '2026-03-21',
+              storage_id = (SELECT id FROM storages WHERE name = 'ZZ-Card') WHERE id = $1`,
+      [spend],
+    );
+    await load(withBalance(50000, '2026-03-20'));
+
+    expect((await balancesOf('ZZ-Card'))?.[0]?.amountMinor).toBe(45800);
+  });
+
+  it('make an account that paid nothing', async () => {
+    const fixture = withBalance(50000, '2026-03-20');
+    const balance = { currency: 'USD', amountMinor: 0, asOf: '2026-03-20' };
+    fixture.paidFrom!.accounts.push({ ...CARD, key: 'zz-card-840', name: 'ZZ-Dollars', balance });
+
+    expect((await load(fixture)).bankBalances).toEqual({ set: 2, kept: 0 });
+    expect(await balancesOf('ZZ-Dollars')).toEqual([
+      { currency: 'USD', amountMinor: 0, asOf: '2026-03-20', fromBank: true },
+    ]);
   });
 });
 

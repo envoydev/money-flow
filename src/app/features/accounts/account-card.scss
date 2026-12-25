@@ -33,6 +33,12 @@ header {
   gap: var(--space-1);
 }
 
+.count {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
 mat-form-field {
   inline-size: 100%;
 }
@@ -48,7 +54,9 @@ h3 {
 }
 
 .kind,
-.none {
+.none,
+.counted-on,
+.hint {
   color: var(--color-muted-text);
   font: var(--mat-sys-body-medium);
 }
@@ -77,6 +85,10 @@ h3 {
 
 .debt {
   color: var(--color-danger-text);
+}
+
+.counted-on {
+  flex-basis: 100%;
 }
 
 .debt-mark {

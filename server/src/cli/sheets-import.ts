@@ -64,7 +64,7 @@ function failureLine(error: unknown): string {
 }
 
 function accountLines(
-  { paidFrom, accountsMatchedByName }: ImportCounts,
+  { paidFrom, accountsMatchedByName, bankBalances }: ImportCounts,
   extraction: Extraction,
 ): string[] {
   if (extraction.paidFrom === null) return ['paid-from.json is missing, no account is given'];
@@ -72,6 +72,7 @@ function accountLines(
   const lines = [
     `paid from: bank ${bank}, probably ${guess}, chosen by you ${chosen}, saving ${saving}, ` +
       `no account ${none}`,
+    `balances from the banks: ${bankBalances.set} set, ${bankBalances.kept} kept`,
   ];
   if (accountsMatchedByName > 0) lines.push(`accounts matched by name: ${accountsMatchedByName}`);
   return lines;

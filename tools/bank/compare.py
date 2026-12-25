@@ -73,7 +73,7 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
         print("\n".join(f"  {problem}" for problem in loaded.problems))
         return 1
     try:
-        paid_from.account_names(loaded.rows)
+        paid_from.account_names(loaded.rows, loaded.balances)
     except ValueError as error:
         print(f"stopped: {error}")
         return 1
@@ -101,7 +101,7 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     marked = _write_missing(bank_dir, open_rows, choices)
     tables.write_json(analysis_dir / LABELS_FILE, _bank_labels(changes.additions, raw_records))
     probable = likely.find(loaded.rows, records, result)
-    paid = paid_from.build(loaded.rows, list(raw_records.values()), result.matches, known, marked, probable)
+    paid = paid_from.build(loaded.rows, loaded.balances, list(raw_records.values()), result.matches, known, marked, probable)
     tables.write_json(analysis_dir / PAID_FROM_FILE, paid.content)
     _write_rules(bank_dir / RULES_FILE, rules, loaded.rows, result)
     _write_review(bank_dir, loaded, records, result, changes, choices, returned)
@@ -109,6 +109,7 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     tables.write_private(bank_dir / NAMES_FILE, overview.open_names(open_rows, named))
     _print_labels(changes, rules)
     print(paid.summary())
+    print(f"balances: {sum(account['balance'] is not None for account in paid.content['accounts'])} accounts")
     _print_missing(bank_dir, open_rows)
     return 0
 
@@ -120,7 +121,8 @@ def _load(bank_dir: Path) -> download.Download:
         return loaded
     rows, problems = ukrsib.load(folder)
     tables.write_json(folder / TEXTS_FILE, ukrsib.private_texts(row.text for row in rows))
-    return replace(loaded, rows=loaded.rows + rows, problems=loaded.problems + problems)
+    balances = loaded.balances + ukrsib.end_balances(folder)
+    return replace(loaded, rows=loaded.rows + rows, problems=loaded.problems + problems, balances=balances)
 
 
 def _moved(rows: list[BankRow]) -> list[BankRow]:

@@ -15,6 +15,7 @@ import { Icon } from '../../core/icon/icon';
 import { NAV_ICONS } from '../../core/icon/icons';
 import { anyFailed, reloadFailed } from '../../core/load-failed/failed-reads';
 import { LoadFailed } from '../../core/load-failed/load-failed';
+import { LocalDay } from '../../core/local-day';
 import { injectReloadOnChange } from '../../core/records-changed';
 import { money } from './home-sums';
 import { HOME_MESSAGES } from './home.messages';
@@ -34,10 +35,14 @@ export class AccountsCard {
 
   readonly #reference = inject(ReferenceApi);
   readonly #periods = inject(PeriodsApi);
+  readonly #today = inject(LocalDay).day;
   protected readonly m = inject(I18n).text(HOME_MESSAGES);
   protected readonly accountIcon = NAV_ICONS.accounts;
 
-  protected readonly storages = resource({ loader: () => this.#reference.storages() });
+  protected readonly storages = resource({
+    params: () => this.#today(),
+    loader: ({ params }) => this.#reference.storages(params),
+  });
   readonly #all = computed(() =>
     this.storages.hasValue() ? this.storages.value().items : undefined,
   );

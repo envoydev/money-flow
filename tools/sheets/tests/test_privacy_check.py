@@ -88,6 +88,13 @@ class PrivacyCheckTests(unittest.TestCase):
         self.assertEqual(privacy_check.bank_texts(bank), {
             "zzPayment1", "ZZ-крамниця", "ZZ-note", "ZZ-person", "ZZ00123", "ZZ-bought", "ZZ-new"})
 
+    def test_does_not_watch_the_file_name_of_an_account(self):
+        bank = fixtures.temp_dir(self)
+        (bank / "client-info.json").write_text(json.dumps(
+            {"jars": [{"fileName": "jar-1-980", "description": "ZZ-holiday"}]}), encoding="utf-8")
+
+        self.assertEqual(privacy_check.bank_texts(bank), {"ZZ-holiday"})
+
     def test_has_no_bank_texts_without_a_bank_folder(self):
         self.assertEqual(privacy_check.bank_texts(fixtures.temp_dir(self) / "bank"), set())
 

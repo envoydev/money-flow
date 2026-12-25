@@ -13,6 +13,7 @@ import {
   aPeriod,
   aRecord,
   aSavingsLine,
+  aBalance,
   aStorage,
   aUser,
 } from '../../../testing/api-fixtures';
@@ -380,7 +381,7 @@ describe('AddForm', () => {
       aStorage({
         id: 3,
         name: 'ZZ-card',
-        balances: codes.map((currency) => ({ currency, amountMinor: 1000 })),
+        balances: codes.map((currency) => aBalance({ currency, amountMinor: 1000 })),
       }),
     ];
 

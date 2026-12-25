@@ -250,6 +250,54 @@ describe('fingerprint', () => {
     ]);
   });
 
+  it('gives 0 differences across migration 0023', async () => {
+    await migrate(pool, { upTo: 22 });
+    const before = await fingerprint(pool);
+
+    await migrate(pool, { upTo: 23 });
+
+    expect(differingParts(before, await fingerprint(pool))).toEqual([]);
+  });
+
+  it.each([
+    ['day', `UPDATE storage_openings SET as_of = '2026-03-11'`],
+    ['source', 'UPDATE storage_openings SET from_bank = TRUE'],
+  ])('names the start amounts alone when only the %s of one changes', async (_what, change) => {
+    await migrate(pool, { upTo: 23 });
+    await pool.query('UPDATE records SET storage_id = NULL WHERE id = 1');
+    await pool.query(`UPDATE storage_openings SET as_of = '2026-03-10'`);
+    const before = await fingerprint(pool);
+
+    await pool.query(change);
+
+    expect(differingParts(before, await fingerprint(pool))).toEqual(['start amounts']);
+  });
+
+  it.each([
+    ['a bank amount of the day of a record', '2026-11-20', true, true],
+    ['a count of the day of a record', '2026-11-20', false, false],
+    ['a count of the day after a record', '2026-11-21', false, true],
+  ])('leaves out of the balance the records before %s', async (_what, asOf, fromBank, leftOut) => {
+    await migrate(pool, { upTo: 23 });
+    const before = await fingerprint(pool);
+
+    await pool.query('UPDATE storage_openings SET as_of = $1, from_bank = $2', [asOf, fromBank]);
+
+    expect(differingParts(before, await fingerprint(pool))).toEqual(
+      leftOut ? ['account balances', 'start amounts'] : ['start amounts'],
+    );
+  });
+
+  it('takes the day a bill was paid, not the day it was due', async () => {
+    await migrate(pool, { upTo: 23 });
+    await pool.query(`UPDATE storage_openings SET as_of = '2026-11-20', from_bank = TRUE`);
+    const before = await fingerprint(pool);
+
+    await pool.query(`UPDATE records SET paid_on = '2026-11-25' WHERE id = 1`);
+
+    expect(differingParts(before, await fingerprint(pool))).toContain('account balances');
+  });
+
   it('counts a part that is missing on either side as a difference', () => {
     expect(differingParts({ a: '1', b: '2' }, { a: '1' })).toEqual(['b']);
     expect(differingParts({ a: '1' }, { a: '1', c: '3' })).toEqual(['c']);

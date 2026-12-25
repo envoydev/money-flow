@@ -16,7 +16,7 @@ BRACKET = re.compile(r"\([^()]*\)")
 BANK_DIR = inventory.PRIVATE_ROOT / "bank"
 TRANSLATIONS_DIR = inventory.PRIVATE_ROOT / "translations"
 # Every other text in private/bank is watched, so a field that the bank adds later is watched too.
-BANK_WORD_FIELDS = {"add", "cashbackType", "currency", "day", "direction", "labels", "permissions", "type"}
+BANK_WORD_FIELDS = {"add", "cashbackType", "currency", "day", "direction", "fileName", "labels", "permissions", "type"}
 
 
 @dataclass

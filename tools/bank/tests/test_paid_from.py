@@ -4,7 +4,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from tools.bank import paid_from, ukrsib
-from tools.bank.match import DAYS_BEFORE, NO_DAY, SAME_DAY, SAME_DAY_ROUNDED, SEVERAL_PAYMENTS, SEVERAL_RECORDS, Match
+from tools.bank.match import DAYS_BEFORE, NO_DAY, SAME_DAY, SAME_DAY_ROUNDED, SEVERAL_PAYMENTS, SEVERAL_RECORDS, BankBalance, Match
 from tools.bank.tests import test_match
 
 CARD, DOLLARS, JAR = "zzcard-980", "zzcard-840", "jar-2-980"
@@ -38,9 +38,13 @@ def statement_row(row_id, account, day="2025-03-10"):
     return ukrsib.bank_row(ukrsib.Operation(row_id, account, "", when, when, "", "ZZ", "UAH", -100, -100, 0))
 
 
-def build(records, rows=(), matches=(), told=None, marked=(), likely=None, can_pay=True, by_chance=()):
+def balance(account, amount, day="2025-12-31", currency="UAH"):
+    return BankBalance(account, currency, amount, date.fromisoformat(day))
+
+
+def build(records, rows=(), matches=(), told=None, marked=(), likely=None, can_pay=True, by_chance=(), balances=()):
     probable = SimpleNamespace(accounts=likely or {}, by_chance=set(by_chance), can_pay=lambda account, record_id: can_pay)
-    return paid_from.build([FIRST, *rows, LAST], records, matches, told or {}, frozenset(marked), probable)
+    return paid_from.build([FIRST, *rows, LAST], list(balances), records, matches, told or {}, frozenset(marked), probable)
 
 
 def answers(*args, **options):
@@ -48,8 +52,8 @@ def answers(*args, **options):
     return {entry["id"]: (entry["account"], entry["basis"]) for entry in entries}
 
 
-def names(rows):
-    return paid_from.account_names([FIRST, *rows, LAST])
+def names(rows, balances=()):
+    return paid_from.account_names([FIRST, *rows, LAST], list(balances))
 
 
 class ProvenTests(unittest.TestCase):
@@ -228,6 +232,32 @@ class AccountTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one name"):
             names([statement_row("u1", "ukrsib-a-1111"), statement_row("u2", "ukrsib-b-1111")])
 
+    def test_an_account_with_no_payment_has_a_name_too(self):
+        found = names([], [balance("ukrsib-3333", 100), balance(DOLLARS, 0, currency="USD")])
+        self.assertEqual(found, {CARD: "Monobank zzcard", DOLLARS: "Monobank zzcard USD", "ukrsib-3333": "UKRSIBBANK 3333"})
+
+    def test_an_account_with_a_balance_is_listed_also_when_it_paid_nothing(self):
+        rows = [payment("b1", "2025-12-30", -100, account=DOLLARS)]
+        balances = [balance(DOLLARS, 4_200, currency="USD"), balance("ukrsib-3333", -900, "2025-12-30")]
+        accounts = {entry["key"]: entry for entry in build([], rows, balances=balances).content["accounts"]}
+        self.assertEqual(accounts[DOLLARS]["balance"], {"currency": "USD", "amountMinor": 4_200, "asOf": "2025-12-31"})
+        self.assertEqual(accounts["ukrsib-3333"], {
+            "key": "ukrsib-3333",
+            "name": "UKRSIBBANK 3333",
+            "kind": "bank_account",
+            "closed": False,
+            "balance": {"currency": "UAH", "amountMinor": -900, "asOf": "2025-12-30"},
+        })
+
+    def test_an_idle_account_is_closed_only_when_it_is_empty(self):
+        rows = [payment("b1", "2025-02-01", -100, account=DOLLARS), payment("b2", "2025-02-01", -100, account=JAR)]
+        balances = [balance(DOLLARS, 1, currency="USD"), balance(JAR, 0)]
+        accounts = build([], rows, balances=balances).content["accounts"]
+        self.assertEqual({entry["key"]: entry["closed"] for entry in accounts}, {DOLLARS: False, JAR: True})
+
+    def test_a_balance_in_a_currency_that_the_app_does_not_know_is_left_out(self):
+        self.assertEqual(build([], balances=[balance("zz-985", 100, currency="985")]).content["accounts"], [])
+
     def test_only_a_named_account_is_listed_with_its_kind_and_whether_it_is_closed(self):
         rows = [
             payment("old", "2025-07-03", -100, account=DOLLARS),
@@ -239,9 +269,9 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(
             accounts,
             [
-                {"key": JAR, "name": "Monobank jar 2", "kind": "savings", "closed": False},
-                {"key": DOLLARS, "name": "Monobank zzcard USD", "kind": "bank_account", "closed": True},
-                {"key": "cash", "name": "Cash wallet", "kind": "wallet", "closed": False},
+                {"key": JAR, "name": "Monobank jar 2", "kind": "savings", "closed": False, "balance": None},
+                {"key": DOLLARS, "name": "Monobank zzcard USD", "kind": "bank_account", "closed": True, "balance": None},
+                {"key": "cash", "name": "Cash wallet", "kind": "wallet", "closed": False, "balance": None},
             ],
         )
 

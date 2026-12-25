@@ -70,6 +70,16 @@ class BankRow:
 
 
 @dataclass(frozen=True)
+class BankBalance:
+    """The user's own money on an account at the end of a day; below 0 for a debt."""
+
+    account: str
+    currency: str
+    amount: int
+    day: date
+
+
+@dataclass(frozen=True)
 class SheetRow:
     id: str
     file: str

@@ -191,8 +191,15 @@ export const CARD = {
   name: 'ZZ-Card',
   kind: 'bank_account',
   closed: false,
+  balance: null,
 };
-export const CASH = { key: 'cash', name: 'ZZ-Wallet', kind: 'wallet', closed: false };
+export const CASH = {
+  key: 'cash',
+  name: 'ZZ-Wallet',
+  kind: 'wallet',
+  closed: false,
+  balance: null,
+};
 
 /** What `tools.bank.compare` says about each spend: cash, unless `paidBy` names an account or nothing. */
 export function aPaidFrom(

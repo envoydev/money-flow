@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
-from tools.bank.match import KYIV, BankRow
+from tools.bank.match import KYIV, BankBalance, BankRow
 
 OWN, TO_OTHER_BANK, TO_CARD, FROM_CARD = "own account", "to another bank", "to a card", "from a card"
 CASH, CASH_IN, PURCHASE, FEE, INCOME, OTHER = "cash", "cash in", "purchase", "fee", "money in", "other"
@@ -75,6 +75,8 @@ class Statement:
     last_day: date
     operations: list[Operation]
     problems: list[str]
+    # The user's own money on the last day, below 0 for a debt; None when the statement does not print it.
+    end: int | None
 
 
 def kind_of(text: str) -> str:
@@ -100,7 +102,23 @@ def shop_of(text: str) -> str:
 
 def load(folder: Path) -> tuple[list[BankRow], list[str]]:
     """The operations of every statement in the folder, and what is wrong with the statements."""
-    rows, problems = {}, []
+    statements, problems = _statements(folder)
+    rows = {}
+    for statement in statements:
+        moved_money = [o for o in statement.operations if kind_of(o.text) != OVERDRAFT]
+        rows |= {part.id: bank_row(part) for operation in moved_money for part in _with_fee(operation)}
+    return list(rows.values()), problems
+
+
+def end_balances(folder: Path) -> list[BankBalance]:
+    """The money on each account at the end of its latest statement."""
+    statements, _ = _statements(folder)
+    latest = {statement.name: statement for statement in sorted(statements, key=lambda one: one.last_day)}
+    return [BankBalance(name, "UAH", one.end, one.last_day) for name, one in latest.items() if one.end is not None]
+
+
+def _statements(folder: Path) -> tuple[list[Statement], list[str]]:
+    statements, problems = [], []
     paths = sorted(folder.glob("*.pdf"))
     if not paths:
         return [], ["no statement (*.pdf) in the folder"]
@@ -117,9 +135,8 @@ def load(folder: Path) -> tuple[list[BankRow], list[str]]:
             continue
         statement = parse(text, f"ukrsib-{account[1]}")
         problems += statement.problems
-        moved_money = [o for o in statement.operations if kind_of(o.text) != OVERDRAFT]
-        rows |= {part.id: bank_row(part) for operation in moved_money for part in _with_fee(operation)}
-    return list(rows.values()), problems
+        statements.append(statement)
+    return statements, problems
 
 
 def _with_fee(operation: Operation) -> list[Operation]:
@@ -268,7 +285,27 @@ def parse(text: str, name: str) -> Statement:
     period = PERIOD.search(text)
     first, last = (_day(period[1]), _day(period[2])) if period else (date.min, date.min)
     problems = reader.problems + ([] if period else [f"{name}: no period"]) + _turnover_problems(reader, text)
-    return Statement(name, first, last, reader.operations, problems)
+    return Statement(name, first, last, reader.operations, problems, _end(reader, text))
+
+
+def _end(reader: _Reader, text: str) -> int | None:
+    if reader.is_credit:
+        totals = _credit_totals(text)
+        return None if totals is None else -totals[3]
+    own = _own_funds(text)
+    return None if own is None else own[1]
+
+
+def _credit_totals(text: str) -> tuple[int, ...] | None:
+    """The debt at the start, the money in, the money out and the debt at the end."""
+    printed = re.search(rf"Всього\s+({MONEY})\s+({MONEY})\s+({MONEY})\s+({MONEY})", text)
+    return None if printed is None else tuple(map(_minor, printed.groups()))
+
+
+def _own_funds(text: str) -> tuple[int, ...] | None:
+    """The user's own money at the start and at the end."""
+    printed = re.search(rf"Власні кошти\s+({MONEY}).*?Власні кошти\s+({MONEY})", text)
+    return None if printed is None else tuple(map(_minor, printed.groups()))
 
 
 def _turnover_problems(reader: _Reader, text: str) -> list[str]:
@@ -277,10 +314,10 @@ def _turnover_problems(reader: _Reader, text: str) -> list[str]:
 
 
 def _credit_turnover(reader: _Reader, text: str) -> dict[str, int] | None:
-    printed = re.search(rf"Всього\s+({MONEY})\s+({MONEY})\s+({MONEY})\s+({MONEY})", text)
-    if printed is None:
+    totals = _credit_totals(text)
+    if totals is None:
         return None
-    debt, credited, debited, debt_left = map(_minor, printed.groups())
+    debt, credited, debited, debt_left = totals
     received = sum(o.amount for o in reader.operations if o.amount > 0)
     charged = -sum(o.amount for o in reader.operations if o.text.startswith(INTEREST))
     spent = -sum(o.amount for o in reader.operations if o.amount < 0) - charged
@@ -294,7 +331,7 @@ def _credit_turnover(reader: _Reader, text: str) -> dict[str, int] | None:
 
 def _ledger_turnover(reader: _Reader, text: str) -> dict[str, int] | None:
     turnover = [re.search(rf"{word}\s+({MONEY})", text) for word in ("Поповнення", "Списання")]
-    own = re.search(rf"Власні кошти\s+({MONEY}).*?Власні кошти\s+({MONEY})", text)
+    own = _own_funds(text)
     if None in (*turnover, own):
         return None
     received = sum(o.amount for o in reader.operations if o.amount > 0)
@@ -303,7 +340,7 @@ def _ledger_turnover(reader: _Reader, text: str) -> dict[str, int] | None:
     return {
         "money in": _minor(turnover[0][1]) - received,
         "money out": _minor(turnover[1][1]) - spent,
-        "end balance": _minor(own[2]) - (_minor(own[1]) + received - spent + repaid),
+        "end balance": own[1] - (own[0] + received - spent + repaid),
     }
 
 

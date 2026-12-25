@@ -37,6 +37,12 @@ const CAME_BACK = `nullif(to_jsonb(r) ->> 'came_back', 'false')`;
 // The saving by its name, as the category is; NULL before migration 0021.
 const SAVING = `(SELECT s.name FROM categories AS s WHERE s.id::TEXT = to_jsonb(r) ->> 'saving_id')`;
 
+const RECORD_DAY = `coalesce((to_jsonb(r) ->> 'paid_on')::DATE, r.occurred_on)`;
+
+// The day and the source of a start amount; both NULL before migration 0023, as on one with no day.
+const OPENING_DAY = `(to_jsonb(o) ->> 'as_of')::DATE`;
+const FROM_BANK = `nullif(to_jsonb(o) ->> 'from_bank', 'false')`;
+
 // A column added after migration 0011 is read through to_jsonb, which gives NULL where it does not
 // exist yet, so the same command runs before and after an update.
 const PARTS: Readonly<Record<string, string>> = {
@@ -81,16 +87,25 @@ const PARTS: Readonly<Record<string, string>> = {
      ORDER BY user_id, period_start, currency, direction, counted`,
   accounts: `
     SELECT id, user_id, name, kind, archived_at IS NOT NULL AS archived FROM storages ORDER BY id`,
+  // With no upper day, so one database gives the same sums on every day.
   'account balances': `
     SELECT storage_id, currency, sum(amount_minor)::TEXT AS balance
       FROM (SELECT storage_id, currency, amount_minor FROM storage_openings
             UNION ALL
-            SELECT storage_id, currency,
-                   CASE WHEN direction = 'spend' OR (direction = 'transfer' AND move_id IS NULL)
-                        THEN -amount_minor ELSE amount_minor END
+            SELECT r.storage_id, r.currency,
+                   CASE WHEN r.direction = 'spend' OR (r.direction = 'transfer' AND r.move_id IS NULL)
+                        THEN -r.amount_minor ELSE r.amount_minor END
               FROM records AS r
-             WHERE storage_id IS NOT NULL AND to_jsonb(r) ->> 'storage_basis' IS NULL) AS moved
+              LEFT JOIN storage_openings AS o
+                ON o.storage_id = r.storage_id AND o.currency = r.currency
+             WHERE r.storage_id IS NOT NULL AND to_jsonb(r) ->> 'storage_basis' IS NULL
+               AND (${OPENING_DAY} IS NULL OR ${RECORD_DAY} > ${OPENING_DAY}
+                    OR (${RECORD_DAY} = ${OPENING_DAY} AND ${FROM_BANK} IS NULL))) AS moved
      GROUP BY storage_id, currency
+     ORDER BY storage_id, currency`,
+  'start amounts': `
+    SELECT storage_id, currency, amount_minor, ${OPENING_DAY}::TEXT AS as_of, ${FROM_BANK} AS from_bank
+      FROM storage_openings AS o
      ORDER BY storage_id, currency`,
   'workbook balances': `
     SELECT id, user_id, period_start, period_end, kind, label, amount_minor, currency
