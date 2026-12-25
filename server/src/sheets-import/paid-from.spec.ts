@@ -15,7 +15,7 @@ import { createTestUser, type TestUser } from '../../test/users.ts';
 import { payBill } from '../bills/repository.ts';
 import { migrate } from '../db/migrate.ts';
 import { changeRecord } from '../records/repository.ts';
-import { listStorages, setBalance } from '../storages/repository.ts';
+import { listStorages } from '../storages/repository.ts';
 import { importChecked } from './checked-import.ts';
 import { readExtraction } from './extraction.ts';
 
@@ -211,9 +211,16 @@ describe('the balances of the banks', () => {
     return (await storages()).find((storage) => storage.name === name)?.balances;
   }
 
+  /** An amount that the user counted when the app still had a way to do so. */
   async function count(name: string, amountMinor: number, today: string): Promise<void> {
     const id = (await storages()).find((storage) => storage.name === name)!.id;
-    await setBalance(pool, alice.id, id, { currency: 'UAH', amountMinor, today });
+    await pool.query(
+      `INSERT INTO storage_openings (user_id, storage_id, currency, amount_minor, as_of, from_bank)
+       VALUES ($1, $2, 'UAH', $3, $4, FALSE)
+       ON CONFLICT (storage_id, currency) DO UPDATE
+         SET amount_minor = EXCLUDED.amount_minor, as_of = EXCLUDED.as_of, from_bank = FALSE`,
+      [alice.id, id, amountMinor, today],
+    );
   }
 
   it('come with the first import, and none for the wallet', async () => {

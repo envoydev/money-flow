@@ -221,129 +221,24 @@ describe('AccountsPage', () => {
       await settle();
     });
 
-    it('speaks only Ukrainian, the open form too', async () => {
+    it('speaks only Ukrainian', async () => {
       TestBed.inject(I18n).setLang('uk');
       await open([DATED]);
       expect(lines('ZZ-Bank')).toEqual([
         '1 250.00 UAH Залишок банку на 10 бер. 2026',
         '40.00 USD Ваш підрахунок від 2 квіт. 2026',
       ]);
-      await choose('ZZ-Bank', /Вказати залишок/);
       expectNoEnglish(root(), [...CURRENCIES.map((c) => c.code), 'ZZ-Bank']);
     });
   });
 
-  describe('Set the balance', () => {
-    const SET = '/api/storages/2/balance';
+  it('offers no way to change a balance by hand', async () => {
+    await open();
+    const menu = await menuOf('ZZ-Cash');
+    await menu.open();
 
-    function fill(scope: ParentNode, selector: string, value: string): void {
-      const field = scope.querySelector<HTMLInputElement>(selector)!;
-      field.value = value;
-      field.dispatchEvent(new Event('input'));
-    }
-
-    async function save(amount: string): Promise<void> {
-      fill(card('ZZ-Cash'), '#balance-amount-2', amount);
-      await settle();
-      button(card('ZZ-Cash'), 'Save').click();
-      await settle();
-    }
-
-    it('sends the amount of today, says so, reads the list again and returns the focus', async () => {
-      await open();
-      await choose('ZZ-Cash', /Set the balance/);
-      const amount = card('ZZ-Cash').querySelector<HTMLInputElement>('#balance-amount-2')!;
-      expect(document.activeElement).toBe(amount);
-      const hint = root().querySelector(`#${amount.getAttribute('aria-describedby')}`);
-      expect(hint?.textContent).toContain('First add the payments that you already made today.');
-      await save('1234,5');
-
-      const req = http.expectOne(SET);
-      expect(req.request.method).toBe('PUT');
-      expect(req.request.body).toEqual({
-        currency: 'UAH',
-        amountMinor: 123450,
-        today: localToday(),
-      });
-      req.flush(null, { status: 204, statusText: 'No Content' });
-      await until(() => expect(text()).toContain('Balance saved.'));
-      const counted = aBalance({ amountMinor: 123450, asOf: localToday() });
-      await reloaded([BANK, { ...CASH, balances: [counted] }, OLD]);
-      expect(card('ZZ-Cash').textContent).toContain('Your count of');
-      expect(card('ZZ-Cash').querySelector('form')).toBeNull();
-      expect(document.activeElement?.getAttribute('aria-label')).toContain('ZZ-Cash');
-    });
-
-    it('takes 0 for an empty account', async () => {
-      await open();
-      await choose('ZZ-Cash', /Set the balance/);
-      await save('0');
-
-      const req = http.expectOne(SET);
-      expect(req.request.body).toMatchObject({ amountMinor: 0 });
-      req.flush(null, { status: 204, statusText: 'No Content' });
-      await reloaded();
-    });
-
-    it('sends a debt with a minus, in the currency that you choose', async () => {
-      await open();
-      await choose('ZZ-Cash', /Set the balance/);
-      fill(card('ZZ-Cash'), 'select', 'JPY');
-      card('ZZ-Cash').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
-      await save('300');
-
-      const req = http.expectOne(SET);
-      expect(req.request.body).toMatchObject({ currency: 'JPY', amountMinor: -300 });
-      req.flush(null, { status: 204, statusText: 'No Content' });
-      await reloaded();
-    });
-
-    it('sends nothing for an empty amount and puts the focus on it', async () => {
-      await open();
-      await choose('ZZ-Cash', /Set the balance/);
-      button(card('ZZ-Cash'), 'Save').click();
-      await settle();
-
-      expect(card('ZZ-Cash').querySelector('.field-error')).not.toBeNull();
-      await until(() => expect(document.activeElement?.id).toBe('balance-amount-2'));
-    });
-
-    it('sends nothing while the digits of the currency are not known', async () => {
-      harness = await RouterTestingHarness.create();
-      await harness.navigateByUrl('/accounts', AccountsPage);
-      await answer('/api/currencies', { items: [] });
-      await answer('/api/storages', { items: [CASH] });
-      await settle();
-      await choose('ZZ-Cash', /Set the balance/);
-      await save('100');
-
-      expect(card('ZZ-Cash').querySelector('.field-error')?.textContent).toContain(
-        'Choose a currency.',
-      );
-    });
-
-    it('closes with Cancel, sends nothing and returns the focus', async () => {
-      await open();
-      await choose('ZZ-Cash', /Set the balance/);
-      button(card('ZZ-Cash'), 'Cancel').click();
-      await settle();
-
-      expect(card('ZZ-Cash').querySelector('form')).toBeNull();
-      expect(document.activeElement?.getAttribute('aria-label')).toContain('ZZ-Cash');
-    });
-
-    it('keeps the form and reads the list again when the answer is lost', async () => {
-      await open();
-      await choose('ZZ-Cash', /Set the balance/);
-      await save('100');
-      http.expectOne(SET).error(new ProgressEvent('error'));
-      await reloaded();
-
-      expect(card('ZZ-Cash').querySelector('[role="alert"]')?.textContent).toContain(
-        'Connection lost',
-      );
-      expect(card('ZZ-Cash').querySelector('form')).not.toBeNull();
-    });
+    const items = await Promise.all((await menu.getItems()).map((item) => item.getText()));
+    expect(items).toEqual(['Rename', 'Archive', 'Delete']);
   });
 
   it('archives through the menu, says so and moves focus to the list heading', async () => {
@@ -355,6 +250,19 @@ describe('AccountsPage', () => {
     await reloaded([BANK, { ...CASH, archived: true }, OLD]);
     await until(() => expect(text()).toContain('Account archived.'));
     expect(document.activeElement?.id).toBe('accounts-heading');
+  });
+
+  it('does not save a new name while the account is being archived', async () => {
+    await open();
+    await choose('ZZ-Cash', /Archive/);
+    const archive = http.expectOne('/api/storages/2');
+    await choose('ZZ-Cash', /Rename/);
+    root().querySelector('form.rename')!.dispatchEvent(new Event('submit'));
+    await settle();
+
+    http.expectNone('/api/storages/2');
+    archive.flush(null, { status: 204, statusText: 'No Content' });
+    await reloaded([BANK, { ...CASH, archived: true }, OLD]);
   });
 
   it('asks before it deletes, then deletes and says so', async () => {

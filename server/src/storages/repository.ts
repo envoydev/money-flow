@@ -170,45 +170,6 @@ export async function createStorage(
   });
 }
 
-export interface BalanceCount extends Balance {
-  readonly today: string;
-}
-
-/**
- * Saves how much money of one currency the user counted in an account today. The stored amount is the
- * one at the start of the day: the count without what the records of the day moved, because the user
- * counted after them.
- * @returns False when the user has no such account.
- */
-export async function setBalance(
-  pool: pg.Pool,
-  userId: number,
-  id: number,
-  { currency, amountMinor, today }: BalanceCount,
-): Promise<boolean> {
-  return inTransaction(pool, async (client) => {
-    // A new or changed record takes FOR SHARE here, so none falls between the sum and the write.
-    await client.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
-    const { rowCount } = await client.query(
-      `INSERT INTO storage_openings (user_id, storage_id, currency, amount_minor, as_of, from_bank)
-       SELECT s.user_id, s.id, $3, $4::bigint - COALESCE((
-                SELECT SUM(${SIGNED_AMOUNT})
-                  FROM records r
-                 WHERE r.user_id = s.user_id AND r.storage_id = s.id AND r.currency = $3
-                   AND r.storage_basis IS NULL AND ${RECORD_DAY} = $5::date), 0), $5::date, FALSE
-         FROM storages s
-        WHERE s.user_id = $1 AND s.id = $2
-       ON CONFLICT (storage_id, currency) DO UPDATE
-         SET amount_minor = EXCLUDED.amount_minor,
-             as_of = EXCLUDED.as_of,
-             from_bank = FALSE,
-             updated_at = now()`,
-      [userId, id, currency, amountMinor, today],
-    );
-    return rowCount === 1;
-  });
-}
-
 export interface StorageChange {
   readonly name?: string;
   readonly archived?: boolean;

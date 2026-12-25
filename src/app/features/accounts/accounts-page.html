@@ -68,7 +68,6 @@
             <li>
               <app-account-card
                 [account]="row"
-                [currencies]="currencyItems()"
                 [listVersion]="listVersion()"
                 (changed)="onChanged($event)"
                 (listChanged)="onListChanged($event)"
@@ -88,7 +87,6 @@
               <li>
                 <app-account-card
                   [account]="row"
-                  [currencies]="currencyItems()"
                   [listVersion]="listVersion()"
                   (changed)="onChanged($event)"
                   (listChanged)="onListChanged($event)"

@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { sendApi } from './api-error';
-import { BalanceCount, Move, NewMove, NewStorage, Storage } from './api-types';
+import { Move, NewMove, NewStorage, Storage } from './api-types';
 
 export const STORAGES_URL = '/api/storages';
 export const MOVES_URL = '/api/moves';
@@ -26,10 +26,6 @@ export class StoragesApi {
 
   async setArchived(id: number, archived: boolean): Promise<void> {
     await sendApi(this.#http.patch<null>(`${STORAGES_URL}/${id}`, { archived }));
-  }
-
-  async setBalance(id: number, count: BalanceCount): Promise<void> {
-    await sendApi(this.#http.put<null>(`${STORAGES_URL}/${id}/balance`, count));
   }
 
   async remove(id: number): Promise<void> {

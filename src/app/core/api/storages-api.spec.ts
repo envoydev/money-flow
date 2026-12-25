@@ -82,16 +82,6 @@ describe('StoragesApi', () => {
     await restored;
   });
 
-  it('sets how much money is on a storage today', async () => {
-    const count = { currency: 'UAH', amountMinor: -2500, today: '2026-03-14' };
-    const result = api.setBalance(7, count);
-    const req = httpMock.expectOne('/api/storages/7/balance');
-    expect(req.request.method).toBe('PUT');
-    expect(req.request.body).toEqual(count);
-    req.flush(null, { status: 204, statusText: 'No Content' });
-    await result;
-  });
-
   it('deletes a storage', async () => {
     const result = api.remove(7);
     const req = httpMock.expectOne('/api/storages/7');

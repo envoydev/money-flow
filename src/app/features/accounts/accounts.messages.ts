@@ -41,11 +41,6 @@ export const ACCOUNTS_MESSAGES = translations({
     renamed: 'Account renamed.',
     bankBalanceOf: (day: string) => `Bank balance of ${day}`,
     yourCountOf: (day: string) => `Your count of ${day}`,
-    setBalance: 'Set the balance',
-    balanceHint:
-      'First add the payments that you already made today. A payment of today that you add later comes off this sum. If you correct or delete a payment of today, set the balance again.',
-    balanceSaved: 'Balance saved.',
-    chooseCurrency: 'Choose a currency.',
     archivedNotice: 'Account archived.',
     restored: 'Account restored.',
     deleted: 'Account deleted.',
@@ -105,11 +100,6 @@ export const ACCOUNTS_MESSAGES = translations({
     renamed: 'Рахунок перейменовано.',
     bankBalanceOf: (day: string) => `Залишок банку на ${day}`,
     yourCountOf: (day: string) => `Ваш підрахунок від ${day}`,
-    setBalance: 'Вказати залишок',
-    balanceHint:
-      'Спершу додайте платежі, які ви вже зробили сьогодні. Сьогоднішній платіж, доданий пізніше, зменшить цю суму. Якщо ви виправите або видалите сьогоднішній платіж, вкажіть залишок ще раз.',
-    balanceSaved: 'Залишок збережено.',
-    chooseCurrency: 'Виберіть валюту.',
     archivedNotice: 'Рахунок перенесено в архів.',
     restored: 'Рахунок повернуто.',
     deleted: 'Рахунок видалено.',

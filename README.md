@@ -10,7 +10,7 @@ A personal money tracker for one household. The Angular app talks to a Node HTTP
 - **Bills:** what is to pay, overdue and paid in the period. 'Mark as paid' turns a bill into a spend, and Undo turns it back.
 - **Savings:** what each saving and each sum set aside for spending holds, with a target amount and a date when you set them. Money put into a saving leaves the account you name.
 - **From where:** each spend shows the card, the wallet or the saving that paid it. For a record from the sheets the bank's payments name it, with 'probably' where no payment proves it; pick another account on the transaction's page and the next import keeps your choice. These accounts do not move a balance.
-- **Balances:** a card shows the bank's own figure and its day, plus the transactions that you typed in the app for later days. For cash, count it and use 'Set the balance' in the account's menu.
+- **Balances:** a card shows the bank's own figure and its day, plus the transactions that you typed in the app for later days. Nobody types a balance over: only a spend, an income, a move or a newer amount of the bank changes it.
 - **Language and theme:** English or Ukrainian, switched in Settings or on the sign-in page, and a light, dark or system theme, switched in the menu or in Settings. Both are kept in the browser.
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
@@ -295,11 +295,11 @@ The first time only, update the app itself before step 1, as in Keeping the data
    docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:check -- <username> /import
    ```
 
-7. When you counted your cash, open the wallet's menu in the app and use 'Set the balance'.
+Nobody can change a balance by hand. After an account is added, only a spend, an income, a move or a newer amount of the bank changes it, so each change has a record behind it. To put the first money in a wallet, add an income into it and take the mark off 'Include in totals', so that it does not count as income of the month. When you count the cash and it differs, add a spend or an income for the difference.
 
-Between the bank's amount and yours, the one of the later day wins, and yours wins on the same day. The import never replaces an amount with no day, which is one that you typed when you added the account; 'Set the balance' gives such an account a day.
+The import never replaces an amount with no day, which is one that you typed when you added the account. A wallet that was counted with the earlier 'Set the balance' keeps that amount and its day.
 
-Migration 0023 adds the day of an amount. Its down file deletes each amount that has a day: the next import brings back the bank's, but your own counts are lost. So take a dump before you run it.
+Migration 0023 adds the day of an amount. Its down file deletes each amount that has a day, and the next import brings back the bank's. A count from the earlier 'Set the balance' does not come back, so take a dump before you run it.
 
 ## Development server
 

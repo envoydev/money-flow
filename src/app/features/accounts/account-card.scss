@@ -33,12 +33,6 @@ header {
   gap: var(--space-1);
 }
 
-.count {
-  display: grid;
-  gap: var(--space-3);
-  margin-block-start: var(--space-2);
-}
-
 mat-form-field {
   inline-size: 100%;
 }
@@ -55,8 +49,7 @@ h3 {
 
 .kind,
 .none,
-.counted-on,
-.hint {
+.counted-on {
   color: var(--color-muted-text);
   font: var(--mat-sys-body-medium);
 }

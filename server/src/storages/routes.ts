@@ -12,12 +12,10 @@ import {
   UNIQUE_VIOLATION,
 } from '../http/validation.ts';
 import {
-  type BalanceCount,
   createStorage,
   deleteStorage,
   listStorages,
   MAX_STORAGES,
-  setBalance,
   STORAGE_KINDS,
   type StorageChange,
   type StorageKind,
@@ -94,20 +92,6 @@ const listSchema = {
     type: 'object',
     additionalProperties: false,
     properties: { today: { type: 'string', pattern: DAY_PATTERN } },
-  },
-} as const;
-
-const balanceSchema = {
-  params: idParams,
-  body: {
-    type: 'object',
-    additionalProperties: false,
-    required: ['currency', 'amountMinor', 'today'],
-    properties: {
-      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
-      amountMinor: { type: 'integer', minimum: -MAX_AMOUNT, maximum: MAX_AMOUNT },
-      today: { type: 'string', pattern: DAY_PATTERN },
-    },
   },
 } as const;
 
@@ -208,27 +192,6 @@ export const storagesPlugin = fp<StoragesPluginOptions>(
           },
           'storage updated',
         );
-        return reply.code(204).send();
-      },
-    );
-
-    app.put<{ Params: { id: string }; Body: BalanceCount }>(
-      '/api/storages/:id/balance',
-      { schema: balanceSchema, onRequest: app.requireAuth },
-      async (request, reply) => {
-        const { user } = authOf(request);
-        const id = Number(request.params.id);
-        realDay(request.body.today, 'today');
-        let saved: boolean;
-        try {
-          saved = await setBalance(pool, user.id, id, request.body);
-        } catch (error) {
-          if (pgErrorOf(error)?.code === FOREIGN_KEY_VIOLATION)
-            throw invalid('currency_unknown', 'Unknown currency.', undefined, error);
-          throw error;
-        }
-        if (!saved) throw notFound();
-        request.log.info({ userId: user.id, storageId: id }, 'storage balance set');
         return reply.code(204).send();
       },
     );

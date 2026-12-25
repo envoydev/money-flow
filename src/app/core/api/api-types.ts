@@ -100,10 +100,6 @@ export interface StorageBalance extends Balance {
   fromBank: boolean;
 }
 
-export interface BalanceCount extends Balance {
-  today: string;
-}
-
 export interface Storage {
   id: number;
   name: string;
