@@ -53,11 +53,25 @@ interface BalanceRow {
   from_bank: boolean | null;
 }
 
-const SIGNED_AMOUNT = `CASE WHEN r.direction = 'spend' OR (r.direction = 'transfer' AND r.move_id IS NULL)
+export const SIGNED_AMOUNT = `CASE WHEN r.direction = 'spend' OR (r.direction = 'transfer' AND r.move_id IS NULL)
                 THEN -r.amount_minor ELSE r.amount_minor END`;
 
 // A paid bill keeps the day it was due in occurred_on.
-const RECORD_DAY = 'COALESCE(r.paid_on, r.occurred_on)';
+export const RECORD_DAY = 'COALESCE(r.paid_on, r.occurred_on)';
+
+/** The key of the wallet in the bank files. */
+export const WALLET_KEY = 'cash';
+
+// The import counts the cash that a bank gave or took up to the day of that bank's own amount, so a move
+// that the user typed for the same cash is in the wallet already.
+const CASH_OF_A_BANK = `
+  EXISTS (SELECT 1 FROM storages AS wallet
+            JOIN records AS leg ON leg.user_id = r.user_id AND leg.move_id = r.move_id
+                               AND leg.id <> r.id AND leg.currency = r.currency
+            JOIN storage_openings AS bank ON bank.user_id = leg.user_id AND bank.storage_id = leg.storage_id
+                                         AND bank.currency = leg.currency
+           WHERE wallet.id = r.storage_id AND wallet.bank_key = '${WALLET_KEY}'
+             AND o.from_bank AND bank.from_bank AND ${RECORD_DAY} <= bank.as_of)`;
 
 // A record with a basis only says where its money came from: the incomes beside it are not there, so
 // counting it would make the balance false. An amount of the bank is the money at the end of its day,
@@ -78,7 +92,8 @@ const LIST_SQL = `
      WHERE r.user_id = $1 AND r.storage_id IS NOT NULL AND r.storage_basis IS NULL
        AND (o.as_of IS NULL
             OR ((${RECORD_DAY} > o.as_of OR (${RECORD_DAY} = o.as_of AND NOT o.from_bank))
-                AND ($2::date IS NULL OR ${RECORD_DAY} <= $2::date)))
+                AND ($2::date IS NULL OR ${RECORD_DAY} <= $2::date)
+                AND NOT ${CASH_OF_A_BANK}))
   ), sums AS (
     SELECT storage_id, currency, SUM(amount_minor)::bigint AS amount_minor
       FROM movements

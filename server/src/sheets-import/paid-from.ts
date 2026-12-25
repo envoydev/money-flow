@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import type { StorageBasis } from '../records/account.ts';
-import type { StorageKind } from '../storages/repository.ts';
+import { RECORD_DAY, SIGNED_AMOUNT, WALLET_KEY, type StorageKind } from '../storages/repository.ts';
 
 /** What `tools.bank.compare` found out about the accounts that paid the spends. */
 export interface PaidFrom {
@@ -156,6 +156,15 @@ async function ensureAccounts(
   return { idOf: new Map(rows.map((row) => [row.key, row.id])), matchedByName: rowCount ?? 0 };
 }
 
+// The wallet starts from a count, and no later figure of a bank holds the cash spends of the sheets, so
+// they come off here.
+const WALLET_SPENDS = `
+  SELECT SUM(${SIGNED_AMOUNT})
+    FROM records AS r JOIN storages AS wallet ON wallet.id = r.storage_id
+   WHERE wallet.bank_key = '${WALLET_KEY}'
+     AND r.user_id = $1 AND r.storage_id = b.storage_id AND r.currency = b.currency
+     AND r.storage_basis IS NOT NULL AND COALESCE(${RECORD_DAY}, r.period_start) > b.as_of`;
+
 /** The newest day wins; an amount that the user typed with no day always stays. */
 async function setBankBalances(
   client: pg.PoolClient,
@@ -168,7 +177,7 @@ async function setBankBalances(
   );
   const { rowCount } = await client.query(
     `INSERT INTO storage_openings AS o (user_id, storage_id, currency, amount_minor, as_of, from_bank)
-     SELECT $1, b.storage_id, b.currency, b.amount_minor, b.as_of, TRUE
+     SELECT $1, b.storage_id, b.currency, b.amount_minor + COALESCE((${WALLET_SPENDS}), 0), b.as_of, TRUE
        FROM unnest($2::bigint[], $3::text[], $4::bigint[], $5::date[])
               AS b (storage_id, currency, amount_minor, as_of)
      ON CONFLICT (storage_id, currency) DO UPDATE
@@ -214,7 +223,7 @@ async function nameBankRows(
   );
 }
 
-/** Names the account of each spend that has none yet, and sets the balances that the banks gave. */
+/** Names the account of each spend that has none yet, and sets the balances of the banks and the wallet. */
 export async function namePaidFrom(
   client: pg.PoolClient,
   userId: number,

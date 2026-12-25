@@ -208,6 +208,13 @@ describe('AccountsPage', () => {
       expect(lines('ZZ-Cash')).toEqual(['50.00 UAH']);
     });
 
+    it("calls the cash count of the sheets yours, not the bank's", async () => {
+      const counted = aBalance({ amountMinor: 700, asOf: '2026-03-15', fromBank: true });
+      await open([{ ...CASH, balances: [counted] }]);
+
+      expect(lines('ZZ-Cash')).toEqual(['7.00 UAH Your count of 15 Mar 2026']);
+    });
+
     it('is asked for with the day of today', async () => {
       harness = await RouterTestingHarness.create();
       await harness.navigateByUrl('/accounts', AccountsPage);

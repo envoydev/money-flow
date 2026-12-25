@@ -14,6 +14,7 @@ import {
 import { createTestUser, type TestUser } from '../../test/users.ts';
 import { payBill } from '../bills/repository.ts';
 import { migrate } from '../db/migrate.ts';
+import { createMove } from '../moves/repository.ts';
 import { changeRecord } from '../records/repository.ts';
 import { listStorages } from '../storages/repository.ts';
 import { importChecked } from './checked-import.ts';
@@ -296,6 +297,106 @@ describe('the balances of the banks', () => {
     expect(await balancesOf('ZZ-Dollars')).toEqual([
       { currency: 'USD', amountMinor: 0, asOf: '2026-03-20', fromBank: true },
     ]);
+  });
+});
+
+describe('the balance of the wallet', () => {
+  const COUNTED = '2026-03-18';
+
+  function withCount() {
+    const fixture = anExtraction();
+    fixture.records[0] = aRecord({ id: FIRST, date: COUNTED, amount: '1' });
+    fixture.records[1] = { ...fixture.records[1]!, date: '2026-03-20', amount: '20' };
+    const paidFrom = aPaidFrom(fixture.records);
+    const balance = { currency: 'UAH', amountMinor: 50000, asOf: COUNTED };
+    paidFrom.accounts = [CARD, { ...CASH, balance }];
+    return { ...fixture, paidFrom };
+  }
+
+  async function wallet() {
+    return (await storages()).find((storage) => storage.name === 'ZZ-Wallet')!;
+  }
+
+  async function addToWallet(day: string, amountMinor: number): Promise<void> {
+    await pool.query(
+      `INSERT INTO records (user_id, occurred_on, period_start, period_end, amount_minor, currency, direction, label, storage_id)
+       VALUES ($1, $2, '2026-03-16', '2026-04-15', $3, 'UAH', 'spend', 'ZZ-app', $4)`,
+      [alice.id, day, amountMinor, (await wallet()).id],
+    );
+  }
+
+  it('is the count less the cash spends of the sheets after its day', async () => {
+    await load(withCount());
+
+    expect((await wallet()).balances).toEqual([
+      { currency: 'UAH', amountMinor: 48000, asOf: COUNTED, fromBank: true },
+    ]);
+  });
+
+  it('takes a spend with no day for one of the start of its period', async () => {
+    const fixture = withCount();
+    fixture.records[1] = {
+      ...fixture.records[1]!,
+      date: null,
+      period_start: '2026-04-16',
+      period_end: '2026-05-15',
+    };
+    fixture.paidFrom.records = aPaidFrom(fixture.records).records;
+    await load(fixture);
+
+    expect((await wallet()).balances[0]?.amountMinor).toBe(48000);
+  });
+
+  it('goes down once with a spend that you type, before and after the next import', async () => {
+    await load(withCount());
+    await addToWallet('2026-03-20', 700);
+    expect((await wallet()).balances[0]?.amountMinor).toBe(47300);
+
+    expect((await load(withCount())).bankBalances).toEqual({ set: 0, kept: 1 });
+    expect((await wallet()).balances[0]?.amountMinor).toBe(47300);
+  });
+
+  it('does not take off a sheet spend that you moved to another account', async () => {
+    await load(withCount());
+    await choose(SECOND, await addStorage('ZZ-mine'));
+    await load(withCount());
+
+    expect((await wallet()).balances[0]?.amountMinor).toBe(50000);
+  });
+
+  it.each([
+    ['of a day that the bank gave is in the balance already', '2026-03-25', 48000],
+    ['of a later day goes in', '2026-03-26', 48900],
+  ])('cash that you moved in from a bank %s', async (_what, day, expected) => {
+    const fixture = withCount();
+    const card = { currency: 'UAH', amountMinor: 90000, asOf: '2026-03-25' };
+    fixture.paidFrom.accounts[0] = { ...CARD, balance: card };
+    await load(fixture);
+    const cardId = (await storages()).find((storage) => storage.name === 'ZZ-Card')!.id;
+    await createMove(pool, alice.id, {
+      occurredOn: day,
+      from: { storageId: cardId, amountMinor: -900, currency: 'UAH' },
+      to: { storageId: (await wallet()).id, amountMinor: 900, currency: 'UAH' },
+    });
+    expect((await wallet()).balances[0]?.amountMinor).toBe(expected);
+
+    await load(fixture);
+    expect((await wallet()).balances[0]?.amountMinor).toBe(expected);
+  });
+
+  it('goes up by hryvnias that you got for dollars of a bank', async () => {
+    const fixture = withCount();
+    const dollars = { currency: 'USD', amountMinor: 90000, asOf: '2026-03-25' };
+    fixture.paidFrom.accounts[0] = { ...CARD, balance: dollars };
+    await load(fixture);
+    const cardId = (await storages()).find((storage) => storage.name === 'ZZ-Card')!.id;
+    await createMove(pool, alice.id, {
+      occurredOn: '2026-03-20',
+      from: { storageId: cardId, amountMinor: -100, currency: 'USD' },
+      to: { storageId: (await wallet()).id, amountMinor: 4000, currency: 'UAH' },
+    });
+
+    expect((await wallet()).balances[0]?.amountMinor).toBe(52000);
   });
 });
 

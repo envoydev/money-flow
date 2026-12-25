@@ -21,7 +21,7 @@ MIN_SAME_NOTES_PERCENT = 70
 CLOSED_AFTER = timedelta(days=180)
 
 JAR, STATEMENT = "jar-", "ukrsib-"
-CASH_ACCOUNT = {"key": CASH, "name": "Cash wallet", "kind": "wallet", "closed": False, "balance": None}
+CASH_ACCOUNT = {"key": CASH, "name": "Cash wallet", "kind": "wallet", "closed": False}
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,7 @@ def build(
     told: dict,
     marked: frozenset[str],
     likely: Likely,
+    wallet: dict | None,
 ) -> PaidFrom:
     """The accounts, one entry for each spend of the extraction, and the payments that the app holds as records."""
     spends = [record for record in records if record["direction"] == "spend"]
@@ -56,7 +57,7 @@ def build(
         for raw in spends
         for account, basis, _ in [found[raw["id"]]]
     ]
-    content = {"accounts": _accounts(rows, balances, named), "records": entries, "bankRows": bank_rows}
+    content = {"accounts": _accounts(rows, balances, named, wallet), "records": entries, "bankRows": bank_rows}
     return PaidFrom(content, Counter(way for _, _, way in found.values()))
 
 
@@ -82,7 +83,7 @@ def _account_name(account: str, currency: str) -> str:
     return f"Monobank {name}" if currency == "UAH" else f"Monobank {name} {currency}"
 
 
-def _accounts(rows: list[BankRow], balances: list[BankBalance], named: set[str]) -> list[dict]:
+def _accounts(rows: list[BankRow], balances: list[BankBalance], named: set[str], wallet: dict | None) -> list[dict]:
     names = account_names(rows, balances)
     # The app refuses an amount in a currency that it does not have.
     balance_of = {balance.account: balance for balance in balances if balance.currency in CURRENCIES.values()}
@@ -100,7 +101,7 @@ def _accounts(rows: list[BankRow], balances: list[BankBalance], named: set[str])
         }
         for key in sorted((named - {CASH}) | balance_of.keys(), key=names.__getitem__)
     ]
-    return accounts + ([CASH_ACCOUNT] if CASH in named else [])
+    return accounts + ([CASH_ACCOUNT | {"balance": wallet}] if CASH in named or wallet else [])
 
 
 def _balance(balance: BankBalance | None) -> dict | None:

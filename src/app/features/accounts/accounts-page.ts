@@ -89,7 +89,7 @@ export class AccountsPage {
         currency: b.currency,
         text: formatMoney(b.amountMinor, exponents.get(b.currency) ?? 0, b.currency),
         debt: b.amountMinor < 0,
-        countedOn: this.#countedOn(b),
+        countedOn: this.#countedOn(b, account.kind),
       })),
     }));
   });
@@ -151,10 +151,11 @@ export class AccountsPage {
     });
   }
 
-  #countedOn({ asOf, fromBank }: StorageBalance): string {
+  /** The import gives the wallet its amount too, but that is a count of the user in the sheets. */
+  #countedOn({ asOf, fromBank }: StorageBalance, kind: Storage['kind']): string {
     if (asOf === null) return '';
     const day = formatDay(asOf, this.#core());
-    return fromBank ? this.m().bankBalanceOf(day) : this.m().yourCountOf(day);
+    return fromBank && kind !== 'wallet' ? this.m().bankBalanceOf(day) : this.m().yourCountOf(day);
   }
 
   protected forgetAwaitedHeading(): void {

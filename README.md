@@ -10,7 +10,7 @@ A personal money tracker for one household. The Angular app talks to a Node HTTP
 - **Bills:** what is to pay, overdue and paid in the period. 'Mark as paid' turns a bill into a spend, and Undo turns it back.
 - **Savings:** what each saving and each sum set aside for spending holds, with a target amount and a date when you set them. Money put into a saving leaves the account you name.
 - **From where:** each spend shows the card, the wallet or the saving that paid it. For a record from the sheets the bank's payments name it, with 'probably' where no payment proves it; pick another account on the transaction's page and the next import keeps your choice. These accounts do not move a balance.
-- **Balances:** a card shows the bank's own figure and its day, plus the transactions that you typed in the app for later days. Nobody types a balance over: only a spend, an income, a move or a newer amount of the bank changes it.
+- **Balances:** a card shows the bank's own figure and its day, plus the transactions that you typed in the app for later days. Nobody types a balance over: only a spend, an income, a move or a newer amount of the bank changes it. The wallet starts from the last cash count of the sheets.
 - **Language and theme:** English or Ukrainian, switched in Settings or on the sign-in page, and a light, dark or system theme, switched in the menu or in Settings. Both are kept in the browser.
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
@@ -295,7 +295,9 @@ The first time only, update the app itself before step 1, as in Keeping the data
    docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:check -- <username> /import
    ```
 
-Nobody can change a balance by hand. After an account is added, only a spend, an income, a move or a newer amount of the bank changes it, so each change has a record behind it. To put the first money in a wallet, add an income into it and take the mark off 'Include in totals', so that it does not count as income of the month. When you count the cash and it differs, add a spend or an income for the difference.
+Nobody can change a balance by hand. After an account is added, only a spend, an income, a move or a newer amount of the bank changes it, so each change has a record behind it. When you count the cash and it differs, add a spend or an income for the difference.
+
+The wallet has no bank, so its balance starts from the cash count that the sheets keep. Name that count once in `private/bank/told.json`, with the words that the sheets use for it: `"cash_count": "<name>"`. The balance is then the count at the end of the newest period that is over, plus the cash taken from the banks after it, less the cash put back into them and the later cash spends. Hryvnias that you changed into dollars or euro after the count are not taken off, because no file says how many they were; the next count sets it right.
 
 The import never replaces an amount with no day, which is one that you typed when you added the account. A wallet that was counted with the earlier 'Set the balance' keeps that amount and its day.
 

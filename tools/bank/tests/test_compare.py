@@ -29,6 +29,7 @@ class Folder:
         self.accounts = {"zz-980": 980}
         self.payments = {"zz-980": []}
         self.records = []
+        self.counts = []
         self.log = None
         for number in range(FILLERS):
             day = f"2025-03-{number + 1:02}"
@@ -69,6 +70,11 @@ class Folder:
             | fields
         )
 
+    def count_cash(self, label, period_end, amount):
+        self.counts.append(
+            {"kind": "on_hand", "label": label, "currency": "UAH", "amount": amount, "period_end": period_end}
+        )
+
     def save(self, broken_balances=0, broken_by=100, skip_month=None, balance_off=0):
         accounts = [{"id": name, "type": name.split("-")[0], "currencyCode": code} for name, code in self.accounts.items()]
         folder = self.bank / "monobank"
@@ -92,6 +98,7 @@ class Folder:
         (folder / "client-info.json").write_text(json.dumps(info), encoding="utf-8")
         lines = [json.dumps(record) for record in self.records]
         (self.analysis / "records.jsonl").write_text("\n".join(lines), encoding="utf-8")
+        (self.analysis / "balances.jsonl").write_text("\n".join(map(json.dumps, self.counts)), encoding="utf-8")
 
     def run(self, **options):
         self.save(**options)
@@ -327,6 +334,23 @@ class OutputTests(unittest.TestCase):
         self.assertIn("stopped: told.json", out)
         self.assertFalse((self.folder.bank / "to-add.json").exists())
         self.assertFalse((self.folder.analysis / "paid-from.json").exists())
+
+    def test_the_cash_count_that_the_user_named_gives_the_wallet_its_balance(self):
+        self.folder.count_cash("ZZ-notes", "2025-02-28", "120.50")
+        (self.folder.bank / "told.json").write_text('{"cash_count": "ZZ-notes"}', encoding="utf-8")
+        self.folder.pay("n1", "2025-03-10", -5_000, mcc=6011)
+        _, out = self.folder.run()
+        balances = {account["key"]: account["balance"] for account in self.folder.paid_from()["accounts"]}
+        self.assertEqual((balances["cash"]["amountMinor"], balances["cash"]["asOf"]), (17_050, "2025-02-28"))
+        self.assertIn("balances: 2 accounts", out)
+
+    def test_a_cash_count_that_no_sheet_has_stops_the_run_before_it_writes(self):
+        (self.folder.bank / "told.json").write_text('{"cash_count": "ZZ-typo"}', encoding="utf-8")
+        code, out = self.folder.run()
+        self.assertEqual(code, 1)
+        self.assertIn("stopped: told.json", out)
+        self.assertNotIn("ZZ-typo", out)
+        self.assertFalse((self.folder.bank / "to-add.json").exists())
 
     def test_every_written_file_is_for_the_user_alone(self):
         self.folder.run()

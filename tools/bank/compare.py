@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 
-from tools.bank import download, labels, likely, missing, moves, overview, paid_from, tables, ukrsib
+from tools.bank import download, labels, likely, missing, moves, overview, paid_from, tables, ukrsib, wallet
 from tools.bank.match import DAYS_BEFORE_ROUNDED, PASSES, SAME_DAY, SAME_DAY_ROUNDED, BankRow, Match, Result, SheetRow, match, sheet_row
 from tools.sheets import inventory
 
@@ -15,8 +15,9 @@ DOWNLOAD_DIRNAME, STATEMENTS_DIRNAME = "monobank", "ukrsibbank"
 # The privacy check reads JSON files only, so it gets the texts of the PDF statements from this one.
 TEXTS_FILE = "texts.json"
 OVERVIEW_FILE, NAMES_FILE = "overview.md", "open-names.md"
-# What the user said about payments that the banks cannot explain; the keys are read in moves.told and paid_from.
+# What the user said about payments that the banks cannot explain; the keys are read in moves.told, paid_from and wallet.
 TOLD_FILE = "told.json"
+COUNTS_FILE = "balances.jsonl"
 MISSING_FILE, DEFAULTS_FILE, TO_ADD_FILE = "missing.md", "missing-defaults.json", "to-add.json"
 REVIEW_FILE, RULES_FILE, CHANGED_FILE = "review.md", "rules.md", "app-changed.tsv"
 LABELS_FILE = "bank-labels.json"
@@ -74,11 +75,11 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
         return 1
     try:
         paid_from.account_names(loaded.rows, loaded.balances)
+        in_wallet = wallet.balance(loaded.rows, loaded.balances, _read_lines(analysis_dir / COUNTS_FILE), known.get("cash_count"))
     except ValueError as error:
         print(f"stopped: {error}")
         return 1
-    lines = (analysis_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()
-    raw_records = {record["id"]: record for record in map(json.loads, lines)}
+    raw_records = {record["id"]: record for record in _read_lines(analysis_dir / "records.jsonl")}
     records = [sheet_row(record) for record in raw_records.values()]
     pairs = moves.own_pairs(loaded.rows)
     moved = frozenset(row_id for pair in pairs for row_id in pair)
@@ -101,7 +102,7 @@ def run(bank_dir: Path, analysis_dir: Path) -> int:
     marked = _write_missing(bank_dir, open_rows, choices)
     tables.write_json(analysis_dir / LABELS_FILE, _bank_labels(changes.additions, raw_records))
     probable = likely.find(loaded.rows, records, result)
-    paid = paid_from.build(loaded.rows, loaded.balances, list(raw_records.values()), result.matches, known, marked, probable)
+    paid = paid_from.build(loaded.rows, loaded.balances, list(raw_records.values()), result.matches, known, marked, probable, in_wallet)
     tables.write_json(analysis_dir / PAID_FROM_FILE, paid.content)
     _write_rules(bank_dir / RULES_FILE, rules, loaded.rows, result)
     _write_review(bank_dir, loaded, records, result, changes, choices, returned)
@@ -309,6 +310,10 @@ def _without_returned(result: Result, returned: list[tuple[str, str]]) -> Result
     """Sets aside the money that came back, unless a sheet record holds a side of it: then the user has to see it."""
     aside = {row_id for pair in returned if not _records_of(result, *pair) for row_id in pair}
     return _set_aside(result, aside)
+
+
+def _read_lines(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def _read_told(path: Path) -> dict:

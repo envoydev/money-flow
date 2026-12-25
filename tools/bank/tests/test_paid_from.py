@@ -42,9 +42,9 @@ def balance(account, amount, day="2025-12-31", currency="UAH"):
     return BankBalance(account, currency, amount, date.fromisoformat(day))
 
 
-def build(records, rows=(), matches=(), told=None, marked=(), likely=None, can_pay=True, by_chance=(), balances=()):
+def build(records, rows=(), matches=(), told=None, marked=(), likely=None, can_pay=True, by_chance=(), balances=(), wallet=None):
     probable = SimpleNamespace(accounts=likely or {}, by_chance=set(by_chance), can_pay=lambda account, record_id: can_pay)
-    return paid_from.build([FIRST, *rows, LAST], list(balances), records, matches, told or {}, frozenset(marked), probable)
+    return paid_from.build([FIRST, *rows, LAST], list(balances), records, matches, told or {}, frozenset(marked), probable, wallet)
 
 
 def answers(*args, **options):
@@ -257,6 +257,13 @@ class AccountTests(unittest.TestCase):
 
     def test_a_balance_in_a_currency_that_the_app_does_not_know_is_left_out(self):
         self.assertEqual(build([], balances=[balance("zz-985", 100, currency="985")]).content["accounts"], [])
+
+    def test_the_wallet_gets_its_balance_also_when_it_paid_nothing(self):
+        money = {"currency": "UAH", "amountMinor": 500, "asOf": "2025-11-30"}
+        self.assertEqual(
+            build([], wallet=money).content["accounts"],
+            [{"key": "cash", "name": "Cash wallet", "kind": "wallet", "closed": False, "balance": money}],
+        )
 
     def test_only_a_named_account_is_listed_with_its_kind_and_whether_it_is_closed(self):
         rows = [
