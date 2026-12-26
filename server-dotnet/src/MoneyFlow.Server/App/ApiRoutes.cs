@@ -1,3 +1,5 @@
+using MoneyFlow.Server.Account;
+using MoneyFlow.Server.Auth;
 using MoneyFlow.Server.Http;
 
 namespace MoneyFlow.Server.App;
@@ -10,6 +12,9 @@ internal static class ApiRoutes
     public static void Add(IServiceCollection services)
     {
         services.AddSingleton<IRoutes, HealthRoute>();
+        services.AddSingleton<IRoutes, AuthRoutes>();
+        services.AddSingleton<IRoutes, EmailRoutes>();
+        services.AddSingleton<IRoutes, ResetRoutes>();
     }
 
     /// <summary>Maps the routes of every feature.</summary>

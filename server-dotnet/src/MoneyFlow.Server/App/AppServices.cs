@@ -1,3 +1,4 @@
+using MoneyFlow.Server.Account;
 using MoneyFlow.Server.Auth;
 
 namespace MoneyFlow.Server.App;
@@ -15,6 +16,12 @@ internal static class AppServices
         // Made here and not by the container, because the one who made the connections closes them.
         services.AddSingleton(setup.Database);
         services.AddSingleton<SessionStore>();
+        services.AddSingleton<PasswordWork>();
+        services.AddSingleton<PasswordLimits>();
+        services.AddSingleton<CurrentPassword>();
+        services.AddSingleton<EmailStore>();
+        services.AddSingleton<ResetStore>();
+        services.AddSingleton<ResetMailer>();
         ApiRoutes.Add(services);
     }
 }
