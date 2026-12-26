@@ -8,6 +8,7 @@ internal static class CommandTable
     private static readonly Dictionary<string, Func<string[], Task<int>>> Commands = new(StringComparer.Ordinal)
     {
         ["start"] = _ => ServerProcess.RunAsync(),
+        [HealthCommand.Name] = _ => HealthCommand.RunAsync(Settings.FromEnvironment(), Console.Error),
         ["migrate"] = _ => MigrateCommand.RunAsync(),
         [UserAddCommand.Name] = args =>
             NewPasswordPrompt.UseAsync(UserAddCommand.Name, (tools, ask) => UserAddCommand.RunAsync(args, tools, ask)),

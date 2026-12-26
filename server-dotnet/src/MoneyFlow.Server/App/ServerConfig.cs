@@ -70,7 +70,9 @@ internal sealed record SeedConfig(string Username, string Password, string Folde
 /// <summary>Everything the server reads from its environment.</summary>
 internal sealed record ServerConfig
 {
-    private const int DefaultPort = 8443;
+    /// <summary>The port when none is set.</summary>
+    public const int DefaultPort = 8443;
+
     private const string DefaultLogLevel = "info";
 
     public required int Port { get; init; }

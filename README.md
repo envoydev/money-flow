@@ -1,6 +1,6 @@
 # Money Flow
 
-A personal money tracker for one household. The Angular app talks to a Node HTTPS API in `server/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
+A personal money tracker for one household. The Angular app talks to a .NET HTTPS API in `server-dotnet/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
 
 - **Sheets analysis:** `tools/sheets` reads the budget workbooks and extracts their records for the import. `docs/db/schema.md` explains the tables.
 - **Pages:** Home, Transactions, Budget, Bills, Accounts, Savings, Reports and Settings. The Add button is on every page and opens one form: Spend, Income or Move.
@@ -68,13 +68,13 @@ On its first start, the app creates the user from `SEED_USERNAME` and `SEED_PASS
 Create any other user (the command asks for the password twice; 12 to 256 characters):
 
 ```bash
-docker compose exec -it money-flow npm run user:add -- <username>
+docker compose exec -it money-flow money-flow user:add <username>
 ```
 
 If a password is known to someone else, or a phone that is signed in is lost, set a new password. The command asks for it twice, signs that user out on every device and removes the user's email, because a stranger could have set it; save the email again in Settings afterwards:
 
 ```bash
-docker compose exec -it money-flow npm run user:password -- <username>
+docker compose exec -it money-flow money-flow user:password <username>
 ```
 
 A user who knows the current password changes it in Settings, which signs out every other device. If a stranger knew the password, also check the email on the same page. A user who forgot it uses 'Forgot password?' on the login page, once an email is set up (below).
@@ -122,7 +122,7 @@ docker tag money-flow:local money-flow:prev
 docker compose stop money-flow
 docker compose -f compose.db.yaml exec -T postgres createdb -U postgres -O money_flow money_flow_restore
 docker compose -f compose.db.yaml exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d money_flow_restore < ~/money-flow-backups/money_flow-<date>.dump
-docker compose run --rm -e PGDATABASE=money_flow_restore -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --save /backups/restored.json
+docker compose run --rm -e PGDATABASE=money_flow_restore -v ~/money-flow-backups:/backups money-flow money-flow data:fingerprint --save /backups/restored.json
 ```
 
 - The last command prints the row count of each part. If you saved a fingerprint with the same version of the app when you took the dump, use `--compare` with that file instead: it must print `0 differences`.
@@ -139,11 +139,11 @@ docker compose -f compose.db.yaml exec -T postgres psql -U postgres -v ON_ERROR_
 - If you changed a password after the dump, the old one works again now. Set the new one before you start the app. The first command brings an older dump to the schema that the second one needs:
 
 ```bash
-docker compose run --rm money-flow npm run migrate
-docker compose run --rm money-flow npm run user:password -- <username>
+docker compose run --rm money-flow money-flow migrate
+docker compose run --rm money-flow money-flow user:password <username>
 ```
 
-If you go back to the kept image (below), leave the first command out and put `MONEY_FLOW_IMAGE=money-flow:prev` before the second one.
+If you go back to the kept image (below), leave the first command out and put `MONEY_FLOW_IMAGE=money-flow:prev` before the second one. When the kept image is the Node server, use the commands of 'Back to the Node image' instead.
 
 - Start the app:
 
@@ -162,14 +162,48 @@ MONEY_FLOW_IMAGE=money-flow:prev docker compose up -d --no-build --wait
 ```bash
 docker compose build
 docker compose stop money-flow
-docker compose run --rm -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --save /backups/before.json
+docker compose run --rm -v ~/money-flow-backups:/backups money-flow money-flow data:fingerprint --save /backups/before.json
 docker compose up -d --wait
-docker compose run --rm -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --compare /backups/before.json
+docker compose run --rm -v ~/money-flow-backups:/backups money-flow money-flow data:fingerprint --compare /backups/before.json
 ```
 
 - A sheet import gives the sheet records new ids, so after an import `records`, `record labels`, `record flags` and `workbook balances` always differ. The parts `... by sheet cell` name each row by its cell: they differ only where the sheets changed, and `records by sheet cell` also where an account changed.
 
 - If the first database start failed half way, the `money_flow` role may be missing while PostgreSQL reports healthy. Rerun the init script by hand: `docker compose -f compose.db.yaml exec postgres bash /docker-entrypoint-initdb.d/10-money-flow.sh`. It prints `role money_flow created` or `role money_flow updated`.
+
+### Switching to the .NET server
+
+The app was a Node server before. The .NET server works on the same database, with the same passwords, sign-ins and keys, and it changes no table. Run these steps yourself, one block at a time, and stop at the first error.
+
+1. Take a dump, and keep the Node image under a name that no later update takes away:
+
+   ```bash
+   mkdir -p ~/money-flow-backups && chmod 700 ~/money-flow-backups
+   docker compose -f compose.db.yaml exec -T postgres pg_dump -U postgres -Fc money_flow > ~/money-flow-backups/before-dotnet-$(date +%F-%H%M).dump
+   docker tag money-flow:local money-flow:node
+   ```
+
+2. Build the new image. The running app does not change yet:
+
+   ```bash
+   docker compose build
+   ```
+
+3. Stop the app and save a fingerprint of the data:
+
+   ```bash
+   docker compose stop money-flow
+   docker compose run --rm -v ~/money-flow-backups:/backups money-flow money-flow data:fingerprint --save /backups/before-dotnet.json
+   ```
+
+4. Start the new server and compare. The last command must print `0 differences`:
+
+   ```bash
+   docker compose up -d --wait
+   docker compose run --rm -v ~/money-flow-backups:/backups money-flow money-flow data:fingerprint --compare /backups/before-dotnet.json
+   ```
+
+5. Open the app and look at Home and Accounts. When something is wrong, go back to the Node image (below).
 
 ### Switching over from the single stack
 
@@ -233,8 +267,8 @@ Count the rows again as in step 1, with `docker compose -p money-flow ps -q post
 The first start already imports the history for the seeded user. `sheets:import` loads the extraction of the old workbooks (`private/analysis/`) into the database for one user, for any other user or a later re-import. Run the sheets pipeline first, including `-m tools.sheets.reconcile`; see Running the sheets tools below. Create the user first, then try a dry run, which prints the counts and saves nothing:
 
 ```bash
-docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:import -- <username> /import --dry-run
-docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:import -- <username> /import
+docker compose run --rm -v "$PWD/private/analysis:/import" money-flow money-flow sheets:import <username> /import --dry-run
+docker compose run --rm -v "$PWD/private/analysis:/import" money-flow money-flow sheets:import <username> /import
 ```
 
 - It prints `records N, balances N, flags N, skipped cells N, total mismatches N files`. An unknown username loads nothing and says so.
@@ -291,8 +325,8 @@ The first time only, update the app itself before step 1, as in Keeping the data
 6. Take a dump, run the import, then check it with `sheets:check`:
 
    ```bash
-   docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:import -- <username> /import
-   docker compose run --rm -v "$PWD/private/analysis:/import" money-flow npm run sheets:check -- <username> /import
+   docker compose run --rm -v "$PWD/private/analysis:/import" money-flow money-flow sheets:import <username> /import
+   docker compose run --rm -v "$PWD/private/analysis:/import" money-flow money-flow sheets:check <username> /import
    ```
 
 Nobody can change a balance by hand. After an account is added, only a spend, an income, a move or a newer amount of the bank changes it, so each change has a record behind it. When you count the cash and it differs, add a spend or an income for the difference.
@@ -302,6 +336,25 @@ The wallet has no bank, so its balance starts from the cash count that the sheet
 The import never replaces an amount with no day, which is one that you typed when you added the account. A wallet that was counted with the earlier 'Set the balance' keeps that amount and its day.
 
 Migration 0023 adds the day of an amount. Its down file deletes each amount that has a day, and the next import brings back the bank's. A count from the earlier 'Set the balance' does not come back, so take a dump before you run it.
+
+## Back to the Node image
+
+The image of the earlier Node server, `money-flow:node`, still works on the same database, because the schema is the same. Its commands start with `npm run`, not with `money-flow`. Put the image in front of each command:
+
+```bash
+docker compose stop money-flow
+MONEY_FLOW_IMAGE=money-flow:node docker compose run --rm -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --save /backups/before-node.json
+MONEY_FLOW_IMAGE=money-flow:node docker compose up -d --no-build --wait
+MONEY_FLOW_IMAGE=money-flow:node docker compose run --rm -v ~/money-flow-backups:/backups money-flow npm run data:fingerprint -- --compare /backups/before-node.json
+```
+
+The last command must print `0 differences`. The container stays healthy with the Compose files of today. A plain `docker compose up` starts the .NET image again.
+
+After you restored a dump, set the passwords that changed since that dump before you start the Node image:
+
+```bash
+MONEY_FLOW_IMAGE=money-flow:node docker compose run --rm money-flow npm run user:password -- <username>
+```
 
 ## Development server
 
@@ -315,11 +368,14 @@ Open `http://localhost:4200/`. The dev server sends `/api` to `https://localhost
 
 ## Server tests
 
-The server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `private/.env.test` naming it. They drop and re-create only the `money_flow_test` database. `MONEY_FLOW_TEST_DATABASE=<name>_test` makes them use another database on the same container:
+The server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `private/.env.test` naming it. They need the .NET SDK that `server-dotnet/global.json` names. Each test class makes its own database, `money_flow_dotnet_<n>_test`, and drops it at the end; the tests refuse any other server. `MONEY_FLOW_TEST_DATABASE=<name>_test` gives the databases of one run another name:
 
 ```bash
-npm --prefix server test
-npm --prefix server run typecheck
+cd server-dotnet
+dotnet tool restore
+dotnet build -warnaserror
+dotnet test
+dotnet csharpier check .
 ```
 
 ## Code scaffolding

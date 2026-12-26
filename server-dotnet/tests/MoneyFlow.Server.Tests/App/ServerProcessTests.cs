@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using MoneyFlow.Server.App;
+using MoneyFlow.Server.Commands;
 using MoneyFlow.Server.Tests.TestSupport;
 
 namespace MoneyFlow.Server.Tests.App;
@@ -72,6 +74,24 @@ public sealed class ServerProcessTests : IClassFixture<EmptyTestDatabase>, IDisp
         );
         Assert.Equal(23, (await _test.AppliedVersionsAsync()).Count);
         Assert.Equal(port, Assert.Single(log.Events("listening")).GetProperty("port").GetInt32());
+    }
+
+    [Fact]
+    public async Task Tell_The_Health_Check_Whether_The_Server_Is_Well()
+    {
+        var server = await ServerProcess.StartAsync(_config, Stream.Null);
+        var settings = new Settings(
+            new Dictionary<string, string?> { ["PORT"] = server.Port.ToString(CultureInfo.InvariantCulture) }
+        );
+        await using var error = new StringWriter();
+
+        Assert.Equal(0, await HealthCommand.RunAsync(settings, error));
+        Assert.Empty(error.ToString());
+
+        await server.DisposeAsync();
+
+        Assert.Equal(1, await HealthCommand.RunAsync(settings, error));
+        Assert.StartsWith("healthcheck: ", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

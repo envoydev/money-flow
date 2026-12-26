@@ -23,13 +23,13 @@ internal static class AppFactory
         builder.Services.AddRoutingCore();
         AppServices.Add(builder.Services, setup);
         var app = builder.Build();
-        UsePipeline(app);
+        UsePipeline(app, setup.StaticDir);
         setup.Routes(app);
 
         return app;
     }
 
-    private static void UsePipeline(WebApplication app)
+    private static void UsePipeline(WebApplication app, string? staticDir)
     {
         app.Use(AnswerHeaders.SetConnectionAsync);
         app.UseMiddleware<RequestLog>();
@@ -41,6 +41,11 @@ internal static class AppFactory
         app.Use(StrictRouting.CheckRouteAsync);
         app.UseMiddleware<SessionGuard>();
         app.UseMiddleware<RequestInputReader>();
+        if (staticDir is not null)
+        {
+            StaticFiles.Use(app, staticDir);
+        }
+
         app.Use(AnswerNotFoundAsync);
     }
 

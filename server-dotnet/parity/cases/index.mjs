@@ -9,6 +9,7 @@ import { moves } from './moves.mjs';
 import { periods } from './periods.mjs';
 import { records } from './records.mjs';
 import { savings } from './savings.mjs';
+import { staticFiles } from './static.mjs';
 import { storages } from './storages.mjs';
 import { totals } from './totals.mjs';
 import { workbook } from './workbook.mjs';
@@ -20,7 +21,7 @@ import { workbook } from './workbook.mjs';
 export const ROUNDS = [
   { cases: { health, errors, auth, account } },
   { cases: { storages, moves, savings, bills } },
-  { cases: { periods, totals, budget, workbook } },
+  { cases: { periods, totals, budget, workbook, static: staticFiles } },
   { cases: { records } },
   { cases: { mails }, withMail: true },
 ];

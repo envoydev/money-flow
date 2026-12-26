@@ -6,9 +6,12 @@
 !tsconfig.app.json
 !src/
 !public/
-!server/package.json
-!server/package-lock.json
-!server/src/
 !server/migrations/
-!docker/healthcheck.mjs
+!server-dotnet/global.json
+!server-dotnet/Directory.Build.props
+!server-dotnet/Directory.Packages.props
+!server-dotnet/.editorconfig
+!server-dotnet/src/
+**/bin/
+**/obj/
 **/*.spec.ts
