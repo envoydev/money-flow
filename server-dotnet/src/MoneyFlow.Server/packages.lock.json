@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "BouncyCastle.Cryptography": {
+        "type": "Direct",
+        "requested": "[2.7.0, )",
+        "resolved": "2.7.0",
+        "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
+      "MailKit": {
+        "type": "Direct",
+        "requested": "[5.2.0, )",
+        "resolved": "5.2.0",
+        "contentHash": "Ppqoq2BKkwwDDQJgsNmNRmr+qkDH6WSG8T3HrjX+qhkIzbohpHak0idVT/aF1L8VFhnMHOGIMAfxh9/2acxteg==",
+        "dependencies": {
+          "MimeKit.Core": "5.2.0"
+        }
+      },
+      "Npgsql": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ=="
+      },
+      "MimeKit.Core": {
+        "type": "Transitive",
+        "resolved": "5.2.0",
+        "contentHash": "70fuALKkNl9z/fpuRfIv7EkCsE27c649E0crdYlRiTBQiI5r/m55gDgoXMzi8XRO88s5D+6LOVsXoPkeODWvaQ=="
+      }
+    }
+  }
+}

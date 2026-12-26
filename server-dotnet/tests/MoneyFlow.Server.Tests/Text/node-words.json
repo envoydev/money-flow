@@ -1,0 +1,362 @@
+[
+ {
+  "given": "ZZ Car",
+  "trimmed": "ZZ Car",
+  "lower": "zz car",
+  "fold": "zz car"
+ },
+ {
+  "given": "  ZZ ",
+  "trimmed": "ZZ",
+  "lower": "  zz ",
+  "fold": "zz"
+ },
+ {
+  "given": "\u00a0x\u00a0",
+  "trimmed": "x",
+  "lower": "\u00a0x\u00a0",
+  "fold": "x"
+ },
+ {
+  "given": "\ufeffx\ufeff",
+  "trimmed": "x",
+  "lower": "\ufeffx\ufeff",
+  "fold": "x"
+ },
+ {
+  "given": "\u0085x\u0085",
+  "trimmed": "\u0085x\u0085",
+  "lower": "\u0085x\u0085",
+  "fold": "\u0085x\u0085"
+ },
+ {
+  "given": "\u2003x\u3000",
+  "trimmed": "x",
+  "lower": "\u2003x\u3000",
+  "fold": "x"
+ },
+ {
+  "given": "\u180ex\u180e",
+  "trimmed": "\u180ex\u180e",
+  "lower": "\u180ex\u180e",
+  "fold": "\u180ex\u180e"
+ },
+ {
+  "given": "\u200bx\u200b",
+  "trimmed": "\u200bx\u200b",
+  "lower": "\u200bx\u200b",
+  "fold": "\u200bx\u200b"
+ },
+ {
+  "given": "\u2028x\u2029",
+  "trimmed": "x",
+  "lower": "\u2028x\u2029",
+  "fold": "x"
+ },
+ {
+  "given": "\u1680x\u205f\u202f",
+  "trimmed": "x",
+  "lower": "\u1680x\u205f\u202f",
+  "fold": "x"
+ },
+ {
+  "given": "\t\n\u000b\f\rx\r\n",
+  "trimmed": "x",
+  "lower": "\t\n\u000b\f\rx\r\n",
+  "fold": "x"
+ },
+ {
+  "given": "\u0130",
+  "trimmed": "\u0130",
+  "lower": "i\u0307",
+  "fold": "i\u0307"
+ },
+ {
+  "given": "\u0130STANBUL",
+  "trimmed": "\u0130STANBUL",
+  "lower": "i\u0307stanbul",
+  "fold": "i\u0307stanbul"
+ },
+ {
+  "given": "i\u0130\u0131",
+  "trimmed": "i\u0130\u0131",
+  "lower": "ii\u0307\u0131",
+  "fold": "ii\u0307\u0131"
+ },
+ {
+  "given": "I\u0131Ii",
+  "trimmed": "I\u0131Ii",
+  "lower": "i\u0131ii",
+  "fold": "i\u0131ii"
+ },
+ {
+  "given": "\u03a3\u0391\u03a3",
+  "trimmed": "\u03a3\u0391\u03a3",
+  "lower": "\u03c3\u03b1\u03c2",
+  "fold": "\u03c3\u03b1\u03c2"
+ },
+ {
+  "given": "\u039f\u0394\u039f\u03a3",
+  "trimmed": "\u039f\u0394\u039f\u03a3",
+  "lower": "\u03bf\u03b4\u03bf\u03c2",
+  "fold": "\u03bf\u03b4\u03bf\u03c2"
+ },
+ {
+  "given": "\u039f\u0394\u039f\u03a3 \u039f\u0394\u039f\u03a3",
+  "trimmed": "\u039f\u0394\u039f\u03a3 \u039f\u0394\u039f\u03a3",
+  "lower": "\u03bf\u03b4\u03bf\u03c2 \u03bf\u03b4\u03bf\u03c2",
+  "fold": "\u03bf\u03b4\u03bf\u03c2 \u03bf\u03b4\u03bf\u03c2"
+ },
+ {
+  "given": "\u03a3",
+  "trimmed": "\u03a3",
+  "lower": "\u03c3",
+  "fold": "\u03c3"
+ },
+ {
+  "given": "\u0391\u03a3.",
+  "trimmed": "\u0391\u03a3.",
+  "lower": "\u03b1\u03c2.",
+  "fold": "\u03b1\u03c2."
+ },
+ {
+  "given": "\u0391\u03a3.\u0392",
+  "trimmed": "\u0391\u03a3.\u0392",
+  "lower": "\u03b1\u03c3.\u03b2",
+  "fold": "\u03b1\u03c3.\u03b2"
+ },
+ {
+  "given": "\u0391\u0301\u03a3",
+  "trimmed": "\u0391\u0301\u03a3",
+  "lower": "\u03b1\u0301\u03c2",
+  "fold": "\u03b1\u0301\u03c2"
+ },
+ {
+  "given": "\u0391\u03a3\u0301",
+  "trimmed": "\u0391\u03a3\u0301",
+  "lower": "\u03b1\u03c2\u0301",
+  "fold": "\u03b1\u03c2\u0301"
+ },
+ {
+  "given": "\u0391\u03a3\u0301\u0392",
+  "trimmed": "\u0391\u03a3\u0301\u0392",
+  "lower": "\u03b1\u03c3\u0301\u03b2",
+  "fold": "\u03b1\u03c3\u0301\u03b2"
+ },
+ {
+  "given": "\u0391\u03a3'\u0391",
+  "trimmed": "\u0391\u03a3'\u0391",
+  "lower": "\u03b1\u03c3'\u03b1",
+  "fold": "\u03b1\u03c3'\u03b1"
+ },
+ {
+  "given": "1\u03a3",
+  "trimmed": "1\u03a3",
+  "lower": "1\u03c3",
+  "fold": "1\u03c3"
+ },
+ {
+  "given": "\u03a31\u03a3",
+  "trimmed": "\u03a31\u03a3",
+  "lower": "\u03c31\u03c3",
+  "fold": "\u03c31\u03c3"
+ },
+ {
+  "given": "\u00df",
+  "trimmed": "\u00df",
+  "lower": "\u00df",
+  "fold": "\u00df"
+ },
+ {
+  "given": "\u1e9e",
+  "trimmed": "\u1e9e",
+  "lower": "\u00df",
+  "fold": "\u00df"
+ },
+ {
+  "given": "\u01c5 \u01c8",
+  "trimmed": "\u01c5 \u01c8",
+  "lower": "\u01c6 \u01c9",
+  "fold": "\u01c6 \u01c9"
+ },
+ {
+  "given": "\u01c4",
+  "trimmed": "\u01c4",
+  "lower": "\u01c6",
+  "fold": "\u01c6"
+ },
+ {
+  "given": "\u0152\u00c6",
+  "trimmed": "\u0152\u00c6",
+  "lower": "\u0153\u00e6",
+  "fold": "\u0153\u00e6"
+ },
+ {
+  "given": "\u00c0\u00c9\u00ce\u00d5\u00dc",
+  "trimmed": "\u00c0\u00c9\u00ce\u00d5\u00dc",
+  "lower": "\u00e0\u00e9\u00ee\u00f5\u00fc",
+  "fold": "\u00e0\u00e9\u00ee\u00f5\u00fc"
+ },
+ {
+  "given": "\u0490\u0404\u0406\u0407",
+  "trimmed": "\u0490\u0404\u0406\u0407",
+  "lower": "\u0491\u0454\u0456\u0457",
+  "fold": "\u0491\u0454\u0456\u0457"
+ },
+ {
+  "given": "\u0490\u0440\u0443\u043d\u0442 \u0407\u0416\u0410\u041a",
+  "trimmed": "\u0490\u0440\u0443\u043d\u0442 \u0407\u0416\u0410\u041a",
+  "lower": "\u0491\u0440\u0443\u043d\u0442 \u0457\u0436\u0430\u043a",
+  "fold": "\u0491\u0440\u0443\u043d\u0442 \u0457\u0436\u0430\u043a"
+ },
+ {
+  "given": "\u042a\u042b\u042d\u0401",
+  "trimmed": "\u042a\u042b\u042d\u0401",
+  "lower": "\u044a\u044b\u044d\u0451",
+  "fold": "\u044a\u044b\u044d\u0451"
+ },
+ {
+  "given": "ZZ-\u0406\u043d\u0432\u0435\u0441\u0442",
+  "trimmed": "ZZ-\u0406\u043d\u0432\u0435\u0441\u0442",
+  "lower": "zz-\u0456\u043d\u0432\u0435\u0441\u0442",
+  "fold": "zz-\u0456\u043d\u0432\u0435\u0441\u0442"
+ },
+ {
+  "given": "\u0410\u041f\u041e\u0421\u0422\u0420\u041e\u0424\u2019\u042f",
+  "trimmed": "\u0410\u041f\u041e\u0421\u0422\u0420\u041e\u0424\u2019\u042f",
+  "lower": "\u0430\u043f\u043e\u0441\u0442\u0440\u043e\u0444\u2019\u044f",
+  "fold": "\u0430\u043f\u043e\u0441\u0442\u0440\u043e\u0444\u2019\u044f"
+ },
+ {
+  "given": "\uff21\uff22\uff23",
+  "trimmed": "\uff21\uff22\uff23",
+  "lower": "\uff41\uff42\uff43",
+  "fold": "\uff41\uff42\uff43"
+ },
+ {
+  "given": "\u2163\u216b",
+  "trimmed": "\u2163\u216b",
+  "lower": "\u2173\u217b",
+  "fold": "\u2173\u217b"
+ },
+ {
+  "given": "\u24b6\u24b7",
+  "trimmed": "\u24b6\u24b7",
+  "lower": "\u24d0\u24d1",
+  "fold": "\u24d0\u24d1"
+ },
+ {
+  "given": "K",
+  "trimmed": "K",
+  "lower": "k",
+  "fold": "k"
+ },
+ {
+  "given": "\u00c5",
+  "trimmed": "\u00c5",
+  "lower": "\u00e5",
+  "fold": "\u00e5"
+ },
+ {
+  "given": "\u03a9",
+  "trimmed": "\u03a9",
+  "lower": "\u03c9",
+  "fold": "\u03c9"
+ },
+ {
+  "given": "\u10d0 \u1c90\u1c91\u1c92",
+  "trimmed": "\u10d0 \u1c90\u1c91\u1c92",
+  "lower": "\u10d0 \u10d0\u10d1\u10d2",
+  "fold": "\u10d0 \u10d0\u10d1\u10d2"
+ },
+ {
+  "given": "\u13e3\u13b3\u13a9",
+  "trimmed": "\u13e3\u13b3\u13a9",
+  "lower": "\uabb3\uab83\uab79",
+  "fold": "\uabb3\uab83\uab79"
+ },
+ {
+  "given": "\uab70",
+  "trimmed": "\uab70",
+  "lower": "\uab70",
+  "fold": "\uab70"
+ },
+ {
+  "given": "\ud801\udc00\ud801\udc01",
+  "trimmed": "\ud801\udc00\ud801\udc01",
+  "lower": "\ud801\udc28\ud801\udc29",
+  "fold": "\ud801\udc28\ud801\udc29"
+ },
+ {
+  "given": "\ud83d\ude00 ZZ \ud83d\ude00",
+  "trimmed": "\ud83d\ude00 ZZ \ud83d\ude00",
+  "lower": "\ud83d\ude00 zz \ud83d\ude00",
+  "fold": "\ud83d\ude00 zz \ud83d\ude00"
+ },
+ {
+  "given": "\ud83d ZZ",
+  "trimmed": "\ud83d ZZ",
+  "lower": "\ud83d zz",
+  "fold": "\ud83d zz"
+ },
+ {
+  "given": "ZZ \ude00",
+  "trimmed": "ZZ \ude00",
+  "lower": "zz \ude00",
+  "fold": "zz \ude00"
+ },
+ {
+  "given": "\ud83d\ud83d\ude00",
+  "trimmed": "\ud83d\ud83d\ude00",
+  "lower": "\ud83d\ud83d\ude00",
+  "fold": "\ud83d\ud83d\ude00"
+ },
+ {
+  "given": "\u0540\u0531\u0545",
+  "trimmed": "\u0540\u0531\u0545",
+  "lower": "\u0570\u0561\u0575",
+  "fold": "\u0570\u0561\u0575"
+ },
+ {
+  "given": "A\u030a",
+  "trimmed": "A\u030a",
+  "lower": "a\u030a",
+  "fold": "a\u030a"
+ },
+ {
+  "given": "\uff29\uff29",
+  "trimmed": "\uff29\uff29",
+  "lower": "\uff49\uff49",
+  "fold": "\uff49\uff49"
+ },
+ {
+  "given": "\u023a \u023e",
+  "trimmed": "\u023a \u023e",
+  "lower": "\u2c65 \u2c66",
+  "fold": "\u2c65 \u2c66"
+ },
+ {
+  "given": "\u2c6f",
+  "trimmed": "\u2c6f",
+  "lower": "\u0250",
+  "fold": "\u0250"
+ },
+ {
+  "given": "\u03f4",
+  "trimmed": "\u03f4",
+  "lower": "\u03b8",
+  "fold": "\u03b8"
+ },
+ {
+  "given": "\u1fbc \u1f88",
+  "trimmed": "\u1fbc \u1f88",
+  "lower": "\u1fb3 \u1f80",
+  "fold": "\u1fb3 \u1f80"
+ },
+ {
+  "given": "\u1ffc\u03a3",
+  "trimmed": "\u1ffc\u03a3",
+  "lower": "\u1ff3\u03c2",
+  "fold": "\u1ff3\u03c2"
+ }
+]

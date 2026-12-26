@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/build/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/MoneyFlow.Server/MoneyFlow.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MoneyFlow.Server.Tests/MoneyFlow.Server.Tests.csproj" />
+  </Folder>
+</Solution>
