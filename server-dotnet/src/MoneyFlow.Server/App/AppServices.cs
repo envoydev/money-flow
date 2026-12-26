@@ -1,11 +1,14 @@
 using MoneyFlow.Server.Account;
 using MoneyFlow.Server.Auth;
 using MoneyFlow.Server.Bills;
+using MoneyFlow.Server.Budget;
 using MoneyFlow.Server.Moves;
+using MoneyFlow.Server.Names;
 using MoneyFlow.Server.Periods;
 using MoneyFlow.Server.Records;
 using MoneyFlow.Server.Savings;
 using MoneyFlow.Server.Storages;
+using MoneyFlow.Server.Totals;
 using MoneyFlow.Server.Workbook;
 
 namespace MoneyFlow.Server.App;
@@ -31,9 +34,13 @@ internal static class AppServices
         services.AddSingleton<ResetMailer>();
         services.AddSingleton<StorageStore>();
         services.AddSingleton<PeriodStore>();
+        services.AddSingleton<NameLists>();
+        services.AddSingleton<NameChanges>();
         services.AddSingleton<SumsStore>();
         services.AddSingleton<RecordStore>();
         services.AddSingleton<RecordChanges>();
+        services.AddSingleton<TotalsStore>();
+        services.AddSingleton<BudgetStore>();
         services.AddSingleton<MoveStore>();
         services.AddSingleton<SavingsStore>();
         services.AddSingleton<BillStore>();
