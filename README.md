@@ -1,6 +1,6 @@
 # Money Flow
 
-A personal money tracker for one household. The Angular app talks to a .NET HTTPS API in `server-dotnet/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
+A personal money tracker for one household. The Angular app in `client/` talks to a .NET HTTPS API in `server/`, which keeps the data in one PostgreSQL database in a Docker container on the home Mac. At most 2 users; accounts are created from the command line.
 
 - **Sheets analysis:** `tools/sheets` reads the budget workbooks and extracts their records for the import. `docs/db/schema.md` explains the tables.
 - **Pages:** Home, Transactions, Budget, Bills, Accounts, Savings, Reports and Settings. The Add button is on every page and opens one form: Spend, Income or Move.
@@ -361,6 +361,7 @@ MONEY_FLOW_IMAGE=money-flow:node docker compose run --rm money-flow npm run user
 Start the home stack first (the API), then the Angular dev server:
 
 ```bash
+cd client
 npm start
 ```
 
@@ -368,10 +369,10 @@ Open `http://localhost:4200/`. The dev server sends `/api` to `https://localhost
 
 ## Server tests
 
-The server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `private/.env.test` naming it. They need the .NET SDK that `server-dotnet/global.json` names. Each test class makes its own database, `money_flow_dotnet_<n>_test`, and drops it at the end; the tests refuse any other server. `MONEY_FLOW_TEST_DATABASE=<name>_test` gives the databases of one run another name:
+The server tests need the test container `money-flow-pg-test` on `127.0.0.1:55432` and a git-ignored `private/.env.test` naming it. They need the .NET SDK that `server/global.json` names. Each test class makes its own database, `money_flow_dotnet_<n>_test`, and drops it at the end; the tests refuse any other server. `MONEY_FLOW_TEST_DATABASE=<name>_test` gives the databases of one run another name:
 
 ```bash
-cd server-dotnet
+cd server
 dotnet tool restore
 dotnet build -warnaserror
 dotnet test
@@ -380,7 +381,7 @@ dotnet csharpier check .
 
 ## Code scaffolding
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+Angular CLI includes powerful code scaffolding tools. To generate a new component, run in `client/`:
 
 ```bash
 ng generate component component-name
@@ -394,17 +395,17 @@ ng generate --help
 
 ## Building
 
-To build the project run:
+To build the project, run in `client/`:
 
 ```bash
 ng build
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+This will compile your project and store the build artifacts in the `client/dist/` directory. By default, the production build optimizes your application for performance and speed.
 
 ## Running unit tests
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
+To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command in `client/`:
 
 ```bash
 ng test

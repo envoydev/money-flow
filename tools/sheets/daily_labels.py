@@ -14,7 +14,7 @@ WHITESPACE = re.compile(r"\s+")
 WORD_START = "^"
 
 
-# The app's English names of the sheet blocks (src/app/core/core.messages.ts, sheetTitles).
+# The app's English names of the sheet blocks (client/src/app/core/core.messages.ts, sheetTitles).
 BLOCK_NAMES = {
     "income": "Income",
     "carry_over": "Left from last period",
@@ -30,7 +30,7 @@ BLOCK_NAMES = {
 CATEGORY_PREFIXES = ("pot:", "savings:")
 SAVED_MONEY = "Saved money"
 RULED_DIRECTIONS = ("spend", "planned")
-# The app hides these labels (server/src/periods/category-kinds.ts, FLAG_TAGS).
+# The app hides these labels (server/src/MoneyFlow.Server/Periods/CategoryKinds.cs, Flags).
 HIDDEN_LABELS = ("pot", "savings", "not_counted")
 
 
