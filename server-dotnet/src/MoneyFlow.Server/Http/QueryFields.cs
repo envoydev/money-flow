@@ -64,6 +64,22 @@ internal sealed class QueryFields
     public string RequiredText(string name, Func<string, bool>? fits = null) =>
         Text(name, fits) ?? throw ApiError.WrongShape();
 
+    /// <summary>Reads a value that can be there any number of times.</summary>
+    /// <param name="name">Its name.</param>
+    /// <param name="fits">The rule of each value.</param>
+    /// <param name="max">The most values.</param>
+    /// <returns>The values; none when it is missing.</returns>
+    /// <exception cref="ApiError">There are too many or one breaks the rule.</exception>
+    public IReadOnlyList<string> Texts(string name, Func<string, bool> fits, int max)
+    {
+        if (!_values.TryGetValue(name, out var values))
+        {
+            return [];
+        }
+
+        return values.Count <= max && values.All(fits) ? values : throw ApiError.WrongShape();
+    }
+
     /// <summary>A text whose escapes are broken stays as it came.</summary>
     private static string Decode(string text)
     {

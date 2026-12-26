@@ -32,6 +32,10 @@ internal static class SqlValue
             IEnumerable<long> numbers => ArrayLiteral(
                 numbers.Select(number => number.ToString(CultureInfo.InvariantCulture))
             ),
+            IEnumerable<long?> numbers => ArrayLiteral(
+                numbers.Select(number => number?.ToString(CultureInfo.InvariantCulture))
+            ),
+            IEnumerable<bool> flags => ArrayLiteral(flags.Select(flag => flag ? "true" : "false")),
             _ => throw new ArgumentException($"no SQL form for a value of type {value.GetType().Name}", nameof(value)),
         };
 

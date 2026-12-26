@@ -1,6 +1,11 @@
 using MoneyFlow.Server.Account;
 using MoneyFlow.Server.Auth;
+using MoneyFlow.Server.Bills;
 using MoneyFlow.Server.Http;
+using MoneyFlow.Server.Moves;
+using MoneyFlow.Server.Records;
+using MoneyFlow.Server.Savings;
+using MoneyFlow.Server.Storages;
 
 namespace MoneyFlow.Server.App;
 
@@ -15,6 +20,11 @@ internal static class ApiRoutes
         services.AddSingleton<IRoutes, AuthRoutes>();
         services.AddSingleton<IRoutes, EmailRoutes>();
         services.AddSingleton<IRoutes, ResetRoutes>();
+        services.AddSingleton<IRoutes, StorageRoutes>();
+        services.AddSingleton<IRoutes, MoveRoutes>();
+        services.AddSingleton<IRoutes, SavingsRoutes>();
+        services.AddSingleton<IRoutes, BillRoutes>();
+        services.AddSingleton<IRoutes, RecordRoutes>();
     }
 
     /// <summary>Maps the routes of every feature.</summary>

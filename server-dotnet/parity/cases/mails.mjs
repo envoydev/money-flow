@@ -7,6 +7,7 @@ const FORGOT = '/api/auth/password/forgot';
 export async function mails(t) {
   await saveAndReset(t, 'en');
   await saveAndReset(t, 'uk');
+  await takenEmail(t);
   await refusals(t);
 }
 
@@ -38,6 +39,13 @@ async function saveAndReset(t, language) {
     status: 202,
   });
   await t.waitForLog('reset link refused');
+}
+
+async function takenEmail(t) {
+  await t.sql(...addUser('zz-mail-other'));
+  const as = await t.signIn('zz-mail-other', PASSWORD);
+  const body = { email: 'ZZ-EN@example.test', currentPassword: PASSWORD, language: 'en' };
+  await t.send('PUT', EMAIL, { as, body, status: 409, name: 'the email of another user' });
 }
 
 async function refusals(t) {

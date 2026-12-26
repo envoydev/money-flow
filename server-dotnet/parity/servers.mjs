@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import pg from '../../server/node_modules/pg/lib/index.js';
+import { HOME_LIMITS, IMAGES, IMAGE_OF, MAC_HOST } from './images.mjs';
 import { SMTP_USER, startSmtp } from './smtp.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -36,7 +37,7 @@ export function connect(login, database) {
 }
 
 export async function recreateDatabase(login, name) {
-  if (!/^money_flow_parity_[a-z_]+_test$/.test(name))
+  if (!/^money_flow_(parity_[a-z_]+|import_(node|dotnet))_test$/.test(name))
     throw new Error(`not a parity database: ${name}`);
   const admin = connect(login, 'postgres');
   try {
@@ -74,44 +75,47 @@ export function makeCertificate() {
   return { cert, key, remove: () => rmSync(folder, { recursive: true, force: true }) };
 }
 
+const ROUND_NAMES = ['a', 'b', 'c', 'd', 'e'];
+
+/** Rounds run at once, so each one has its own ports and databases. */
 const PROGRAMS = {
   node: { command: process.execPath, args: [join(ROOT, 'server/src/main.ts')], port: 18443 },
   dotnet: { command: DOTNET_PROGRAM, args: ['start'], port: 18444 },
 };
-const MAC_HOST = 'host.docker.internal';
 const RUNTIME_IMAGE = 'mcr.microsoft.com/dotnet/aspnet:11.0';
 
 /**
- * Runs the built .NET server in the runtime image: on a Mac .NET trusts only the keychain, on Linux
- * also the certificate that SSL_CERT_FILE names, which the mail server of this tool has.
+ * Runs a server in a container: one of the finished images, or the built .NET server in the runtime
+ * image. On a Mac .NET trusts only the keychain, on Linux also the certificate that SSL_CERT_FILE
+ * names, which the mail server of this tool has.
  */
-function inContainer(program, env, certificate) {
+function inContainer({ side, round, command, args, port }, env, staticDir) {
   const settings = {
     ...env,
     PGHOST: MAC_HOST,
-    SMTP_HOST: MAC_HOST,
     TLS_CERT_FILE: '/tls/cert.pem',
     TLS_KEY_FILE: '/tls/key.pem',
     SSL_CERT_FILE: '/tls/cert.pem',
+    NODE_EXTRA_CA_CERTS: '/tls/cert.pem',
+    ...(env.SMTP_HOST === undefined ? {} : { SMTP_HOST: MAC_HOST }),
+    ...(staticDir === undefined ? {} : { STATIC_DIR: '/pages' }),
   };
+  const folders = {
+    '/tls': dirname(env.TLS_CERT_FILE),
+    ...(staticDir === undefined ? {} : { '/pages': staticDir }),
+    ...(IMAGES ? {} : { '/app': dirname(command) }),
+  };
+  const words = IMAGES
+    ? [IMAGE_OF[side]]
+    : [RUNTIME_IMAGE, 'dotnet', '/app/money-flow.dll', ...args];
   return {
     command: 'docker',
     args: [
-      ...['run', '--rm', '--init', '--name', 'money-flow-parity-dotnet'],
-      ...[
-        '--add-host',
-        `${MAC_HOST}:host-gateway`,
-        '-p',
-        `127.0.0.1:${program.port}:${program.port}`,
-      ],
-      ...[
-        '-v',
-        `${dirname(program.command)}:/app:ro`,
-        '-v',
-        `${dirname(certificate.cert)}:/tls:ro`,
-      ],
+      ...['run', '--rm', '--name', `money-flow-parity-${side}-${ROUND_NAMES[round]}`],
+      ...[...HOME_LIMITS, '-p', `127.0.0.1:${port}:${port}`],
+      ...Object.entries(folders).flatMap(([to, from]) => ['-v', `${from}:${to}:ro`]),
       ...Object.keys(settings).flatMap((name) => ['-e', name]),
-      ...[RUNTIME_IMAGE, 'dotnet', '/app/money-flow.dll', ...program.args],
+      ...words,
     ],
     env: { ...settings, PATH: process.env.PATH, HOME: homedir() },
   };
@@ -129,10 +133,13 @@ function mailSettings(smtp) {
 }
 
 /** Starts one server on its own new database and waits until it listens. */
-export async function startServer(side, { login, certificate, withMail = false }) {
-  const program = PROGRAMS[side];
+export async function startServer(
+  side,
+  { login, certificate, staticDir, withMail = false, round = 0 },
+) {
+  const program = { ...PROGRAMS[side], side, round, port: PROGRAMS[side].port + round * 2 };
   if (!existsSync(program.command)) throw new Error(`build the server first: ${program.command}`);
-  const database = `money_flow_parity_${side}_test`;
+  const database = `money_flow_parity_round_${ROUND_NAMES[round]}_${side}_test`;
   await recreateDatabase(login, database);
   const smtp = withMail ? await startSmtp(certificate) : null;
   const env = {
@@ -141,6 +148,7 @@ export async function startServer(side, { login, certificate, withMail = false }
     PORT: String(program.port),
     TLS_CERT_FILE: certificate.cert,
     TLS_KEY_FILE: certificate.key,
+    ...(staticDir === undefined ? {} : { STATIC_DIR: staticDir }),
     ...(smtp === null ? {} : mailSettings(smtp)),
   };
   const native = {
@@ -153,12 +161,14 @@ export async function startServer(side, { login, certificate, withMail = false }
       ...env,
     },
   };
-  const run = withMail && side === 'dotnet' ? inContainer(program, env, certificate) : native;
+  const contained = IMAGES || (withMail && side === 'dotnet');
+  const run = contained ? inContainer(program, env, staticDir) : native;
   const child = spawn(run.command, run.args, { env: run.env, stdio: ['ignore', 'pipe', 'pipe'] });
   const log = readLog(child);
   const pool = connect(login, database);
   const server = {
     side,
+    database,
     port: program.port,
     pool,
     log,

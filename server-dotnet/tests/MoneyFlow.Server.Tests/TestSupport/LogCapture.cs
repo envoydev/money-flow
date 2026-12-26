@@ -42,6 +42,18 @@ internal sealed class LogCapture : Stream
                 .Where(line => line.GetProperty("msg").GetString() == message),
         ];
 
+    /// <summary>Waits for the last line of a request, which is written after its answer.</summary>
+    /// <param name="message">The text of the event.</param>
+    /// <param name="count">How many lines of it must be there.</param>
+    /// <returns>A task that ends when they are there, or after five seconds.</returns>
+    public async Task WaitForAsync(string message, int count = 1)
+    {
+        for (var tries = 0; Events(message).Count < count && tries < 100; tries++)
+        {
+            await Task.Delay(50);
+        }
+    }
+
     /// <summary>Makes the log that writes here.</summary>
     /// <returns>The log.</returns>
     public JsonLogProvider Provider() => new(this, TimeProvider.System);

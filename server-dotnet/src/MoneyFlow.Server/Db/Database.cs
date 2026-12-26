@@ -56,9 +56,10 @@ internal sealed class Database : ISqlSession, IAsyncDisposable
     /// <summary>Runs work in one transaction, which keeps nothing when the work fails.</summary>
     /// <typeparam name="T">What the work answers.</typeparam>
     /// <param name="work">The work.</param>
-    /// <returns>Its answer, after the commit.</returns>
-    public Task<T> InTransactionAsync<T>(Func<ISqlSession, Task<T>> work) =>
-        OnOneConnectionAsync(session => SqlTransaction.RunAsync(session, () => work(session)));
+    /// <param name="keeps">Tells from the answer whether the work is kept; with none it always is.</param>
+    /// <returns>Its answer, after the commit or the rollback.</returns>
+    public Task<T> InTransactionAsync<T>(Func<ISqlSession, Task<T>> work, Func<T, bool>? keeps = null) =>
+        OnOneConnectionAsync(session => SqlTransaction.RunAsync(session, () => work(session), keeps));
 
     /// <inheritdoc cref="InTransactionAsync{T}" />
     public Task InTransactionAsync(Func<ISqlSession, Task> work) =>

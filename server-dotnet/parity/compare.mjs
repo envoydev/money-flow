@@ -1,6 +1,7 @@
 const NOW_WINDOW_MS = 10 * 60_000;
 const ISO_TIME = /"([A-Za-z]+)":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)"/g;
 const TOKEN_COOKIE = /^(mf_session|XSRF-TOKEN)=[A-Za-z0-9_-]{43};/;
+const FILE_TAG = /^(W\/)?"[0-9a-f-]+"$/;
 const SECONDS_HEADERS = new Set(['x-ratelimit-reset', 'retry-after']);
 
 /** Log fields that hold a clock, a process or the words of a runtime. */
@@ -21,6 +22,11 @@ export function comparable(answer, masks) {
     if (name === 'date') {
       masks.add('header date');
       return [name, Number.isNaN(Date.parse(value)) ? value : '<date>'];
+    }
+    // Each server has its own way to name a version of a file.
+    if (name === 'etag' && FILE_TAG.test(value)) {
+      masks.add('header etag');
+      return [name, '<etag>'];
     }
     if (name === 'set-cookie' && TOKEN_COOKIE.test(value)) {
       masks.add('cookie token');

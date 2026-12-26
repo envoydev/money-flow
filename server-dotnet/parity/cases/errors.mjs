@@ -9,7 +9,7 @@ export async function errors(t) {
 async function unknownPaths(t) {
   const paths = [
     ...['/', '/api', '/api/', '/api/nope', '/api/health/', '/API/health', '/api//health'],
-    ...['/api/health;x', '/api/%2Fhealth', '/api/health%20', '/index.html'],
+    ...['/api/health;x', '/api/%2Fhealth', '/api/health%20'],
     ...['/api/%D1%97', '/api/a+b'],
   ];
   for (const path of paths) await t.send('GET', path, { status: 404 });

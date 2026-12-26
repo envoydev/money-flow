@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Npgsql;
 
 namespace MoneyFlow.Server.Db;
@@ -26,16 +27,7 @@ internal readonly struct SqlRow(NpgsqlDataReader reader)
     /// <param name="column">The column, of any integer type.</param>
     /// <returns>The number.</returns>
     /// <exception cref="OverflowException">The number is past what the API can carry; it is never rounded.</exception>
-    public long Number(string column)
-    {
-        var number = reader.GetInt64(reader.GetOrdinal(column));
-        if (number is > MaxNumber or < -MaxNumber)
-        {
-            throw new OverflowException("int8 value is past the safe integer range");
-        }
-
-        return number;
-    }
+    public long Number(string column) => Safe(reader.GetInt64(reader.GetOrdinal(column)));
 
     public long? NumberOrNull(string column) => IsNull(column) ? null : Number(column);
 
@@ -57,4 +49,77 @@ internal readonly struct SqlRow(NpgsqlDataReader reader)
     public string? TimeOrNull(string column) => IsNull(column) ? null : Time(column);
 
     public bool IsNull(string column) => reader.IsDBNull(reader.GetOrdinal(column));
+
+    /// <summary>Reads a list of numbers.</summary>
+    /// <param name="column">The name of the column.</param>
+    /// <returns>The numbers.</returns>
+    public IReadOnlyList<long> Numbers(string column) => reader.GetFieldValue<long[]>(reader.GetOrdinal(column));
+
+    /// <summary>Writes the values of the row as one JSON array, a day as its text.</summary>
+    /// <param name="writer">The writer.</param>
+    /// <exception cref="NotSupportedException">A column has a type with no JSON form here.</exception>
+    public void WriteTo(Utf8JsonWriter writer)
+    {
+        writer.WriteStartArray();
+        for (var column = 0; column < reader.FieldCount; column++)
+        {
+            WriteValue(writer, column);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private void WriteValue(Utf8JsonWriter writer, int column)
+    {
+        if (reader.IsDBNull(column))
+        {
+            writer.WriteNullValue();
+
+            return;
+        }
+
+        switch (reader.GetDataTypeName(column))
+        {
+            case "bigint":
+            {
+                writer.WriteNumberValue(Safe(reader.GetInt64(column)));
+                break;
+            }
+
+            case "integer"
+            or "smallint":
+            {
+                writer.WriteNumberValue(reader.GetInt32(column));
+                break;
+            }
+
+            case "boolean":
+            {
+                writer.WriteBooleanValue(reader.GetBoolean(column));
+                break;
+            }
+
+            case "date":
+            {
+                writer.WriteStringValue(CivilDay.FromPostgres(reader.GetFieldValue<int>(column)));
+                break;
+            }
+
+            case not null when reader.GetFieldType(column) == typeof(string):
+            {
+                writer.WriteStringValue(reader.GetString(column));
+                break;
+            }
+
+            default:
+            {
+                throw new NotSupportedException($"no JSON form for a column of type {reader.GetDataTypeName(column)}");
+            }
+        }
+    }
+
+    private static long Safe(long number) =>
+        number is > MaxNumber or < -MaxNumber
+            ? throw new OverflowException("int8 value is past the safe integer range")
+            : number;
 }

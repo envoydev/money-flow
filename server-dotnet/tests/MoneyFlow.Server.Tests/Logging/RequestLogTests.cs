@@ -101,6 +101,7 @@ public sealed class RequestLogTests(TestDatabase test) : IClassFixture<TestDatab
     public async Task Write_One_Whole_Line_Each_When_Requests_Come_Together()
     {
         await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => App.SendAsync("GET", "/api/list")));
+        await App.Log.WaitForAsync("request completed", 50);
 
         var lines = App.Log.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(100, lines.Length);
