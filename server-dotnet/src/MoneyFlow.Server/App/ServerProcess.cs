@@ -6,6 +6,7 @@ using MoneyFlow.Server.Db;
 using MoneyFlow.Server.Http;
 using MoneyFlow.Server.Logging;
 using MoneyFlow.Server.Mail;
+using MoneyFlow.Server.Seed;
 
 namespace MoneyFlow.Server.App;
 
@@ -117,6 +118,12 @@ internal sealed class ServerProcess : IAsyncDisposable
 
         var migratorLog = _app.Services.GetRequiredService<ILogger<Migrator>>();
         await new Migrator(migratorLog, TimeProvider.System, _database).UpAsync();
+        if (config.Seed is { } seed)
+        {
+            var seedLog = _app.Services.GetRequiredService<ILogger<FirstUserSeed>>();
+            await new FirstUserSeed(seedLog, _database).RunAsync(seed);
+        }
+
         await _app.StartAsync();
         _log.Info("listening", ("port", Port));
     }

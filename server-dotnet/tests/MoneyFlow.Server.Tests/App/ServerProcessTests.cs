@@ -87,6 +87,31 @@ public sealed class ServerProcessTests : IClassFixture<EmptyTestDatabase>, IDisp
         Assert.Empty(log.Events("listening"));
     }
 
+    [Fact]
+    public async Task Seed_The_First_User_Before_It_Serves()
+    {
+        await _test.ResetAsync();
+        var folder = await new ExtractionFixture().WriteAsync();
+        await using var log = new LogCapture();
+        try
+        {
+            var seed = new SeedConfig("zz-owner", TestUsers.Password, folder);
+            var server = await ServerProcess.StartAsync(_config with { Seed = seed }, log);
+            await server.DisposeAsync();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        Assert.Equal(
+            ["zz-owner"],
+            await _test.Database.QueryAsync("SELECT username FROM users", row => row.Text("username"))
+        );
+        Assert.Single(log.Events("seed loaded"));
+        Assert.Single(log.Events("listening"));
+    }
+
     private string PathOf(string name) => Path.Combine(_folder.FullName, name);
 
     private HttpClient NewClient() =>
